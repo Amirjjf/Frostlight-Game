@@ -189,6 +189,11 @@ export interface Interactable {
   enabled(): boolean;
 }
 
+/** Implemented in core. Shows the prompt and emits 'interact' when the player presses E. */
+export interface Interactions extends System {
+  add(item: Interactable): () => void;
+}
+
 // ---------------------------------------------------------------- story and state (claude3)
 
 export type QuestId = 'parcels' | 'market' | 'snowballs' | 'ice' | 'star';

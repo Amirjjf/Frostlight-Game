@@ -1,12 +1,14 @@
 import { PerspectiveCamera, Scene } from 'three';
 import type { DebugApi, GameContext, GameHandle, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
 import { createSnowfolk } from '../character';
+import { createNpcs } from '../npc';
 import { createPhysics } from '../physics';
 import { createCameraRig, createPlayer } from '../player';
 import { createLights, createMaterials, createRenderer, createView } from '../render';
 import { gameStore, loadSave } from '../state';
 import { buildWorld } from '../world';
 import { createEventBus } from './events';
+import { createInteractions } from './interactions';
 import { createFrameMeter } from './meter';
 import { createRandom } from './random';
 
@@ -45,7 +47,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const view = createView(context, world, player);
 
   const meter = createFrameMeter(renderer);
-  const systems: System[] = [player, physics, pip, lights, rig, view];
+  const interactions = createInteractions(events, player, () => player.takeInteract(), () => gameStore.getState().phase === 'playing');
+  const npcs = createNpcs(context, world, player, interactions);
+  const systems: System[] = [player, physics, pip, npcs, interactions, lights, rig, view];
   const spawn = (position?: Vec3) => {
     const start = world.spots.get('start');
     player.teleport(position ?? start?.position ?? [0, 0, 0], start?.facing ?? 0);
