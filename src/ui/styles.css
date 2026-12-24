@@ -1,0 +1,484 @@
+/*
+ * A hand-printed Christmas card: cream paper, deep night blue, gold line work.
+ * Everything is sized in em from one viewport-relative size, so 720p and 1440p look alike.
+ *
+ * No font files are bundled yet. Alegreya (SIL OFL) is named first, so adding it needs only its
+ * @font-face rules; until then the system serifs are used.
+ */
+.fl-ui {
+  --paper: #f4ead3;
+  --paper-light: #fbf4e2;
+  --ink: #131c42;
+  --ink-soft: #3b4366;
+  --night: #0b1030;
+  --red: #9a1f27;
+  --gold: #cfa54e;
+  --gold-light: #f2d98d;
+  --font-display: 'Alegreya SC', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Iowan Old Style', Georgia, serif;
+  --font-text: Alegreya, Constantia, 'Palatino Linotype', 'Iowan Old Style', Cambria, Georgia, serif;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .3 0 0 0 0 .14 0 0 0 .2 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  font-family: var(--font-text);
+  font-size: clamp(14px, min(2.15vh, 1.22vw), 34px);
+  line-height: 1.4;
+  color: var(--paper);
+  user-select: none;
+}
+
+.fl-ui *, .fl-ui *::before, .fl-ui *::after { box-sizing: border-box; }
+.fl-ui :is(h1, h2, p, ul, dl, dd, fieldset) { margin: 0; padding: 0; }
+.fl-ui ul { list-style: none; }
+.fl-ui svg { display: block; }
+.fl-ui :is(button, input, label, summary) { pointer-events: auto; }
+.fl-defs { position: absolute; }
+
+.fl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.fl-ui kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  padding: 0.05em 0.5em 0.1em;
+  border: 0.09em solid var(--ink);
+  border-bottom-width: 0.22em;
+  border-radius: 0.3em 0.36em 0.28em 0.4em;
+  background: var(--paper-light);
+  color: var(--ink);
+  font: 700 0.86em/1.5 var(--font-text);
+  text-align: center;
+}
+
+/* ------------------------------------------------------------ ornaments */
+
+.fl-star { width: 1em; height: 1em; }
+
+.fl-rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  color: var(--gold);
+}
+.fl-rule i {
+  width: 6em;
+  height: 0.12em;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent, currentColor 45%, currentColor);
+}
+.fl-rule i:last-child { transform: scaleX(-1); }
+.fl-rule .fl-star { font-size: 0.85em; }
+
+/* ------------------------------------------------------------ title */
+
+.fl-title { text-align: center; }
+.fl-title h1 svg { width: 100%; height: auto; overflow: visible; }
+.fl-subtitle {
+  margin-top: 0.1em !important;
+  font-family: var(--font-display);
+  font-size: 1.32em;
+  font-variant: small-caps;
+  letter-spacing: 0.14em;
+  color: var(--paper);
+  text-shadow: 0 0.08em 0.3em rgb(5 8 25 / 0.9);
+}
+.fl-title .fl-rule { margin-top: 0.35em; }
+
+/* ------------------------------------------------------------ menu lines */
+
+.fl-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  margin: 0 auto;
+  padding: 0.22em 0.9em 0.34em;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  font: 1.5em/1.25 var(--font-display);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  outline: none;
+}
+.fl-item .fl-star {
+  position: absolute;
+  left: -0.25em;
+  font-size: 0.72em;
+  color: var(--gold-light);
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.4);
+  transition: opacity 0.18s, transform 0.3s;
+}
+.fl-item::after {
+  content: '';
+  position: absolute;
+  inset: auto 0.7em 0.08em;
+  height: 0.14em;
+  border-radius: 100% 100% 100% 100% / 100% 60% 100% 70%;
+  background: var(--gold-light);
+  transform: scaleX(0);
+  transition: transform 0.25s ease-out;
+}
+.fl-item:focus .fl-star { opacity: 1; transform: none; }
+.fl-item:focus::after { transform: scaleX(1); }
+.fl-item:focus { color: #fff6de; }
+
+/* ------------------------------------------------------------ main menu */
+
+.fl-menu { position: absolute; inset: 0; }
+
+/* Dense enough under the text for 4.5:1 even over lit snow, gone before the middle of the picture. */
+.fl-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg,
+    rgb(7 10 32 / 0.93) 0,
+    rgb(9 13 38 / 0.84) 21em,
+    rgb(10 15 42 / 0.72) 31em,
+    rgb(11 16 48 / 0.28) 39em,
+    rgb(11 16 48 / 0) 48em);
+  animation: fl-fade 1.2s both;
+}
+
+.fl-border {
+  position: absolute;
+  inset: 0.9em;
+  border: 0.1em solid rgb(207 165 78 / 0.55);
+  border-radius: 0.5em 0.7em 0.55em 0.65em;
+  outline: 0.06em solid rgb(207 165 78 / 0.32);
+  outline-offset: -0.5em;
+}
+
+.fl-menu-sprig {
+  position: absolute;
+  left: 0.5em;
+  bottom: 0.4em;
+  width: 9em;
+  transform: rotate(-4deg);
+}
+
+.fl-column {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4.5em;
+  width: 26em;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2.2em;
+}
+.fl-column nav { display: flex; flex-direction: column; gap: 0.5em; text-shadow: 0 0.08em 0.3em rgb(5 8 25 / 0.9); }
+.fl-column nav .fl-item { text-shadow: inherit; }
+.fl-ui .is-covered { visibility: hidden; }
+
+.fl-column > .fl-title { animation: fl-rise 0.9s 0.45s both cubic-bezier(0.2, 0.7, 0.2, 1); }
+.fl-column nav .fl-item { animation: fl-rise 0.7s 0.8s both cubic-bezier(0.2, 0.7, 0.2, 1); }
+.fl-column nav .fl-item:nth-child(2) { animation-delay: 0.9s; }
+.fl-column nav .fl-item:nth-child(3) { animation-delay: 1s; }
+.fl-column nav .fl-item:nth-child(4) { animation-delay: 1.1s; }
+
+.fl-note { font-size: 0.95em; font-style: italic; text-align: center; }
+
+.fl-hint {
+  position: absolute;
+  left: 4.5em;
+  bottom: 2.4em;
+  width: 26em;
+  font-size: 0.85em;
+  text-align: center;
+  color: #cfd3e6;
+}
+.fl-ui .fl-hint kbd { margin: 0 0.2em 0 0.6em; border-color: var(--gold); }
+
+/* ------------------------------------------------------------ paper cards */
+
+.fl-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgb(8 11 32 / 0.4), rgb(8 11 32 / 0.72));
+  pointer-events: auto;
+  animation: fl-fade 0.3s both;
+}
+
+.fl-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+}
+.fl-stage-centre { justify-content: center; }
+.fl-stage-side { justify-content: flex-start; padding-left: 4.5em; }
+
+.fl-card {
+  position: relative;
+  width: 26em;
+  pointer-events: auto;
+  filter: drop-shadow(0 0.7em 1.4em rgb(3 5 18 / 0.6));
+  animation: fl-card-in 0.45s both cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+.fl-card-small { width: 23em; }
+.fl-card-wide { width: 30em; }
+
+.fl-paper {
+  position: relative;
+  background: var(--grain), radial-gradient(ellipse at 45% 35%, var(--paper-light), var(--paper) 65%, #e8d8b4);
+  color: var(--ink);
+}
+
+.fl-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fl-frame path { fill: none; stroke: #b4883a; stroke-width: 0.13em; vector-effect: non-scaling-stroke; }
+.fl-frame path + path { stroke-width: 0.06em; }
+
+.fl-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+  max-height: calc(100vh - 3.4em);
+  overflow: auto;
+  padding: 1.9em 2.4em 1.7em;
+  scrollbar-width: thin;
+}
+.fl-body > * { flex-shrink: 0; }
+
+.fl-body h2 {
+  font: 2em/1.15 var(--font-display);
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+.fl-body > .fl-rule { margin-top: -0.45em; }
+.fl-body nav { display: flex; flex-direction: column; align-items: center; }
+.fl-body .fl-item { color: var(--ink); font-size: 1.35em; }
+.fl-body .fl-item .fl-star { color: var(--red); }
+.fl-body .fl-item::after { background: var(--red); }
+.fl-body .fl-item:focus { color: var(--red); }
+.fl-body .fl-note { color: var(--ink-soft); font-size: 0.9em; }
+
+.fl-card-crest, .fl-card-ribbon, .fl-card-sprig { position: absolute; pointer-events: none; }
+.fl-card-crest { top: -0.85em; left: calc(50% - 0.95em); font-size: 1.9em; color: var(--gold); }
+.fl-card-ribbon { top: -2.1em; left: calc(50% - 3.6em); width: 7.2em; }
+.fl-card-sprig { width: 7.8em; }
+.fl-card-sprig-low { left: -2.7em; bottom: -0.9em; transform: rotate(-14deg); }
+.fl-card-sprig-high { right: -2.7em; top: -0.9em; transform: rotate(166deg); }
+
+.fl-words { text-align: center; font-size: 1.12em; }
+
+/* ------------------------------------------------------------ pause */
+
+.fl-errand { text-align: center; font-style: italic; }
+.fl-errand strong {
+  display: block;
+  font: 1.15em var(--font-display);
+  letter-spacing: 0.04em;
+  color: var(--red);
+}
+
+.fl-tally { display: flex; justify-content: center; gap: 1.6em; }
+.fl-tally li { display: flex; align-items: center; gap: 0.35em; }
+.fl-tally svg { width: 1.35em; height: 1.35em; }
+.fl-tally .fl-star { color: #b4883a; }
+.fl-tally svg path[stroke='#f4ead3'] { stroke: #d9c7a3; }
+
+/* ------------------------------------------------------------ settings */
+
+.fl-choice { border: 0; text-align: center; }
+.fl-choice legend { width: 100%; padding: 0; font: 1.15em var(--font-display); }
+.fl-choice div { display: flex; justify-content: center; gap: 0.3em; margin-top: 0.2em; }
+.fl-choice label { position: relative; cursor: pointer; }
+.fl-choice input { position: absolute; opacity: 0; }
+.fl-choice span {
+  display: block;
+  padding: 0.15em 0.75em 0.3em;
+  border-bottom: 0.16em solid transparent;
+  border-radius: 0.4em;
+}
+.fl-choice label:hover span { border-bottom-color: #b4883a; }
+.fl-choice input:checked + span {
+  background: var(--ink);
+  border-bottom-color: var(--gold);
+  color: var(--paper-light);
+}
+.fl-choice input:focus-visible + span { outline: 0.14em dashed var(--red); outline-offset: 0.18em; }
+
+.fl-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 0.15em 1em;
+}
+.fl-slider span, .fl-check span { font: 1.15em var(--font-display); }
+.fl-slider output { font-weight: 700; }
+.fl-ui .fl-slider input {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 1.5em;
+  margin: 0;
+  background: linear-gradient(var(--ink), var(--ink)) center / 100% 0.14em no-repeat;
+  cursor: pointer;
+}
+/* The thumb is a small red bauble. */
+.fl-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.3em;
+  height: 1.3em;
+  border: 0.14em solid var(--gold);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #e06a6e 0 12%, var(--red) 40%);
+}
+.fl-slider input::-moz-range-thumb {
+  width: 1.1em;
+  height: 1.1em;
+  border: 0.14em solid var(--gold);
+  border-radius: 50%;
+  background: var(--red);
+}
+
+.fl-check { display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+.fl-ui .fl-check input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  margin: 0;
+  border: 0.11em solid var(--ink);
+  border-radius: 0.28em 0.4em 0.3em 0.36em;
+  background: var(--paper-light);
+  cursor: pointer;
+}
+.fl-ui .fl-check input:checked { background: var(--red); border-color: var(--gold); }
+.fl-check input:checked::before {
+  content: '';
+  width: 1em;
+  height: 1em;
+  background: var(--paper-light);
+  clip-path: polygon(50% 0, 60% 35%, 98% 35%, 68% 58%, 80% 96%, 50% 72%, 20% 96%, 32% 58%, 2% 35%, 40% 35%);
+}
+.fl-ui :is(.fl-slider input, .fl-check input, summary):focus-visible { outline: 0.14em dashed var(--red); outline-offset: 0.2em; }
+
+/* ------------------------------------------------------------ controls */
+
+.fl-controls { display: flex; flex-direction: column; }
+.fl-controls div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1em;
+  padding: 0.14em 0;
+  border-bottom: 0.08em dotted rgb(19 28 66 / 0.3);
+}
+.fl-controls div:last-child { border-bottom: 0; }
+.fl-controls dd { display: flex; gap: 0.3em; }
+
+/* ------------------------------------------------------------ HUD */
+
+.fl-hud { position: absolute; inset: 0; transition: opacity 0.35s; }
+.fl-hud.is-hidden { opacity: 0; visibility: hidden; }
+
+/* Ink washes keep the text readable over snow and lamps without drawing a box. */
+.fl-objective {
+  position: absolute;
+  top: 1.2em;
+  left: 0;
+  display: flex;
+  gap: 0.7em;
+  padding: 0.6em 6em 0.7em 1.5em;
+  background: linear-gradient(90deg, rgb(9 13 40 / 0.86), rgb(9 13 40 / 0.76) calc(100% - 6em), rgb(9 13 40 / 0));
+  border-block: 0.07em solid transparent;
+  border-image: linear-gradient(90deg, rgb(207 165 78 / 0.75), rgb(207 165 78 / 0.4) 60%, transparent) 1;
+  transition: opacity 1.4s, transform 1.4s;
+}
+.fl-objective.is-faded { opacity: 0; transform: translateX(-0.8em); }
+.fl-objective > .fl-star { margin-top: 0.25em; color: var(--gold-light); }
+.fl-objective strong {
+  display: block;
+  font: 0.92em var(--font-display);
+  letter-spacing: 0.09em;
+  color: var(--gold-light);
+}
+.fl-objective p { font-size: 1.05em; }
+
+.fl-counters { position: absolute; top: 1.2em; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4em; }
+.fl-counters li {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.3em 1.4em 0.35em 4em;
+  background: linear-gradient(270deg, rgb(9 13 40 / 0.86), rgb(9 13 40 / 0.76) calc(100% - 4em), rgb(9 13 40 / 0));
+  animation: fl-slide-in 0.45s both;
+}
+.fl-counters svg { width: 1.6em; height: 1.6em; color: var(--gold-light); }
+.fl-counters b { min-width: 1.2em; font: 1.45em/1 var(--font-display); text-align: right; animation: fl-pop 0.6s both; }
+.fl-counters small { font-size: 0.95em; }
+
+.fl-prompt-place { position: absolute; left: 0; right: 0; bottom: 13%; display: flex; justify-content: center; }
+/* A gift tag: a clipped end with a punched hole. */
+.fl-prompt {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.5em 1.4em 0.55em 2.2em;
+  clip-path: polygon(1.1em 0, 100% 0, 100% 100%, 1.1em 100%, 0 50%);
+  background:
+    radial-gradient(circle at 1.15em 50%, var(--night) 0 0.22em, var(--gold) 0.26em 0.38em, transparent 0.42em),
+    linear-gradient(var(--gold), var(--gold)) right 0.3em top 0.24em / calc(100% - 1.9em) 0.08em no-repeat,
+    linear-gradient(var(--gold), var(--gold)) right 0.3em bottom 0.24em / calc(100% - 1.9em) 0.08em no-repeat,
+    var(--grain),
+    var(--paper);
+  color: var(--ink);
+  font-size: 1.15em;
+  animation: fl-rise 0.3s both;
+}
+.fl-ui .fl-prompt kbd { border-color: var(--gold); background: var(--ink); color: var(--paper-light); font-size: 1em; }
+
+/* ------------------------------------------------------------ loading and error */
+
+.fl-loading, .fl-error {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 70% at 50% 45%, #232a5c, var(--night) 75%);
+  pointer-events: auto;
+}
+.fl-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.4em;
+}
+.fl-loading .fl-title { width: 30em; }
+.fl-loading.is-leaving { pointer-events: none; animation: fl-leave 0.85s ease-in-out both; }
+.fl-waiting { display: flex; align-items: center; gap: 0.7em; font-style: italic; font-size: 1.1em; }
+.fl-waiting .fl-flake { width: 1.9em; height: 1.9em; color: var(--gold-light); animation: fl-turn 7s linear infinite; }
+
+.fl-error details { text-align: center; font-size: 0.92em; color: var(--ink-soft); }
+.fl-error summary { cursor: pointer; }
+.fl-error code { display: block; margin-top: 0.4em; overflow-wrap: anywhere; user-select: text; }
+
+/* ------------------------------------------------------------ motion */
+
+@keyframes fl-fade { from { opacity: 0; } }
+@keyframes fl-leave { to { opacity: 0; visibility: hidden; } }
+@keyframes fl-rise { from { opacity: 0; transform: translateY(0.7em); } }
+@keyframes fl-card-in { from { opacity: 0; transform: translateY(1em) rotate(-0.8deg); } }
+@keyframes fl-slide-in { from { opacity: 0; transform: translateX(1.5em); } }
+@keyframes fl-pop { 40% { transform: scale(1.35); color: var(--gold-light); } }
+@keyframes fl-turn { to { transform: rotate(360deg); } }
+
+.fl-still, .fl-still *, .fl-still *::before, .fl-still *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.fl-still .fl-loading.is-leaving { display: none; }
