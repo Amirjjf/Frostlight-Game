@@ -67,6 +67,8 @@ export class PipCues {
   }
 
   gesture(gesture: Gesture, scarf: boolean) {
+    // Every throw is heard, however fast one follows another.
+    if (gesture === 'throw') this.play('throw', 0.9, this.feet, 15);
     if (this.gestureWait > 0) return;
     const pitch = REPLIES[gesture];
     if (!pitch && !scarf) return;
@@ -123,6 +125,27 @@ export class DialogueCues {
     this.next = 0.14 + this.random() * 0.095;
     this.play('mumble', 0.69, at, 13, voicePitch(talk.npc));
   }
+}
+
+/** A ball whose centre stops this close to the ground has burst in the snow. */
+const ON_THE_GROUND = 0.16;
+/** Snowballs fly a long way, so their landing carries further than a footstep. */
+const SPLAT_REACH = 30;
+
+/**
+ * The burst where a snowball lands. The hit only says who was struck and where, so anything off the ground
+ * that is nobody counts as a wall.
+ */
+export function bindSnowballCues(events: EventBus, play: Play, active: () => boolean, groundHeight: WorldBuild['groundHeight']) {
+  const at: Point = { x: 0, y: 0, z: 0 };
+  return events.on('snowball:hit', ({ target, position: [x, y, z] }) => {
+    if (!active()) return;
+    at.x = x;
+    at.y = y;
+    at.z = z;
+    if (target !== null) play('splatFolk', 0.95, at, SPLAT_REACH);
+    else play(y - groundHeight(x, z) <= ON_THE_GROUND ? 'splatSnow' : 'splatWall', 0.85, at, SPLAT_REACH);
+  });
 }
 
 export function bindStoryCues(

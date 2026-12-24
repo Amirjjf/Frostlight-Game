@@ -167,6 +167,134 @@ describe('Pip', () => {
   });
 });
 
+describe('a snowball', () => {
+  /** Runs for a while, noting each gesture as it starts and each face the snowball puts on. */
+  function watch(scene: Surroundings, folk: Folk, seconds: number) {
+    const gestures: string[] = [];
+    const faces: string[] = [];
+    run(scene, seconds, () => {
+      const gesture = folk.takeGesture();
+      if (gesture) gestures.push(gesture);
+      const face = folk.snowballMood ?? 'none';
+      if (faces[faces.length - 1] !== face) faces.push(face);
+    });
+    return { gestures, faces };
+  }
+
+  const sweeping: Task[] = [{ do: 'work', time: [100, 100], heading: 0, gestures: ['work'], mood: 'sad' }];
+
+  test('surprises, is brushed off and laughed at, and the day goes on', () => {
+    const folk = person('a', 0, 0, sweeping);
+    const scene = around([folk], { x: 8, z: 0, speed: 0 });
+    run(scene, 4);
+    folk.takeGesture();
+    folk.hit();
+    const { gestures, faces } = watch(scene, folk, 3);
+    expect(faces).toEqual(['surprised', 'happy']);
+    expect(gestures.slice(0, 2)).toEqual(['nod', 'work']);
+    expect(['cheer', 'wave']).toContain(gestures[2]);
+    expect(folk.activity).toBe('react');
+    // Turned to whoever threw it.
+    expect(folk.heading).toBeCloseTo(Math.PI / 2, 1);
+    run(scene, 3);
+    expect(folk.activity).toBe('work');
+    expect(folk.mood).toBe('sad');
+    expect(folk.snowballMood).toBeNull();
+    expect(folk.heading).toBeCloseTo(0, 1);
+  });
+
+  test('a walker stops for it and then walks on to the same place', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: 8 }] }, ...still]);
+    const scene = around([walker]);
+    run(scene, 3);
+    walker.hit();
+    run(scene, 1);
+    const stopped = walker.position.z;
+    run(scene, 1.5);
+    expect(walker.position.z).toBeCloseTo(stopped, 6);
+    run(scene, 14);
+    expect(walker.position.z).toBeCloseTo(8, 0);
+    expect(walker.activity).toBe('stand');
+  });
+
+  test('children throw their arms up, without brushing anything off', () => {
+    const child = person('a', 0, 0, still, { child: true });
+    const scene = around([child]);
+    run(scene, 1);
+    child.takeGesture();
+    child.hit();
+    const { gestures, faces } = watch(scene, child, 3);
+    expect(gestures).toEqual(['nod', 'cheer']);
+    expect(faces).toEqual(['surprised', 'happy', 'none']);
+  });
+
+  test('a hail of them never pins anyone down', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: 12 }] }, ...still]);
+    const scene = around([walker]);
+    let halted = 0;
+    let longest = 0;
+    let blinked = false;
+    let frame = 0;
+    run(scene, 40, () => {
+      // Five a second.
+      if (frame++ % 12 === 0) walker.hit();
+      halted = walker.activity === 'react' ? halted + DT : 0;
+      longest = Math.max(longest, halted);
+      if (walker.activity === 'walk' && walker.snowballMood === 'surprised') blinked = true;
+    });
+    expect(longest).toBeLessThan(3.5);
+    expect(blinked).toBe(true);
+    expect(walker.position.z).toBeCloseTo(12, 0);
+  });
+
+  test('ends a chat for both, who can chat again later', () => {
+    const a = person('a', 0, 0, still);
+    const b = person('b', 1.6, 0, still);
+    a.startChat(b, 20, true);
+    b.startChat(a, 20, false);
+    const scene = around([a, b]);
+    run(scene, 1);
+    a.hit();
+    run(scene, 0.1);
+    expect(a.activity).toBe('react');
+    expect(b.activity).toBe('stand');
+    expect(a.canChat).toBe(false);
+    run(scene, 80);
+    expect(a.canChat).toBe(true);
+    expect(b.canChat).toBe(true);
+  });
+
+  test('does not break off a conversation with Pip', () => {
+    const folk = person('a', 0, 0, still);
+    const pip = { x: 0, z: -1.2, speed: 0 };
+    const scene = around([folk], pip);
+    folk.beginTalk();
+    run(scene, 1);
+    folk.takeGesture();
+    for (let i = 0; i < 6; i++) folk.hit();
+    const { gestures } = watch(scene, folk, 3);
+    expect(folk.talking).toBe(true);
+    expect(folk.activity).toBe('talk');
+    // No goodbye wave in the middle of a sentence.
+    expect(gestures).toEqual(['nod', 'work']);
+    folk.endTalk();
+    run(scene, 0.1);
+    expect(folk.activity).toBe('stand');
+  });
+
+  test('is forgotten the moment Pip starts to talk', () => {
+    const folk = person('a', 0, 0, still);
+    const scene = around([folk], { x: 0, z: -1.2, speed: 0 });
+    folk.hit();
+    folk.beginTalk();
+    expect(folk.snowballMood).toBeNull();
+    folk.takeGesture();
+    const { gestures } = watch(scene, folk, 3);
+    expect(gestures).toEqual([]);
+    expect(folk.activity).toBe('talk');
+  });
+});
+
 describe('neighbours', () => {
   test('stop for a chat, take turns and part again', () => {
     const a = person('a', 0, 0, still);

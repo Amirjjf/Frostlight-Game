@@ -142,8 +142,10 @@ function lamplighter(places: Places, colliders: WorldBuild['colliders'], obstacl
 }
 
 function mayor(): CastMember {
-  const right = at(1.9, 6.7);
-  const left = at(-1.9, 6.8);
+  // About nine metres out: clear of the Great Tree's low boughs, on the swept walk towards the Row.
+  const right = at(2.3, 8.75);
+  const left = at(-2.3, 8.75);
+  const across = at(0, 9.3);
   const tree = at(0, 0);
   return {
     id: 'mayor',
@@ -156,11 +158,11 @@ function mayor(): CastMember {
     look: { height: 1.55, roundness: 1, hat: 'tophat', hatColor: '#1F5B43', wrap: 'bowtie', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#5E7391' },
     routine: [
       stand(5, 7, { heading: toward(right, tree), look: [0, 22, 0], gestures: ['think'] }),
-      go(at(0, 7.3), left),
+      go(across, left),
       stand(5, 7, { heading: toward(left, tree), look: [0, 24, 0], gestures: ['think', 'nod'] }),
       // Looking down the Row for somebody who could help.
       stand(3, 5, { heading: toward(left, at(0, 40)), gestures: ['think'], mood: 'curious' }),
-      go(at(0, 7.3), right),
+      go(across, right),
     ],
   };
 }
@@ -172,6 +174,7 @@ function pim(): CastMember {
   return {
     id: 'pim',
     name: 'Pim',
+    child: true,
     height: 0.92,
     speed: 1.2,
     home: place,
@@ -196,6 +199,7 @@ function dot(): CastMember {
   return {
     id: 'dot',
     name: 'Dot',
+    child: true,
     height: 0.82,
     speed: 1,
     home: place,

@@ -1,11 +1,13 @@
 /** The snowfolk module among the real streets: shadows, slow frames and the reduced motion setting. */
-import { Mesh } from 'three';
+import { Mesh, Vector3 } from 'three';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import type { WorldBuild } from '../contracts';
 import { gameStore } from '../state';
+import { STREET, streetX } from '../world/layout';
 import { dialogue } from './dialogue';
 import { Folk, type Surroundings } from './folk';
 import { createNpcs } from './index';
+import { roster } from './roster';
 import { buildStreet, createContext, createStandingPip, noInteractions } from './testStreet';
 
 let world: WorldBuild;
@@ -86,3 +88,59 @@ test('turning reduced motion on mid-conversation shows this line and the next on
   npcs.dispose();
   physics.dispose();
 });
+
+test('a snowball reaches the one it hit, and leaves an open conversation alone', async () => {
+  const { events, npcs, physics, player } = await street();
+  const hits: string[] = [];
+  const original = Folk.prototype.hit;
+  vi.spyOn(Folk.prototype, 'hit').mockImplementation(function (this: Folk) {
+    hits.push(this.id);
+    original.call(this);
+  });
+  events.emit('snowball:hit', { target: null, position: [0, 0, 0] });
+  events.emit('snowball:hit', { target: 'nobody', position: [0, 0, 0] });
+  expect(hits).toEqual([]);
+  events.emit('snowball:hit', { target: 'baker', position: [0, 0, 0] });
+  expect(hits).toEqual(['baker']);
+
+  player.teleport([-5.67, 0, 88.24]);
+  events.emit('interact', { id: 'npc.baker' });
+  npcs.update(0.05, 0);
+  const before = dialogue.store.getState().talk!;
+  events.emit('snowball:hit', { target: 'baker', position: [0, 0, 0] });
+  for (let i = 0; i < 60; i++) npcs.update(1 / 60, i / 60);
+  expect(npcs.speaker).not.toBeNull();
+  expect(dialogue.store.getState().talk?.line).toBe(before.line);
+  // Nobody is listening once the module is gone.
+  npcs.dispose();
+  events.emit('snowball:hit', { target: 'baker', position: [0, 0, 0] });
+  expect(hits).toEqual(['baker', 'baker']);
+  physics.dispose();
+});
+
+test('the mayor stands clear of the Great Tree, in sight from the end of the Row', async () => {
+  const { camera, npcs, physics } = await street();
+  camera.position.set(0, 2, 30);
+  let nearest = Infinity;
+  let farthest = 0;
+  const sight = new Vector3();
+  const from = new Vector3(streetX(STREET.north), 1.6, STREET.north);
+  const stood = new Set<string>();
+  // Two minutes: both of the mayor's places and the walk between.
+  for (let i = 0; i < 120 * 20; i++) {
+    npcs.update(1 / 20, i / 20);
+    const mayor = roster.get('mayor')!;
+    const out = Math.hypot(mayor.x, mayor.z);
+    nearest = Math.min(nearest, out);
+    farthest = Math.max(farthest, out);
+    if (mayor.activity === 'stand') stood.add(mayor.x > 0 ? 'right' : 'left');
+    if (i % 40) continue;
+    sight.set(mayor.x, 1.2, mayor.z).sub(from);
+    expect(physics.raycast(from, sight, sight.length() - 0.5)).toBeNull();
+  }
+  expect(nearest).toBeGreaterThan(8.6);
+  expect(farthest).toBeLessThan(9.6);
+  expect([...stood].sort()).toEqual(['left', 'right']);
+  npcs.dispose();
+  physics.dispose();
+}, 30_000);

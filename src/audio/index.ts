@@ -5,7 +5,7 @@ import type { Npcs } from '../npc';
 import { roster } from '../npc/roster';
 import { gameStore } from '../state';
 import { CityCues, ListenerSpace, point } from './city';
-import { bindStoryCues, DialogueCues, PipCues, type Play, type Point } from './cues';
+import { bindSnowballCues, bindStoryCues, DialogueCues, PipCues, type Play, type Point } from './cues';
 import { bindInterface } from './interface';
 import { Mixer, type AudioSettings } from './mixer';
 import { soundIds, sounds, type SoundId } from './sounds';
@@ -64,6 +64,7 @@ export function createAudio(
   const offs = [
     bindStoryCues(events, play, active, (id) => storySpots.get(id),
       (district, seconds, origin) => city.restore(district, seconds, origin), setPaused, player.position),
+    bindSnowballCues(events, play, active, (x, z) => world.groundHeight(x, z)),
     gameStore.subscribe((state, before) => {
       if (state.phase === 'menu' && before.phase !== 'menu') city.reset();
     }),

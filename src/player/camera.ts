@@ -1,4 +1,4 @@
-import { Vector3, type PerspectiveCamera } from 'three';
+import { Mesh, Vector3, type Material, type Object3D, type PerspectiveCamera } from 'three';
 import type { CameraRig, Player, Settings } from '../contracts';
 import type { RapierWorld } from '../physics/world';
 import type { CanvasInput } from './input';
@@ -12,6 +12,38 @@ const MAX_PITCH = 1.05;
 const PITCH_FEATHER = 0.22;
 const AUTO_ALIGN_DELAY = 2.2;
 const MOUSE_RADIANS = 0.003;
+const RADIUS = 0.26;
+const MARGIN = 0.035;
+/** Less level room than this behind Pip, and the camera starts to rise. */
+const CROWDED = 2.6;
+/**
+ * The height above Pip's feet that a crowded camera rises to: over the hat, and no higher, because shop awnings
+ * and door canopies hang from about 1.8 m and have no colliders to feel them by.
+ */
+const RISEN_HEIGHT = 1.8;
+const STEEPEST = 1.45;
+/** A risen boom is no longer than this, so that it never swoops out over a low wall. */
+const RISEN_BOOM = 2.4;
+/** Metres to each side that tell a wall from a post. */
+const WALL_PROBE = 0.9;
+/**
+ * With more room behind one side than the other, as beside a slanting wall, a crowded camera looks over that
+ * shoulder. All the way over when the two sides differ by this much room.
+ */
+const SHOULDER = 0.55;
+const SHOULDER_GAIN = 0.8;
+/** The most sideways step for each metre of room behind, so that Pip stays in the picture. */
+const SHOULDER_PER_METRE = 0.6;
+/** Radians to each side of the boom that are felt for corners, and the angle beyond which one does not count. */
+const WHISKERS = [0.1, 0.22, 0.36, 0.52] as const;
+const WHISKER_REACH = 0.68;
+/** Risen, the camera looks this far past Pip and this much lower, so that the way ahead stays in view. */
+const LOOK_AHEAD = 1.2;
+const LOOK_DROP = 0.3;
+const LOOK_HEIGHT = 1.48;
+/** Pip is gone when the lens is this close to their body or hat, and solid again this far from it. */
+const FADE_GONE = 0.35;
+const FADE_SOLID = 1.05;
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
@@ -62,15 +94,77 @@ export class CameraOrbit {
   }
 }
 
+/**
+ * Makes Pip see-through. The snowfolk share their materials, so while Pip is fading their meshes wear copies.
+ */
+class Fade {
+  private readonly copies = new Map<Material, Material>();
+  private readonly originals = new Map<Mesh, Material>();
+  private opacity = 1;
+
+  constructor(private readonly root: Object3D) {}
+
+  set(opacity: number): void {
+    if (opacity > 0.995) {
+      this.clear();
+      return;
+    }
+    this.opacity = opacity;
+    this.root.visible = opacity > 0.02;
+    // Every time, as a change of clothes brings new meshes.
+    this.root.traverse(this.wear);
+  }
+
+  clear(): void {
+    if (this.opacity === 1) return;
+    this.opacity = 1;
+    this.root.visible = true;
+    for (const [mesh, material] of this.originals) mesh.material = material;
+    this.originals.clear();
+  }
+
+  dispose(): void {
+    this.clear();
+    for (const copy of this.copies.values()) copy.dispose();
+    this.copies.clear();
+  }
+
+  private readonly wear = (part: Object3D): void => {
+    if (!(part instanceof Mesh) || Array.isArray(part.material)) return;
+    const original = this.originals.get(part) ?? (part.material as Material);
+    let copy = this.copies.get(original);
+    if (!copy) {
+      copy = original.clone();
+      // Cloning leaves the shader patches behind.
+      copy.onBeforeCompile = original.onBeforeCompile;
+      copy.customProgramCacheKey = original.customProgramCacheKey;
+      copy.transparent = true;
+      this.copies.set(original, copy);
+    }
+    this.originals.set(part, original);
+    copy.opacity = this.opacity;
+    part.material = copy;
+  };
+}
+
 export class FollowCamera implements CameraRig {
   private readonly x = new Spring(0);
   private readonly y = new Spring(0);
   private readonly z = new Spring(0);
   private readonly arm = new Spring(DEFAULT_ZOOM);
+  /** Radians the boom has risen above the player's own pitch, and how much it is looking past Pip. */
+  private readonly lift = new Spring(0);
+  private readonly crowd = new Spring(0);
+  /** Metres the camera has moved over Pip's shoulder, positive to the left. */
+  private readonly shoulder = new Spring(0);
+  private readonly opacity = new Spring(1);
   private readonly fov: Spring;
   private readonly defaultFov: number;
   private readonly anchor = new Vector3();
   private readonly direction = new Vector3();
+  private readonly probe = new Vector3();
+  private readonly side = new Vector3();
+  private readonly fade: Fade | null;
   private enabled = true;
   private reducedMotion = false;
   private initialized = false;
@@ -81,13 +175,21 @@ export class FollowCamera implements CameraRig {
     private readonly player: Player & { readonly teleportCount?: number },
     private readonly physics: RapierWorld,
     private readonly orbit: CameraOrbit,
+    // The controller holds the model it moves. There is no public way to it yet.
+    body = (player as { readonly model?: { readonly root: Object3D } }).model?.root,
   ) {
     this.defaultFov = camera.fov;
     this.fov = new Spring(this.defaultFov);
+    this.fade = body ? new Fade(body) : null;
   }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    // Whoever takes the camera over must find Pip there.
+    if (!enabled) {
+      this.opacity.snap(1);
+      this.fade?.clear();
+    }
   }
 
   applySettings(settings: Settings): void {
@@ -101,7 +203,6 @@ export class FollowCamera implements CameraRig {
     this.x.snap(this.player.position.x);
     this.y.snap(this.player.position.y);
     this.z.snap(this.player.position.z);
-    this.arm.snap(this.orbit.zoom.value);
     this.fov.snap(this.defaultFov);
     this.initialized = true;
     this.place(0);
@@ -120,25 +221,40 @@ export class FollowCamera implements CameraRig {
     this.place(dt);
   }
 
+  /** `dt` of 0 puts everything where it belongs at once. */
   private place(dt: number): void {
     const { position, motion } = this.player;
     const yaw = this.orbit.yaw.value;
-    const pitch = clamp(this.orbit.pitch.value, MIN_PITCH, MAX_PITCH);
-    const zoom = this.orbit.zoom.value;
-    const horizontal = Math.cos(pitch) * zoom;
+    const own = clamp(this.orbit.pitch.value, MIN_PITCH, MAX_PITCH);
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
     this.anchor.set(position.x, position.y + ANCHOR_HEIGHT, position.z);
-    this.direction.set(this.x.value - Math.sin(yaw) * horizontal, this.y.value + ANCHOR_HEIGHT + Math.sin(pitch) * zoom,
-      this.z.value - Math.cos(yaw) * horizontal).sub(this.anchor);
+    this.rise(own, this.orbit.zoom.value, sin, cos, dt);
+    const across = this.stepAside(sin, cos);
+
+    const pitch = Math.min(STEEPEST, own + this.lift.value);
+    const zoom = this.orbit.zoom.value;
+    // Crowded, the boom is kept short, and short enough not to carry the camera above the risen height.
+    const risen = Math.min(zoom, RISEN_BOOM, (RISEN_HEIGHT - ANCHOR_HEIGHT) / Math.max(0.01, Math.sin(pitch)));
+    const boom = zoom + (risen - zoom) * Math.min(1, this.crowd.value * 2.5);
+    const horizontal = Math.cos(pitch) * boom;
+    this.direction.set(this.x.value + cos * across - sin * horizontal,
+      this.y.value + ANCHOR_HEIGHT + Math.sin(pitch) * boom,
+      this.z.value - sin * across - cos * horizontal).sub(this.anchor);
     const distance = this.direction.length();
     if (distance > 0) this.direction.multiplyScalar(1 / distance);
-    const clear = this.physics.sphereCastDistance(this.anchor, this.direction, distance, 0.26);
-    const limit = clear < distance ? Math.max(0, clear - 0.035) : distance;
-    // Clip immediately at the obstruction, then recover distance with a slower spring.
+    const clear = this.physics.sphereCastDistance(this.anchor, this.direction, distance, RADIUS);
+    const limit = clear < distance ? Math.max(0, clear - MARGIN) : distance;
+    // Draw in ahead of a corner, clip at once on what is really in the way, and recover slowly.
+    const wanted = Math.min(limit, this.foresee(distance));
+    if (dt === 0) this.arm.snap(wanted);
+    else this.arm.update(wanted, wanted < this.arm.value ? 10 : 5, dt);
     if (this.arm.value > limit) this.arm.snap(limit);
-    else this.arm.update(limit, 5, dt);
     this.camera.position.copy(this.anchor).addScaledVector(this.direction, Math.min(this.arm.value, limit));
-    this.camera.lookAt(this.x.value, this.y.value + 1.48, this.z.value);
-    const fov = this.reducedMotion
+    this.look(sin, cos, across);
+    this.showPip(dt);
+
+    const fov = this.reducedMotion || dt === 0
       ? this.defaultFov
       : this.fov.update(this.defaultFov + 3.5 * Math.min(1, motion.speed / 5.4), 5, dt);
     if (this.reducedMotion) this.fov.snap(fov);
@@ -148,5 +264,111 @@ export class FollowCamera implements CameraRig {
     }
   }
 
-  dispose(): void {}
+  /** With a wall close behind, the camera goes up over Pip's hat instead of into it. */
+  private rise(own: number, zoom: number, sin: number, cos: number, dt: number): void {
+    const level = Math.cos(own) * zoom;
+    const near = Math.min(CROWDED, level);
+    this.probe.set(-sin, 0, -cos);
+    let free = this.physics.sphereCastDistance(this.anchor, this.probe, level, RADIUS);
+    if (free < near) {
+      // A wall also stands behind at least one side; a lamp post does not, and is left to the boom.
+      free = Math.max(free, Math.min(this.beside(cos, sin, WALL_PROBE, level), this.beside(cos, sin, -WALL_PROBE, level)));
+    }
+    let lift = 0;
+    let crowd = 0;
+    let shoulder = 0;
+    if (free < near) {
+      crowd = 1 - Math.max(0, free - MARGIN) / near;
+      const left = this.beside(cos, sin, WALL_PROBE, level);
+      const right = this.beside(cos, sin, -WALL_PROBE, level);
+      shoulder = SHOULDER * clamp((left - right) / SHOULDER_GAIN, -1, 1) * Math.min(1, crowd * 2);
+      // What counts is the room behind where the camera is going. With little of it, a sideways step would
+      // only push Pip out of the picture.
+      const gained = Math.max(0, this.beside(cos, sin, this.within(cos, sin, shoulder), level) - MARGIN);
+      shoulder = clamp(shoulder, -gained * SHOULDER_PER_METRE, gained * SHOULDER_PER_METRE);
+      const room = Math.max(0, this.beside(cos, sin, this.within(cos, sin, shoulder), level) - MARGIN);
+      // Under something low, going higher would only bring the camera closer again.
+      this.probe.set(0, 1, 0);
+      const climb = RISEN_HEIGHT - ANCHOR_HEIGHT;
+      const headroom = this.physics.sphereCastDistance(this.anchor, this.probe, climb, RADIUS);
+      const pitch = Math.min(STEEPEST, Math.atan2(headroom, room));
+      // All the way up from halfway crowded, and from nothing where the crowding starts.
+      lift = Math.max(0, pitch - own) * Math.min(1, crowd * 2);
+    }
+    if (dt === 0) {
+      this.lift.snap(lift);
+      this.crowd.snap(crowd);
+      this.shoulder.snap(shoulder);
+      return;
+    }
+    this.lift.update(lift, 9, dt);
+    this.crowd.update(crowd, 9, dt);
+    this.shoulder.update(shoulder, 7, dt);
+  }
+
+  /** As much of a sideways step as there is room for beside Pip. */
+  private within(cos: number, sin: number, offset: number): number {
+    const length = Math.abs(offset);
+    if (length < 0.001) return 0;
+    const side = Math.sign(offset);
+    this.side.set(cos * side, 0, -sin * side);
+    const free = this.physics.sphereCastDistance(this.anchor, this.side, length, RADIUS);
+    return side * (free < length ? Math.max(0, free - MARGIN) : length);
+  }
+
+  /** Moves the boom's root over Pip's shoulder, and says how far it went. */
+  private stepAside(sin: number, cos: number): number {
+    const across = this.within(cos, sin, this.shoulder.value);
+    this.anchor.x += cos * across;
+    this.anchor.z -= sin * across;
+    return across;
+  }
+
+  /** How long the boom should be, given what it would meet if it swung a little to either side. */
+  private foresee(distance: number): number {
+    const { x, y, z } = this.direction;
+    let wanted = distance;
+    for (const turn of WHISKERS) {
+      const sin = Math.sin(turn);
+      const cos = Math.cos(turn);
+      for (let side = -1; side <= 1; side += 2) {
+        this.side.set(x * cos + z * sin * side, y, z * cos - x * sin * side);
+        const clear = this.physics.sphereCastDistance(this.anchor, this.side, distance, RADIUS);
+        // The nearer to the boom's own line, the more it counts.
+        if (clear < distance) wanted = Math.min(wanted, clear + (distance - clear) * (turn / WHISKER_REACH));
+      }
+    }
+    return wanted;
+  }
+
+  /** Level room behind a point `offset` metres to the side of Pip. */
+  private beside(cos: number, sin: number, offset: number, distance: number): number {
+    this.side.set(this.anchor.x + cos * offset, this.anchor.y, this.anchor.z - sin * offset);
+    return this.physics.sphereCastDistance(this.side, this.probe, distance, RADIUS);
+  }
+
+  private look(sin: number, cos: number, across: number): void {
+    const crowd = this.crowd.value;
+    const ahead = LOOK_AHEAD * crowd;
+    this.camera.lookAt(this.x.value + cos * across + sin * ahead, this.y.value + LOOK_HEIGHT - LOOK_DROP * crowd,
+      this.z.value - sin * across + cos * ahead);
+  }
+
+  /** Fades Pip out where the camera has ended up against them all the same. */
+  private showPip(dt: number): void {
+    if (!this.fade) return;
+    const { position } = this.player;
+    const eye = this.camera.position;
+    const nearest = clamp(eye.y, position.y + 0.4, position.y + 1.35);
+    const gap = Math.hypot(eye.x - position.x, eye.y - nearest, eye.z - position.z);
+    const t = clamp((gap - FADE_GONE) / (FADE_SOLID - FADE_GONE), 0, 1);
+    const wanted = t * t * (3 - 2 * t);
+    if (dt === 0) this.opacity.snap(wanted);
+    else this.opacity.update(wanted, 10, dt);
+    this.fade.set(this.opacity.value);
+  }
+
+  dispose(): void {
+    this.fade?.dispose();
+  }
 }
