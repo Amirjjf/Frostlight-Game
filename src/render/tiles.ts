@@ -66,9 +66,9 @@ export function createTile(id: SurfaceId) {
       case 'snow':
       case 'snowPacked': {
         const crust = id === 'snowPacked' ? 1 : 0;
-        const ripple = noise(u + 0.07 * wash, v + 0.09 * wash, 7, 19) - 0.5;
+        const ripple = noise(u + 0.07 * wash, v + 0.09 * wash, 13) - 0.5;
         tone = 0.99 + wash * 0.066 + ripple * 0.076 + fleck * 0.052 + grit * 0.04;
-        h = grit * 0.46 + fleck * 0.29 + crust * (noise(u, v, 8, 44) - 0.5) * 0.34;
+        h = grit * 0.46 + fleck * 0.29 + crust * (noise(u, v, 32) - 0.5) * 0.34;
         gloss += crust * wash * 0.23;
         break;
       }
@@ -127,8 +127,8 @@ export function createTile(id: SurfaceId) {
       case 'cloth':
       case 'felt': {
         const weave = Math.cos(tau * u * 48) * Math.cos(tau * v * 52);
-        h += id === 'cloth' ? 0.18 * weave : 0.21 * grit;
-        tone += id === 'cloth' ? 0.08 * weave : 0.11 * grit;
+        h += id === 'cloth' ? 0.09 * weave : 0.21 * grit;
+        tone += id === 'cloth' ? 0.046 * weave : 0.11 * grit;
         break;
       }
       case 'metal':
@@ -170,7 +170,7 @@ export function createTile(id: SurfaceId) {
   texture.generateMipmaps = texture.needsUpdate = true;
   texture.name = 'Frostlight/' + id;
   texture.flipY = false;
-  texture.anisotropy = 4;
+  texture.anisotropy = id === 'cloth' || id === 'snow' || id === 'snowPacked' ? 1 : 2;
   texture.wrapS = texture.wrapT = RepeatWrapping;
   return texture;
 }

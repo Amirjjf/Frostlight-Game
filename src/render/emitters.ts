@@ -8,7 +8,7 @@ export const emitterHeader = /* glsl */ `
   };
   uniform DistrictWave district;
   uniform sampler2D permanent;
-  uniform float seconds, strength, twinkle, variant;
+  uniform float seconds, strength, twinkle, variant, treeLight;
 
   float lampHash(vec3 anchor) {
     vec2 cell = floor(anchor.xz + 0.5);
@@ -41,10 +41,18 @@ export const bulb = /* glsl */ `
   vec3 glass = diffuseColor.rgb * mix(vec3(0.55), vec3(1.0), diffuseColor.rgb);
   totalEmissiveRadiance = (glass * (0.19 + facing * 0.45) + (0.88 * glass + 1.12) * core)
     * strength * power * flicker(phase) * (0.82 + phase * 0.36);
+  // Bloom the visible panes of lanterns, never the positions of point
+  // lights. The street's strings use instanced bulbs in the same colour.
+  #ifdef AMBER_GLASS
+    totalEmissiveRadiance += vec3(3.2, 1.62, 0.42) * power * isFixture;
+  #endif
+  if (dot(frostAnchor.xz, frostAnchor.xz) < 70.0) {
+    totalEmissiveRadiance *= 0.8 + 3.9 * smoothstep(0.32, 1.0, treeLight);
+  }
   diffuseColor.rgb *= 0.13;
 `;
 
-export const room = /* glsl */ `
+const paneGeometry = /* glsl */ `
   vec3 wall = transformNormalByInverseViewMatrix(nonPerturbedNormal, viewMatrix);
   vec2 pane = frostUv;
   vec2 du = dFdx(pane), dv = dFdy(pane);
@@ -59,6 +67,9 @@ export const room = /* glsl */ `
     vec2 delta = vec2(mid.x * dv.y - mid.y * dv.x, du.x * mid.y - du.y * mid.x) / detUV;
     anchor = frostPosition + dFdx(frostPosition) * delta.x + dFdy(frostPosition) * delta.y;
   }
+`;
+
+export const room = paneGeometry + /* glsl */ `
   float seed = fract(lampHash(anchor) + floor(anchor.y + 0.5) * 0.216 + variant * 0.37);
   float power = lit(anchor, seed, 0.16);
   vec3 gaze = transformDirectionByInverseViewMatrix(normalize(vViewPosition), viewMatrix);
@@ -108,4 +119,48 @@ export const room = /* glsl */ `
     + vec3(0.027, 0.068, 0.156) * glint;
   diffuseColor.rgb *= 0.08 + 0.44 * frost;
   roughnessFactor += 0.36 * frost;
+`;
+
+// One continuous back wall across adjacent display panes. Keep the shelves
+// softly out of focus behind the modelled goods at the front of the shop.
+export const shop = paneGeometry + /* glsl */ `
+  vec3 along = normalize(vec3(wall.z, 0.0, -wall.x));
+  vec3 gaze = normalize(cameraPosition - frostPosition);
+  vec2 shift = vec2(dot(gaze, along), gaze.y) / (0.66 + abs(dot(gaze, wall)));
+  float bay = dot(frostPosition, along) * 0.58;
+  vec2 back = vec2(bay, pane.y) - shift * 0.52;
+  float aa = max(0.009, max(fwidth(back.x), fwidth(back.y)));
+  vec2 lamp = vec2(fract(back.x * 0.88) - 0.5, back.y - 0.71);
+  float pool = exp2(-9.0 * dot(lamp, lamp));
+  float shade = max(abs(lamp.x) + 0.54 * lamp.y - 0.106, abs(lamp.y - 0.047) - 0.045);
+  float cord = max(abs(lamp.x) - 0.007, 0.085 - lamp.y);
+  float fixture = 1.0 - smoothstep(-aa, aa, min(shade, cord));
+  vec3 light = vec3(0.105, 0.027, 0.006) + vec3(0.32, 0.118, 0.021) * pool;
+  light *= 1.0 - 0.85 * fixture;
+
+  // Two rows of preserves, with rounded shoulders, lids and paper labels.
+  vec2 shelf = vec2(bay, pane.y) - shift * 0.36;
+  float row = step(0.36, shelf.y);
+  float y = shelf.y - 0.137 - 0.258 * row;
+  float x = shelf.x * 7.5 + 0.38 * row;
+  float pick = fract(floor(x) * 0.618 + 0.19 * row);
+  float u = (fract(x) - 0.5) / 7.5;
+  float height = 0.071 + pick * 0.083;
+  float jar = max(length(vec2(u, max(0.0, y - height + 0.016))) - 0.045, -y);
+  float lid = max(abs(u) - 0.038, abs(y - height - 0.033) - 0.01);
+  float glass = (1.0 - smoothstep(-aa, aa, min(jar, lid))) * smoothstep(0.08, 0.15, pick);
+  float label = 1.0 - smoothstep(0.011, 0.011 + aa, abs(y - height * 0.54));
+  light *= 1.0 - glass * (vec3(0.55, 0.72, 0.79) + 0.16 * pick - label * 0.34);
+  light *= 1.0 - 0.8 * (1.0 - smoothstep(0.009, 0.009 + aa, abs(y + 0.012)));
+  light += vec3(0.94, 0.56, 0.19) * exp2(-164.0 * dot(lamp, lamp)) * (1.0 - fixture);
+
+  vec2 corner = min(pane, 1.0 - pane);
+  float frost = 1.0 - smoothstep(0.012, 0.118, length(corner) + 0.009 * sin(97.0 * pane.y));
+  // One light state for panes on the same facade.
+  float seed = fract(floor(dot(anchor, wall) * 4.0 + 0.5) * 0.381);
+  float power = lit(anchor, seed, 0.28);
+  totalEmissiveRadiance = light * strength * power * flicker(seed) * (1.0 - 0.56 * frost)
+    + vec3(0.027, 0.066, 0.15) * frost;
+  diffuseColor.rgb *= 0.084 + 0.48 * frost;
+  roughnessFactor += 0.15 + 0.35 * frost;
 `;

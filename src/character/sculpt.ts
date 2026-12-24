@@ -1,7 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Uint16BufferAttribute, Vector3 } from 'three';
 import type { Vec3 } from '../contracts';
 
-export const enum Finish { Snow, Yarn, Bark, Coal, Glass, Glint, Carrot, Fluff, Brass, Glow }
+export const enum Finish { Snow, Yarn, Bark, Coal, Glass, Glint, Carrot, Fluff, Brass, Glow, Felt }
 export type Joint = number | [a: number, b: number, blend: number];
 export type Dye = string | Color;
 export const tau = 2 * Math.PI;

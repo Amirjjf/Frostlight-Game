@@ -24,14 +24,15 @@ export function hat(g: Sculpt, r: Rig, look: SnowfolkLook) {
   const tall = shape === 'tophat', floppy = shape === 'pompom' || shape === 'bonnet';
   const poof = shape === 'baker', flat = shape === 'beret' || shape === 'postal';
   const n = g.small ? 36 : 108;
-  const brim = tall ? 0.377 : 0.323;
+  const fabric = tall ? Finish.Felt : Finish.Yarn;
+  const brim = 0.323;
   const slope = tall ? -0.035 : 0.083;
   const accent = new Color(look.wrapAccent);
-  g.rings(r.hat, dye, Finish.Yarn, n, g.small ? 10 : 24, (p, a, t) => {
+  g.rings(r.hat, dye, fabric, n, g.small ? 10 : 24, (p, a, t) => {
     const b = t * Math.PI / 2;
     const width = tall ? 0.257 * (1 + t * 0.095) * Math.min(1, (1 - t) * 15)
       : 0.31 * cos(b) * (1 + (poof ? 0.38 : flat ? 0.2 : 0.019) * sin(t * 5));
-    const ribs = sin(a * (poof ? 10 : 7) + t * 2.8);
+    const ribs = tall ? 0 : sin(a * (poof ? 10 : 7) + t * 2.8);
     const rad = width * (1 + (poof ? 0.085 : 0.021) * ribs);
     const x = rad * sin(a) - (floppy ? 0.16 : flat ? -0.058 : 0.017) * t;
     const h = tall ? 0.297 * t : (flat ? 0.151 : poof ? 0.241 : 0.223) * sin(b);
@@ -41,9 +42,9 @@ export function hat(g: Sculpt, r: Rig, look: SnowfolkLook) {
     p.tint.multiplyScalar(0.9 + 0.091 * ribs + 0.12 * t);
     if (tall && t < 0.28) p.tint.lerp(accent, 0.82);
   });
-  g.rings(r.hat, dye, Finish.Yarn, g.small ? 48 : 160, g.small ? 8 : 16, (p, a, t) => {
+  g.rings(r.hat, dye, fabric, g.small ? 48 : 160, g.small ? 8 : 16, (p, a, t) => {
     const b = tau * t;
-    const ridge = cos(a * 40);
+    const ridge = tall ? 0 : cos(a * 40);
     const rad = (tall ? 0.314 + 0.093 * cos(b) : brim + 0.032 * cos(b) - 0.014 * sin(b)) + 0.004 * ridge;
     const x = rad * sin(a);
     p.set(x, 1.11 + slope * x + (tall ? 0.018 : 0.049) * sin(b) + 0.005 * sin(a * 3),
@@ -72,25 +73,18 @@ export function hat(g: Sculpt, r: Rig, look: SnowfolkLook) {
     }
     g.pebble(r.hat, gold, Finish.Brass, stitch(0, 0), [0.007, 0.007, 0.007], 7);
     const rnd = createRandom(25)('wool');
-    g.pebble(r.puff, gold, Finish.Fluff, pom, [0.092, 0.089, 0.09], g.small ? 15 : 30, 0.055);
-    for (let i = 0; i < (g.small ? 18 : 80); i++) {
-      const a = i * 2.4, y = 2 * rnd() - 1, d = sqrt(1 - y * y);
-      const size = 0.018 + rnd() * 0.008;
-      g.pebble(r.puff, i % 4 ? gold : '#ffd76b', Finish.Fluff,
-        [pom[0] + 0.075 * d * sin(a), pom[1] + y * 0.075, pom[2] + 0.075 * d * cos(a)],
-        [size, size * 1.13, size], g.small ? 5 : 7, 0.064);
-    }
-    if (!g.small) {
-      // Short clumps of flyaway wool break the silhouette in close-ups.
-      for (let i = 0; i < 490; i++) {
-        const a = i * 2.4, y = 2 * rnd() - 1, d = sqrt(1 - y * y);
-        const x = d * sin(a), z = d * cos(a);
-        const len = 0.093 + rnd() * 0.01;
-        g.tube(r.puff, i % 4 === 1 ? '#ffe89b' : gold, Finish.Fluff, [
-          [pom[0] + x * 0.082, pom[1] + y * 0.082, pom[2] + z * 0.082],
-          [pom[0] + x * len + 0.008 * z, pom[1] + y * len, pom[2] + z * len - 0.008 * x],
-        ], [0.004, 0.0008], 3);
-      }
+    // A dense core of carded wool with tapered flyaways instead of tufts
+    // of separate balls. Golden-angle spacing avoids obvious bald spots.
+    g.pebble(r.puff, gold, Finish.Fluff, pom, [0.09, 0.088, 0.09], g.small ? 16 : 32, 0.018);
+    const strands = g.small ? 118 : 1130;
+    for (let i = 0; i < strands; i++) {
+      const a = i * 2.4 + rnd() * 0.17, y = 2 * (i + rnd()) / strands - 1, d = sqrt(1 - y * y);
+      const x = d * sin(a), z = d * cos(a);
+      const len = 0.092 + rnd() * 0.013, curl = 0.004 + rnd() * 0.009;
+      g.tube(r.puff, i % 4 === 1 ? '#ffdb78' : gold, Finish.Fluff, [
+        [pom[0] + x * 0.083, pom[1] + y * 0.083, pom[2] + z * 0.083],
+        [pom[0] + x * len + curl * z, pom[1] + y * len, pom[2] + z * len - curl * x],
+      ], [g.small ? 0.005 : 0.0038, 0.00055], 3);
     }
     if (shape === 'bonnet') {
       for (const s of sides) g.pebble(r.hat, dye, Finish.Yarn, [s * 0.315, 0.973, 0.012], [0.047, 0.15, 0.1]);

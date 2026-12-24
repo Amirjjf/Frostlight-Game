@@ -3,6 +3,7 @@ import { PerspectiveCamera, PointLight, Scene, Vector3 } from 'three';
 import { CityLights, Lamp, selectLamps } from './lights';
 import { presets } from './presets';
 import { lampPower, lampSeed, Restoration } from './restoration';
+import { SnowTrail } from './trail';
 
 describe('district light waves', () => {
   it('clamps targets, supports immediate loads and restarts from current brightness', () => {
@@ -43,6 +44,23 @@ describe('district light waves', () => {
 });
 
 describe('real light budget', () => {
+  it('lights the near lamp before the far one in a six-second restoration', () => {
+    const scene = new Scene(), camera = new PerspectiveCamera();
+    const director = new CityLights(scene, camera);
+    for (const x of [0, 24]) {
+      director.addLamp({ position: [x, 2, 0], intensity: 30, range: 11, color: '#ffb65c', district: 'row' });
+    }
+    director.setRestoration('row', 0, 0);
+    director.setRestoration('row', 1, 6, [0, 2, 0]);
+    director.update(1);
+    const [near, far] = scene.children as PointLight[];
+    expect(near.intensity).toBeGreaterThan(far.intensity);
+    director.update(5);
+    expect(near.intensity).toBe(30);
+    expect(far.intensity).toBe(30);
+    director.dispose();
+  });
+
   function lamp(x: number) {
     const entry = new Lamp({
       position: [x, 2, 0], intensity: 30, range: 8, color: '#ffb65c', district: 'row', alwaysOn: true,
@@ -80,6 +98,32 @@ describe('real light budget', () => {
     director.dispose();
     expect(scene.children).toHaveLength(0);
   });
+});
+
+it('marks only grounded snow travel and lets the prints fade away', () => {
+  const trail = new SnowTrail();
+  const player = {
+    position: new Vector3(),
+    motion: { speed: 4, turn: 0, grounded: true, verticalSpeed: 0, skating: false },
+  };
+  const snow = { groundKind: () => 'snow' as const };
+  const field = trail.texture.image.data as Uint8Array;
+  trail.update(0, player, snow);
+  player.position.z = 0.4;
+  trail.update(0.1, player, { groundKind: () => 'ice' });
+  player.motion.grounded = false;
+  player.position.z = 0.8;
+  trail.update(0.1, player, snow);
+  player.motion.grounded = true;
+  player.position.z = 4;
+  trail.update(0.1, player, snow);
+  expect(field.every(x => x === 128)).toBe(true);
+  player.position.z = 4.4;
+  trail.update(0.1, player, snow);
+  expect(field.some(x => x < 80)).toBe(true);
+  for (let i = 0; i < 150; i++) trail.update(0.1, player, snow);
+  expect(field.every(x => x === 128)).toBe(true);
+  trail.texture.dispose();
 });
 
 it('bounds preset costs and keeps the high shadow budget', () => {

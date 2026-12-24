@@ -48,10 +48,10 @@ export function createMoon(scene: Scene) {
   moon.name = 'Winter moon';
   moon.castShadow = true;
   scene.add(moon, moon.target, fill);
-  const span = 52;
+  const span = 42;
   const shadow = moon.shadow;
   Object.assign(shadow.camera, {
-    left: -span / 2, right: span / 2, top: span / 2, bottom: -span / 2, near: 0.5, far: 148,
+    left: -span / 2, right: span / 2, top: span / 2, bottom: -span / 2, near: 0.5, far: 84,
   });
   shadow.camera.updateProjectionMatrix();
   shadow.bias = -0.00017;
@@ -62,6 +62,7 @@ export function createMoon(scene: Scene) {
   const right = new Vector3().crossVectors(moon.up, axis).normalize();
   const up = new Vector3().crossVectors(axis, right);
   const snapped = new Vector3();
+  const focus = new Vector3();
   return {
     configure(preset: Preset) {
       if (shadow.mapSize.x !== preset.shadowSize) {
@@ -71,15 +72,19 @@ export function createMoon(scene: Scene) {
       }
       shadow.needsUpdate = true;
     },
-    follow(centre: Vector3, moving: boolean) {
+    follow(centre: Vector3) {
+      // Static architecture only. Keep the same texel grid until we leave
+      // the inner 3 m, so a walk down the street needs very few redraws.
+      if (centre.distanceToSquared(focus) < 9 && !shadow.needsUpdate) return;
+      focus.copy(centre);
       const texel = span / shadow.mapSize.x;
       // Quantise all three light-space coordinates, including depth.
       snapped.copy(right).multiplyScalar(Math.round(centre.dot(right) / texel) * texel)
         .addScaledVector(up, Math.round(centre.dot(up) / texel) * texel)
         .addScaledVector(axis, Math.round(centre.dot(axis) / texel) * texel);
-      if (moving || !moon.target.position.equals(snapped)) shadow.needsUpdate = true;
+      if (!moon.target.position.equals(snapped)) shadow.needsUpdate = true;
       moon.target.position.copy(snapped);
-      moon.position.copy(snapped).addScaledVector(axis, 76);
+      moon.position.copy(snapped).addScaledVector(axis, 47);
     },
     dispose() {
       scene.remove(moon, moon.target, fill);
