@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { GameHandle, Settings } from '../contracts';
+import { dialogue } from '../npc/dialogue';
 import { defaultSummary, gameStore } from '../state';
 import { FoilDefs } from './art/Ornaments';
+import { Dialogue } from './Dialogue';
 import { focusFirst, moveFocus } from './focus';
 import { Hud } from './Hud';
 import { Journal } from './Journal';
@@ -33,6 +35,7 @@ function Screens({ game }: { game: GameHandle | null }) {
   const movedOn = useStore(gameStore, (state) => state.movedOn);
   const settings = useStore(gameStore, (state) => state.settings);
   const questSummary = useStore(gameStore, (state) => state.questSummary);
+  const talking = useStore(dialogue.store, (state) => state.talk !== null);
   const [layer, setLayer] = useState<Layer | null>(null);
   const [loaded, setLoaded] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -102,11 +105,15 @@ function Screens({ game }: { game: GameHandle | null }) {
     const offPhase = gameStore.subscribe((state, before) => {
       if (state.phase !== before.phase) pausing.phaseChanged(before.phase);
     });
+    const offTalk = dialogue.store.subscribe((state, before) => {
+      if (state.talk && !before.talk) pausing.conversationStarted();
+    });
     addEventListener('keydown', onKey);
     addEventListener('keyup', onKeyUp);
     // With the mouse captured, the browser keeps Esc for itself, so losing the capture is the pause signal.
     document.addEventListener('pointerlockchange', pausing.lockChanged);
     return () => {
+      offTalk();
       offPhase();
       removeEventListener('keydown', onKey);
       removeEventListener('keyup', onKeyUp);
@@ -134,7 +141,8 @@ function Screens({ game }: { game: GameHandle | null }) {
           onControls={() => open('controls', 'controls')}
         />
       )}
-      {inGame && <Hud visible={phase === 'playing'} />}
+      {inGame && <Hud visible={phase === 'playing' && !talking} />}
+      {phase === 'playing' && <Dialogue />}
       {phase === 'paused' && <div className="fl-scrim" />}
       {phase === 'paused' && !layer && (
         <PauseMenu

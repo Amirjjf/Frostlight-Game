@@ -1,0 +1,205 @@
+import { describe, expect, test } from 'vitest';
+import type { ColliderDesc } from '../contracts';
+import { createRandom } from '../core/random';
+import { mingle } from './crowd';
+import { Folk, type FolkConfig, type PipState, type Surroundings, type Task } from './folk';
+import { createObstacles, wrapAngle } from './steering';
+
+const DT = 1 / 60;
+
+function person(id: string, x: number, z: number, routine: readonly Task[], extra: Partial<FolkConfig> = {}): Folk {
+  return new Folk({ id, height: 1.4, speed: 1, home: { x, z }, heading: 0, routine, ...extra }, createRandom(7)(id));
+}
+
+const still: Task[] = [{ do: 'stand', time: [100, 100], heading: 0 }];
+
+function around(folk: Folk[], pip: PipState | null = null, colliders: ColliderDesc[] = []): Surroundings {
+  return { pip, folk, obstacles: createObstacles(colliders) };
+}
+
+/** Runs the crowd for some seconds, calling `each` after every frame. */
+function run(scene: Surroundings, seconds: number, each: () => void = () => {}) {
+  for (let t = 0; t < seconds; t += DT) {
+    for (const folk of scene.folk) folk.update(DT, scene);
+    each();
+  }
+}
+
+describe('walking a path', () => {
+  const route: Task[] = [{ go: [{ x: 0, z: 4 }, { x: 3, z: 4 }] }, { do: 'stand', time: [100, 100] }];
+
+  test('passes the points, stops at the end and reports the speed it really moved', () => {
+    const walker = person('a', 0, 0, route);
+    const scene = around([walker]);
+    let fastest = 0;
+    let steepest = 0;
+    let before = 0;
+    let x = 0;
+    let z = 0;
+    run(scene, 12, () => {
+      const moved = Math.hypot(walker.position.x - x, walker.position.z - z) / DT;
+      expect(walker.motion.speed).toBeCloseTo(moved, 6);
+      fastest = Math.max(fastest, walker.motion.speed);
+      steepest = Math.max(steepest, Math.abs(walker.motion.speed - before) / DT);
+      expect(Math.abs(walker.motion.turn)).toBeLessThan(3.7);
+      before = walker.motion.speed;
+      x = walker.position.x;
+      z = walker.position.z;
+    });
+    expect(Math.hypot(walker.position.x - 3, walker.position.z - 4)).toBeLessThan(0.15);
+    expect(walker.activity).toBe('stand');
+    expect(walker.motion.speed).toBeLessThan(0.01);
+    expect(fastest).toBeGreaterThan(0.85);
+    expect(fastest).toBeLessThan(1.15);
+    // Speeds up and slows down, rather than jumping between standing and walking.
+    expect(steepest).toBeLessThan(2.6);
+  });
+
+  test('moves the way it faces, turning first when the goal is behind', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: -3 }] }, ...still]);
+    const scene = around([walker]);
+    let x = 0;
+    let z = 0;
+    run(scene, 8, () => {
+      const dx = walker.position.x - x;
+      const dz = walker.position.z - z;
+      if (Math.hypot(dx, dz) > 0.002) expect(Math.abs(wrapAngle(Math.atan2(dx, dz) - walker.heading))).toBeLessThan(0.01);
+      x = walker.position.x;
+      z = walker.position.z;
+    });
+    expect(walker.position.z).toBeCloseTo(-3, 0);
+  });
+
+  test('does not walk through a collider', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: 6 }] }, ...still]);
+    const post: ColliderDesc = { shape: 'cylinder', position: [0.05, 1, 3], radius: 0.4, halfHeight: 1 };
+    const scene = around([walker], null, [post]);
+    run(scene, 14, () => expect(Math.hypot(walker.position.x - 0.05, walker.position.z - 3)).toBeGreaterThan(0.69));
+    expect(walker.position.z).toBeGreaterThan(5.5);
+  });
+
+  test('two walkers meeting head on pass each other', () => {
+    const a = person('a', 0, 0, [{ go: [{ x: 0, z: 6 }] }, ...still]);
+    const b = person('b', 0, 6, [{ go: [{ x: 0, z: 0 }] }, ...still], { heading: Math.PI });
+    const scene = around([a, b]);
+    run(scene, 12, () => expect(Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z)).toBeGreaterThan(0.6));
+    expect(a.position.z).toBeGreaterThan(5.5);
+    expect(b.position.z).toBeLessThan(0.5);
+  });
+});
+
+describe('the routine', () => {
+  test('loops, playing the gestures of each pause', () => {
+    const folk = person('a', 0, 0, [{ do: 'work', time: [2, 2], gestures: ['work'] }, { do: 'stand', time: [2, 2], mood: 'sad' }]);
+    const scene = around([folk]);
+    const seen: string[] = [];
+    const gestures = new Set<string>();
+    run(scene, 9, () => {
+      const gesture = folk.takeGesture();
+      if (gesture) gestures.add(gesture);
+      const state = `${folk.activity}:${folk.mood}`;
+      if (seen[seen.length - 1] !== state) seen.push(state);
+    });
+    expect(seen.slice(0, 4)).toEqual(['work:neutral', 'stand:sad', 'work:neutral', 'stand:sad']);
+    expect(gestures).toEqual(new Set(['work']));
+  });
+});
+
+describe('Pip', () => {
+  test('is noticed, greeted and faced, then the day goes on', () => {
+    const folk = person('a', 0, 0, still);
+    const pip = { x: 2.6, z: 0, speed: 0 };
+    const scene = around([folk], pip);
+    const activities = new Set<string>();
+    const gestures: string[] = [];
+    run(scene, 1.2, () => {
+      activities.add(folk.activity);
+      const gesture = folk.takeGesture();
+      if (gesture) gestures.push(gesture);
+    });
+    expect(activities).toContain('notice');
+    expect(gestures.length).toBe(1);
+    expect(['wave', 'nod']).toContain(gestures[0]);
+    expect(folk.heading).toBeCloseTo(Math.PI / 2, 1);
+    expect(folk.looking).toBe(true);
+    expect(folk.look.x).toBeCloseTo(2.6);
+    run(scene, 3);
+    expect(folk.activity).toBe('stand');
+    expect(folk.heading).toBeCloseTo(0, 1);
+  });
+
+  test('a walker waits for Pip standing near, but not for ever', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: 20 }] }, ...still]);
+    const pip = { x: 1.5, z: 1, speed: 0 };
+    const scene = around([walker], pip);
+    run(scene, 4);
+    expect(walker.activity).toBe('notice');
+    expect(walker.position.z).toBeLessThan(1);
+    run(scene, 8);
+    expect(walker.position.z).toBeGreaterThan(3);
+  });
+
+  test('a standing person steps aside for Pip and comes back afterwards', () => {
+    const folk = person('a', 0, 0, still);
+    const pip = { x: 0.3, z: 0, speed: 2 };
+    const scene = around([folk], pip);
+    run(scene, 2);
+    expect(Math.hypot(folk.position.x - pip.x, folk.position.z - pip.z)).toBeGreaterThan(0.78);
+    pip.x = 30;
+    run(scene, 6);
+    expect(Math.hypot(folk.position.x, folk.position.z)).toBeLessThan(0.4);
+  });
+
+  test('talking holds the speaker, facing Pip at a comfortable distance', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: 20 }] }, ...still]);
+    const pip = { x: 0, z: -0.9, speed: 0 };
+    const scene = around([walker], pip);
+    walker.beginTalk();
+    run(scene, 4);
+    expect(walker.talking).toBe(true);
+    expect(walker.activity).toBe('talk');
+    expect(Math.abs(wrapAngle(walker.heading - Math.PI))).toBeLessThan(0.05);
+    expect(walker.position.z - pip.z).toBeGreaterThan(1.15);
+    walker.endTalk();
+    expect(walker.takeGesture()).toBe('wave');
+    run(scene, 8);
+    expect(walker.position.z).toBeGreaterThan(3);
+  });
+});
+
+describe('neighbours', () => {
+  test('stop for a chat, take turns and part again', () => {
+    const a = person('a', 0, 0, still);
+    const b = person('b', 1.6, 0, still);
+    const scene = around([a, b]);
+    const random = createRandom(1)('chat');
+    const spoken = { a: new Set<string>(), b: new Set<string>() };
+    let chatted = false;
+    run(scene, 40, () => {
+      mingle(scene.folk, null, random);
+      if (a.activity !== 'chat') return;
+      chatted = true;
+      expect(b.activity).toBe('chat');
+      for (const [name, folk] of [['a', a], ['b', b]] as const) {
+        const gesture = folk.takeGesture();
+        if (gesture) spoken[name].add(gesture);
+      }
+    });
+    expect(chatted).toBe(true);
+    expect(spoken.a).toContain('talk');
+    expect(spoken.b).toContain('nod');
+    expect(a.activity).toBe('stand');
+    expect(b.activity).toBe('stand');
+  });
+
+  test('starting to talk to Pip ends a chat for both', () => {
+    const a = person('a', 0, 0, still);
+    const b = person('b', 1.6, 0, still);
+    a.startChat(b, 5, true);
+    b.startChat(a, 5, false);
+    a.beginTalk();
+    run(around([a, b]), 0.1);
+    expect(a.activity).toBe('talk');
+    expect(b.activity).toBe('stand');
+  });
+});

@@ -1,0 +1,438 @@
+/**
+ * One townsperson as a small state machine. It follows a looping routine of walks and pauses, and three things
+ * can interrupt it: a neighbour to chat with, Pip coming near, and Pip starting a conversation. After each it
+ * carries on where it was. Nothing here draws; the module reads the position, motion, look and gestures.
+ */
+import type { Gesture, Mood, Motion, Vec3 } from '../contracts';
+import { clamp, headingTo, type Obstacles, type Point, wrapAngle } from './steering';
+
+export type Activity = 'walk' | 'stand' | 'work' | 'chat' | 'notice' | 'talk';
+
+export type Task =
+  /** Walk through the points in order. */
+  | { go: readonly Point[] }
+  /** Stay a while at the end of the last walk. */
+  | {
+      do: 'stand' | 'work';
+      /** Shortest and longest stay, in seconds. */
+      time: readonly [number, number];
+      heading?: number;
+      /** Something to look at. */
+      look?: Vec3;
+      /** Played in turn, one every few seconds. */
+      gestures?: readonly Gesture[];
+      mood?: Mood;
+      /** Radians the body swings to each side of `heading`, as when sweeping. */
+      sweep?: number;
+    };
+
+export interface FolkConfig {
+  id: string;
+  /** Model height, for where others look. */
+  height: number;
+  /** Walking speed in metres per second. */
+  speed: number;
+  home: Point;
+  heading: number;
+  mood?: Mood;
+  /** Waves at neighbours in passing. */
+  greets?: boolean;
+  routine: readonly Task[];
+}
+
+export interface PipState {
+  x: number;
+  z: number;
+  speed: number;
+}
+
+export interface Surroundings {
+  /** Null while Pip is not part of the scene, as behind the main menu. */
+  pip: PipState | null;
+  folk: readonly Folk[];
+  obstacles: Obstacles;
+}
+
+export const BODY_RADIUS = 0.3;
+/** Pip closer than this gets looked at. */
+export const GLANCE_RANGE = 5;
+/** Pip closer than this may be greeted. */
+export const NOTICE_RANGE = 3.2;
+/** A walker waits for Pip who stands this close. */
+const WAIT_RANGE = 2.1;
+const WAIT_LIMIT = 7;
+const TALK_DISTANCE = 1.2;
+const PIP_SPACE = 0.82;
+const FOLK_SPACE = 0.7;
+const PIP_HEAD = 0.95;
+const ACCELERATION = 1.1;
+const BRAKING = 2.4;
+const TURN_RATE = 3.6;
+/** Seconds between two gestures of a routine pause. */
+const GESTURE_GAP = 2.4;
+const STUCK_AFTER = 3;
+
+export class Folk {
+  readonly position: Point;
+  heading: number;
+  readonly motion: Motion = { speed: 0, turn: 0, grounded: true, verticalSpeed: 0, skating: false };
+  activity: Activity = 'stand';
+  mood: Mood;
+  /** Where the head should turn, when `looking`. */
+  readonly look = { x: 0, y: 0, z: 0 };
+  looking = false;
+
+  private gesture: Gesture | null = null;
+  private step = -1;
+  private waypoint = 0;
+  private left = 0;
+  private gestureClock = 0;
+  private gestureIndex = 0;
+  private readonly anchor: Point;
+  private interrupt: 'none' | 'chat' | 'notice' | 'talk' = 'none';
+  private timer = 0;
+  private waited = 0;
+  private partner: Folk | null = null;
+  private leads = false;
+  private turnOfSpeech = -1;
+  private noticeCooldown = 0;
+  private chatCooldown: number;
+  private greetCooldown = 0;
+  private glance = true;
+  private glanceClock = 0;
+  private drive = 0;
+  private stuck = 0;
+  private closest = Infinity;
+  private clock: number;
+  private readonly phase: number;
+
+  constructor(readonly config: FolkConfig, private readonly random: () => number) {
+    this.position = { ...config.home };
+    this.anchor = { ...config.home };
+    this.heading = config.heading;
+    this.mood = config.mood ?? 'neutral';
+    this.phase = random() * Math.PI * 2;
+    this.clock = random() * 20;
+    this.chatCooldown = 6 + random() * 20;
+    this.next();
+  }
+
+  get id(): string {
+    return this.config.id;
+  }
+
+  /** The gesture started since the last call, if any. */
+  takeGesture(): Gesture | null {
+    const gesture = this.gesture;
+    this.gesture = null;
+    return gesture;
+  }
+
+  play(gesture: Gesture): void {
+    this.gesture = gesture;
+  }
+
+  get talking(): boolean {
+    return this.interrupt === 'talk';
+  }
+
+  get canChat(): boolean {
+    return this.interrupt === 'none' && this.chatCooldown <= 0;
+  }
+
+  beginTalk(): void {
+    this.partner?.endChat();
+    this.endChat();
+    this.interrupt = 'talk';
+    this.activity = 'talk';
+  }
+
+  endTalk(): void {
+    if (this.interrupt !== 'talk') return;
+    this.interrupt = 'none';
+    // A moment of peace before the next greeting.
+    this.noticeCooldown = 20;
+    this.waited = WAIT_LIMIT;
+    this.play('wave');
+  }
+
+  startChat(partner: Folk, seconds: number, leads: boolean): void {
+    this.interrupt = 'chat';
+    this.activity = 'chat';
+    this.partner = partner;
+    this.leads = leads;
+    this.timer = seconds;
+    this.turnOfSpeech = -1;
+  }
+
+  endChat(): void {
+    if (this.interrupt !== 'chat') return;
+    this.interrupt = 'none';
+    this.partner = null;
+    this.chatCooldown = 35 + this.random() * 30;
+  }
+
+  /** A passing wave to a neighbour, for those who greet. */
+  greet(): void {
+    if (!this.config.greets || this.greetCooldown > 0 || this.interrupt !== 'none') return;
+    this.greetCooldown = 14;
+    this.play('wave');
+  }
+
+  update(dt: number, around: Surroundings): void {
+    if (dt <= 0) return;
+    const fromX = this.position.x;
+    const fromZ = this.position.z;
+    const fromHeading = this.heading;
+    this.clock += dt;
+    this.noticeCooldown -= dt;
+    this.chatCooldown -= dt;
+    this.greetCooldown -= dt;
+
+    const pip = around.pip;
+    const pipDistance = pip ? Math.hypot(pip.x - this.position.x, pip.z - this.position.z) : Infinity;
+    if (pipDistance > WAIT_RANGE + 0.6) this.waited = 0;
+    if (pip && this.interrupt === 'none') this.considerNotice(pip, pipDistance);
+
+    switch (this.interrupt) {
+      case 'talk':
+        if (pip) this.face(headingTo(this.position.x, this.position.z, pip.x, pip.z), dt);
+        this.halt(dt);
+        if (pip) this.keepDistance(pip.x, pip.z, TALK_DISTANCE, 0.8, dt);
+        break;
+      case 'notice':
+        this.notice(dt, pip, pipDistance);
+        break;
+      case 'chat':
+        this.chat(dt);
+        break;
+      default:
+        this.routine(dt, around);
+    }
+
+    for (const other of around.folk) {
+      if (other !== this) this.keepDistance(other.position.x, other.position.z, FOLK_SPACE, 0.9, dt);
+    }
+    if (pip) this.keepDistance(pip.x, pip.z, PIP_SPACE, 1.8, dt);
+    around.obstacles.resolve(this.position, BODY_RADIUS);
+
+    // What the legs animate is the distance really covered, however it came about.
+    this.motion.speed = Math.hypot(this.position.x - fromX, this.position.z - fromZ) / dt;
+    this.motion.turn = wrapAngle(this.heading - fromHeading) / dt;
+    this.aim(dt, pip, pipDistance);
+  }
+
+  private considerNotice(pip: PipState, distance: number): void {
+    const waits = this.activity === 'walk' && distance < WAIT_RANGE && pip.speed < 1 && this.waited < WAIT_LIMIT;
+    if (!waits && (this.noticeCooldown > 0 || distance > NOTICE_RANGE)) return;
+    this.interrupt = 'notice';
+    this.activity = 'notice';
+    this.timer = 1.7 + this.random() * 0.8;
+    if (this.noticeCooldown > 0) return;
+    this.noticeCooldown = 22 + this.random() * 16;
+    this.play(this.random() < 0.6 ? 'wave' : 'nod');
+  }
+
+  private notice(dt: number, pip: PipState | null, distance: number): void {
+    if (pip) this.face(headingTo(this.position.x, this.position.z, pip.x, pip.z), dt);
+    this.halt(dt);
+    this.timer -= dt;
+    if (!pip) {
+      this.interrupt = 'none';
+      return;
+    }
+    const holding = distance < WAIT_RANGE && pip.speed < 1 && this.waited < WAIT_LIMIT;
+    if (holding) this.waited += dt;
+    else if (this.timer <= 0) this.interrupt = 'none';
+  }
+
+  private chat(dt: number): void {
+    const partner = this.partner!;
+    this.face(headingTo(this.position.x, this.position.z, partner.position.x, partner.position.z), dt);
+    this.halt(dt);
+    this.timer -= dt;
+    // Turns of speech: one talks while the other nods.
+    const turn = Math.floor(this.timer / 1.8);
+    if (turn !== this.turnOfSpeech) {
+      this.turnOfSpeech = turn;
+      this.play((turn % 2 === 0) === this.leads ? 'talk' : 'nod');
+    }
+    if (this.timer <= 0 || partner.partner !== this) {
+      this.endChat();
+      this.play('wave');
+    }
+  }
+
+  private next(): void {
+    this.step = (this.step + 1) % this.config.routine.length;
+    this.waypoint = 0;
+    this.stuck = 0;
+    this.closest = Infinity;
+    const task = this.config.routine[this.step]!;
+    if ('go' in task) return;
+    this.left = task.time[0] + this.random() * (task.time[1] - task.time[0]);
+    this.gestureClock = 0.5 + this.random();
+    this.gestureIndex = 0;
+  }
+
+  private routine(dt: number, around: Surroundings): void {
+    const task = this.config.routine[this.step]!;
+    this.mood = ('do' in task ? task.mood : undefined) ?? this.config.mood ?? 'neutral';
+    if ('go' in task) {
+      this.activity = 'walk';
+      let target = task.go[this.waypoint]!;
+      let last = this.waypoint === task.go.length - 1;
+      let distance = Math.hypot(target.x - this.position.x, target.z - this.position.z);
+      if (distance < this.closest - 0.1) {
+        this.closest = distance;
+        this.stuck = 0;
+      } else this.stuck += dt;
+      // Someone standing on the spot must not stop the whole day.
+      if (distance < (last ? 0.12 : 0.35) || this.stuck > STUCK_AFTER) {
+        this.stuck = 0;
+        this.closest = Infinity;
+        if (last) {
+          this.anchor.x = target.x;
+          this.anchor.z = target.z;
+          this.next();
+          // Coming to rest takes a moment more.
+          this.halt(dt);
+          return;
+        }
+        // Straight on towards the following point, without breaking step.
+        target = task.go[++this.waypoint]!;
+        last = this.waypoint === task.go.length - 1;
+        distance = Math.hypot(target.x - this.position.x, target.z - this.position.z);
+      }
+      this.walk(target, distance, last, dt, around);
+      return;
+    }
+
+    // Pushed aside, by Pip perhaps: go back once there is room.
+    const away = Math.hypot(this.anchor.x - this.position.x, this.anchor.z - this.position.z);
+    if (away > (this.activity === 'walk' ? 0.12 : 0.35) && !crowded(this.anchor, this, around)) {
+      this.activity = 'walk';
+      this.walk(this.anchor, away, true, dt, around);
+      return;
+    }
+    this.activity = task.do;
+    if (task.heading !== undefined) {
+      const swing = task.sweep ? Math.sin(this.clock * 2.3 + this.phase) * task.sweep : 0;
+      this.face(task.heading + swing, dt);
+    }
+    this.halt(dt);
+    this.gestureClock -= dt;
+    if (task.gestures && this.gestureClock <= 0) {
+      this.play(task.gestures[this.gestureIndex++ % task.gestures.length]!);
+      this.gestureClock = task.do === 'work' ? 1.8 : GESTURE_GAP + this.random() * 1.5;
+    }
+    this.left -= dt;
+    if (this.left <= 0) this.next();
+  }
+
+  private walk(target: Point, distance: number, last: boolean, dt: number, around: Surroundings): void {
+    let bias = 0;
+    let room = 1;
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    const count = around.folk.length + (around.pip ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const other = i < around.folk.length ? around.folk[i]!.position : around.pip!;
+      if (other === this.position) continue;
+      const dx = other.x - this.position.x;
+      const dz = other.z - this.position.z;
+      const gap = Math.hypot(dx, dz);
+      if (gap > 1.7 || gap === 0) continue;
+      const ahead = (dx * sin + dz * cos) / gap;
+      if (ahead < 0.2) continue;
+      // Positive lateral is on the left. Pass on the right unless they are clearly there already.
+      const lateral = dx * cos - dz * sin;
+      bias += (lateral > -0.15 ? -1 : 1) * (1.7 - gap) * 0.8;
+      if (ahead > 0.6) room = Math.min(room, clamp((gap - 0.6) / 0.7, 0.25, 1));
+    }
+    bias = clamp(bias, -1.1, 1.1) * Math.min(1, distance);
+
+    let error = wrapAngle(headingTo(this.position.x, this.position.z, target.x, target.z) - this.heading);
+    // While turning round, a swerve could flip the way of turning back and forth, and nobody would get anywhere.
+    if (Math.abs(error) < 1.6) error = wrapAngle(error + bias);
+    this.turnBy(error, dt);
+    // Turn on the spot before setting off backwards, and slow into corners.
+    const aligned = Math.max(0, Math.cos(error)) ** 2;
+    let wanted = this.config.speed * (1 + 0.1 * Math.sin(this.clock * 0.43 + this.phase));
+    if (last) wanted = Math.min(wanted, Math.sqrt(2 * ACCELERATION * distance) + 0.08);
+    if (distance < 0.7) wanted = Math.min(wanted, distance * 2 + 0.1);
+    this.accelerate(wanted * aligned * room, dt);
+    this.advance(dt);
+  }
+
+  private halt(dt: number): void {
+    this.accelerate(0, dt);
+    this.advance(dt);
+  }
+
+  private accelerate(wanted: number, dt: number): void {
+    this.drive += clamp(wanted - this.drive, -BRAKING * dt, ACCELERATION * dt);
+  }
+
+  private advance(dt: number): void {
+    this.position.x += Math.sin(this.heading) * this.drive * dt;
+    this.position.z += Math.cos(this.heading) * this.drive * dt;
+  }
+
+  private face(heading: number, dt: number): void {
+    this.turnBy(wrapAngle(heading - this.heading), dt);
+  }
+
+  private turnBy(error: number, dt: number): void {
+    const step = clamp(error * 6, -TURN_RATE, TURN_RATE) * dt;
+    this.heading = wrapAngle(this.heading + (Math.abs(step) > Math.abs(error) ? error : step));
+  }
+
+  /** Steps away from a point that is too close, at no more than `pace` metres per second. */
+  private keepDistance(x: number, z: number, space: number, pace: number, dt: number): void {
+    const dx = this.position.x - x;
+    const dz = this.position.z - z;
+    const squared = dx * dx + dz * dz;
+    if (squared >= space * space || squared === 0) return;
+    const distance = Math.sqrt(squared);
+    const step = Math.min(space - distance, pace * dt) / distance;
+    this.position.x += dx * step;
+    this.position.z += dz * step;
+  }
+
+  private aim(dt: number, pip: PipState | null, pipDistance: number): void {
+    this.glanceClock -= dt;
+    if (this.glanceClock <= 0) {
+      this.glance = !this.glance;
+      this.glanceClock = this.glance ? 1.8 + this.random() * 1.6 : 2.5 + this.random() * 4;
+    }
+    const engaged = this.interrupt === 'talk' || this.interrupt === 'notice';
+    if (pip && (engaged || (this.interrupt === 'none' && this.glance && pipDistance < GLANCE_RANGE))) {
+      this.lookAt(pip.x, PIP_HEAD, pip.z);
+      return;
+    }
+    if (this.partner) {
+      this.lookAt(this.partner.position.x, this.partner.config.height * 0.68, this.partner.position.z);
+      return;
+    }
+    const task = this.config.routine[this.step]!;
+    if (this.activity !== 'walk' && 'do' in task && task.look) this.lookAt(task.look[0], task.look[1], task.look[2]);
+    else this.looking = false;
+  }
+
+  private lookAt(x: number, y: number, z: number): void {
+    this.looking = true;
+    this.look.x = x;
+    this.look.y = y;
+    this.look.z = z;
+  }
+}
+
+/** True when Pip or a neighbour is standing about where `self` wants to be. */
+function crowded(point: Point, self: Folk, around: Surroundings): boolean {
+  if (around.pip && Math.hypot(around.pip.x - point.x, around.pip.z - point.z) < 1.1) return true;
+  for (const other of around.folk) {
+    if (other !== self && Math.hypot(other.position.x - point.x, other.position.z - point.z) < FOLK_SPACE) return true;
+  }
+  return false;
+}
