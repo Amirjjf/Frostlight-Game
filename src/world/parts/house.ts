@@ -1,11 +1,11 @@
-import type { Place, Warp } from '../kit/builder';
+import { NEAR, type Place, type Warp } from '../kit/builder';
 import { fbm2, noise2 } from '../kit/math';
 import { arc, ball, beam, box, extrude, lathe, pad, wall, type Hole } from '../kit/shapes';
-import { snowPad } from '../kit/snow';
+import { snowDome, snowPad } from '../kit/snow';
 import { IRON, PAINT, STONE, TIMBER, WOOD } from '../palette';
 import type { Site } from '../site';
-import { bow, garland, swags } from './greenery';
-import { archStones, doorUnit, heart, holeFor, wallLantern, windowUnit, type WindowStyle } from './openings';
+import { bow, garland, ivy, swags } from './greenery';
+import { archStones, doorUnit, heart, holeFor, lanternBody, wallLantern, windowUnit, type WindowStyle } from './openings';
 import { chimney, coneRoof, dormer, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
 import { shopWindow, type ShopKind } from './shop';
 import { clockFace, hangingSign, type Pictogram } from './signs';
@@ -37,7 +37,7 @@ export interface HouseSpec {
   arched?: boolean;
   flowers?: boolean;
   scallops?: boolean;
-  base: 'shopLeft' | 'shopRight' | 'shopCentre' | 'home' | 'arcade' | 'gate';
+  base: 'shopLeft' | 'shopRight' | 'shopCentre' | 'home' | 'arcade' | 'gate' | 'passage';
   shop?: ShopKind;
   shopPaint?: string;
   door: string;
@@ -70,6 +70,9 @@ export interface HouseAnchors {
   front: number;
 }
 
+/** Open archway through houses that bridge a road. */
+export const PASSAGE = { width: 4.4, height: 4.1, rise: 1.7 } as const;
+
 /** Works out the plan without building anything, so that layout code and tests can use it. */
 export function anchorsOf(s: HouseSpec): HouseAnchors {
   const eaves = s.ground + s.storeys.reduce((a, h) => a + h, 0);
@@ -88,7 +91,7 @@ function crooked(s: HouseSpec, a: HouseAnchors): Warp {
     const y = Math.max(0, p.y);
     const up = Math.max(0, (y - a.eaves) / (a.top - a.eaves));
     const span = ridgeAlongZ ? (p.z + s.depth / 2) / (s.depth / 2 + 0.6) : p.x / (s.width / 2 + 0.3);
-    p.y -= up * 0.2 * Math.max(0, 1 - span * span);
+    p.y -= up * 0.28 * Math.max(0, 1 - span * span);
     p.x += lean * y * Math.sin(phase) + Math.sin(y * 0.55 + phase) * 0.03 * Math.min(1, y / 2);
     p.z += lean * 0.7 * y * Math.cos(phase * 1.3) + Math.sin(p.x * 0.6 + phase) * 0.025 * Math.min(1, y / 2);
   };
@@ -115,7 +118,8 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
 
   // ---- ground floor
   const base = s.grand ? 0.55 : 0.38;
-  const raise = s.base.startsWith('shop') ? 0.16 : s.base === 'gate' ? 0 : 0.32;
+  const masonry = s.grand || s.base === 'gate' || s.base === 'passage';
+  const raise = s.base.startsWith('shop') ? 0.16 : 0.32;
   const holes: Hole[] = [];
   const later: (() => void)[] = [];
   const addDoor = (x: number, w: number, h: number, extra: object = {}) => {
@@ -125,7 +129,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
   const addShop = (x: number, w: number) => {
     const h = Math.min(s.ground - 0.12, 2.95);
     holes.push({ x0: x - w / 2, x1: x + w / 2, y0: 0.5, y1: h - 0.42 });
-    later.push(() => b.at({ x }, () => shopWindow(site, { w, h, paint: s.shopPaint ?? PAINT.green, kind: s.shop ?? 'bakery', variant: dice.int(0, 3), awning: s.awning ?? null, garland: s.garlands })));
+    later.push(() => b.at({ x }, () => shopWindow(site, { w, h, paint: s.shopPaint ?? PAINT.green, kind: s.shop ?? 'bakery', awning: s.awning ?? null, garland: s.garlands })));
   };
   const doorH = 2.12;
   if (s.base === 'shopLeft' || s.base === 'shopRight') {
@@ -158,13 +162,34 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
         later.push(() => b.at({ x, y: 0.75 }, () => windowUnit(site, windowStyle(w, h - 0.45, { arched: true, surround: 'stone', panes: 2, shutters: null }))));
       }
     }
+  } else if (s.base === 'passage') {
+    const { width, height, rise } = PASSAGE;
+    holes.push(holeFor(0, 0, width, height));
+    for (const side of [-1, 1]) {
+      const x = side * (width / 2 + (half - width / 2) / 2 + 0.2);
+      holes.push(holeFor(x, 1.15, 1.05, 1.7));
+      later.push(() => b.at({ x, y: 1.15 }, () => windowUnit(site, windowStyle(1.05, 1.7, { arched: true, flowers: true, surround: 'stone', shutters: null }))));
+      later.push(() => wallLantern(site, side * (width / 2 + 0.72), 2.55, 0.06));
+    }
+    later.push(() => {
+      archLining(site, width, height, rise, s.depth);
+      archFace(site, width, height, rise);
+      garland(site, arc(0, height - rise, width / 2 + 0.12, 0, Math.PI, 18, rise + 0.12).map(([x, y]) => [x, y, 0.2] as const), { radius: 0.11, every: 0.34 });
+      bow(b, 0, height + 0.1, 0.36, 0.46);
+      // A lantern under the vault draws the eye through.
+      b.use('metal', IRON);
+      box(b, 0, height - 0.3, -s.depth / 2, 0.025, 0.6, 0.025, 0.004);
+      b.at({ y: height - 1.25, z: -s.depth / 2, s: 1.4 }, () => lanternBody(site));
+      site.lamp(0, height - 0.9, -s.depth / 2, 26, 10);
+    });
   } else gateway(site, s, holes, later);
 
-  b.use(s.grand || s.base === 'gate' ? 'stone' : 'plaster', s.grand || s.base === 'gate' ? STONE.warm : s.plaster);
+  b.use(masonry ? 'stone' : 'plaster', masonry ? STONE.warm : s.plaster);
   wall(b, -half, half, 0, s.ground, wallOptions(0, { holes, cell: 0.5 }));
   plinth(site, s, holes, base);
-  if (s.timber && s.base === 'home') {
+  if (s.timber && !masonry) {
     for (const x of [-half + 0.1, half - 0.1]) stud(b, dice, x, base, x, s.ground - 0.1, 0.19, s.timber);
+    if (s.base === 'home') homeFraming(site, s, holes, base);
   }
   if (s.grand) {
     for (const side of [-1, 1]) quoins(site, side * half, 0, a.eaves, side);
@@ -206,9 +231,8 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
   // ---- roof
   const top = s.front === 'gable' ? gableRoof(site, s, a, windowStyle) : eavesRoof(site, s, a);
   for (const c of s.chimneys ?? []) {
-    const along = s.front === 'gable' ? c.x : c.z + (s.depth - a.front) / 2;
-    const across = s.front === 'gable' ? c.z : c.x;
-    chimney(site, c.x, a.eaves + top.height(along, across) - 0.1, c.z, c.h, 0.68, 0.54, c.pots ?? 1);
+    const [across, along] = onRoof(s, a, c.x, c.z);
+    chimney(site, c.x, a.eaves + top.height(across, along) - 0.1, c.z, c.h, 0.68, 0.54, c.pots ?? 1);
   }
   if (s.turret) turret(site, s, a);
   // Entrance light of the plaza buildings, so that their fronts do not drown in blue.
@@ -222,9 +246,51 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
   }
   if (s.garlands && s.storeys.length) {
     const z = s.jetty + 0.12;
-    if (!s.awning || s.grand) swags(site, -half + 0.15, half - 0.15, s.ground + 0.12, z, Math.max(3, Math.round(W / 1.7)), 0.3);
+    if (a.shopX !== null && s.base !== 'shopCentre') {
+      // The shop has swags of its own and its cornice would hide these, so they only span the rest of the wall.
+      const side = -Math.sign(a.shopX), from = half - 0.15, to = from - 1.8;
+      if (!s.awning || s.grand) swags(site, Math.min(side * from, side * to), Math.max(side * from, side * to), s.ground + 0.12, z, 1, 0.3);
+    } else if (!s.awning || s.grand) swags(site, -half + 0.15, half - 0.15, s.ground + 0.12, z, Math.max(3, Math.round(W / 1.7)), 0.3);
   }
 }
+
+/** Posts beside the openings, a rail at sill height and braces in the free fields of a timbered ground floor. */
+function homeFraming(site: Site, s: HouseSpec, holes: readonly Hole[], base: number): void {
+  const { b, dice } = site;
+  const half = s.width / 2, top = s.ground - 0.1;
+  const edges = [-half + 0.2, ...[...holes].sort((p, q) => p.x0 - q.x0).flatMap((h) => [h.x0 - 0.26, h.x1 + 0.26]), half - 0.2];
+  for (let i = 0; i < edges.length; i += 2) {
+    const x0 = edges[i], x1 = edges[i + 1], w = x1 - x0;
+    if (w < 0.25) continue;
+    if (i > 0) stud(b, dice, x0, base, x0, top, 0.15, s.timber!);
+    if (i < edges.length - 2) stud(b, dice, x1, base, x1, top, 0.15, s.timber!);
+    const y = base + (top - base) * 0.44;
+    stud(b, dice, x0, y, x1, y + 0.001, 0.13, s.timber!);
+    if (w > 0.6) stud(b, dice, x0 + 0.05, base + 0.08, x1 - 0.05, y - 0.06, 0.11, s.timber!, 0.05);
+  }
+  stud(b, dice, -half + 0.1, top, half - 0.1, top + 0.001, 0.16, s.timber!);
+}
+
+/** Iron grille of a cellar or pantry, with a little snow on its ledge. */
+function vent(site: Site, x: number, y: number, w = 0.42, h = 0.3): void {
+  const { b } = site;
+  b.at({ x, y }, () => {
+    b.use('coal', '#1c1c26');
+    pad(b, 0, 0, w, h, -0.02, 0.012, 0.004);
+    b.use('stone', STONE.light, 0.95);
+    for (const side of [-1, 1]) {
+      box(b, side * (w / 2 + 0.04), 0, 0.015, 0.09, h + 0.16, 0.08, 0.016);
+      box(b, 0, side * (h / 2 + 0.04), 0.02, w, 0.09, 0.09, 0.016);
+    }
+    b.use('metal', IRON);
+    for (let i = 0; i < 4; i++) box(b, -w * 0.36 + (w * 0.72 * i) / 3, 0, 0.028, 0.022, h, 0.022, 0.005);
+    b.at({ y: -h / 2 + 0.005, z: 0.04 }, () => snowPad(b, w * 0.9, 0.06, 0.05, { step: 0.2, seed: x }));
+  });
+}
+
+/** Position on the roof for a point of the house: across the ridge and along it. */
+const onRoof = (s: HouseSpec, a: HouseAnchors, x: number, z: number): readonly [number, number] =>
+  s.front === 'gable' ? [x, z] : [(a.front - s.depth) / 2 - z, x];
 
 function plinth(site: Site, s: HouseSpec, holes: readonly Hole[], height: number): void {
   const { b, dice } = site;
@@ -290,7 +356,9 @@ function bayWindow(site: Site, s: HouseSpec, x: number, y0: number, h: number): 
   const sill = 0.78, top = h - 0.34;
   b.at({ x, y: y0 }, () => {
     b.use('paint', paint);
-    lathe(b, [[0.08, -0.62], [0.2, -0.56], [0.36, -0.36], [0.74, -0.14], [r + 0.02, 0.02], [r + 0.02, 0.12], [r, 0.12], [r, sill - 0.06], [r + 0.07, sill - 0.06], [r + 0.07, sill + 0.02], [r - 0.06, sill + 0.02]], turn);
+    // The carved foot is round; only the box above it has corners.
+    lathe(b, [[0.07, -0.66], [0.13, -0.6], [0.17, -0.5], [0.3, -0.4], [0.35, -0.34], [0.38, -0.24], [0.66, -0.12], [0.78, -0.08], [0.82, 0], [r - 0.1, 0.03]], { segments: 18, from: -Math.PI / 2, to: Math.PI / 2, oval, crease: 0.7 });
+    lathe(b, [[r - 0.16, 0.02], [r + 0.02, 0.02], [r + 0.02, 0.12], [r, 0.12], [r, sill - 0.06], [r + 0.07, sill - 0.06], [r + 0.07, sill + 0.02], [r - 0.06, sill + 0.02]], turn);
     b.use('paint', PAINT.gold, 0.85);
     ball(b, 0, -0.66, 0.06, 0.09, 8, 5);
     b.use('paint', paint, 0.94);
@@ -346,7 +414,19 @@ function sideWalls(site: Site, s: HouseSpec, a: HouseAnchors): void {
           }
         }
         if (open && s.grand && i > 0) b.at({ x: (x0 + x1) / 2 }, () => cornice(site, x1 - x0, y, 0.14));
-        b.use(s.grand && !i ? 'stone' : 'plaster', s.grand && !i ? STONE.warm : s.plaster, 0.96);
+        const stone = !i && (s.grand || s.base === 'passage' || s.base === 'gate');
+        b.use(stone ? 'stone' : 'plaster', stone ? STONE.warm : s.plaster, 0.96);
+        if (!i) {
+          // Even a narrow gap between two houses is somebody's wall.
+          const near = (d: number) => (side > 0 ? x0 + d : x1 - d);
+          b.only(NEAR, () => {
+            b.at({ x: near(1.3), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.7, h * dice.range(0.8, 1.15), 0.8));
+            if (open) b.at({ x: near(5.6), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.5, h * 0.8, 0.8));
+          });
+          vent(site, near(2.75), 0.95);
+          if (open && !s.grand) wallLantern(site, near(3.5), 2.35, 0.02);
+          b.use(stone ? 'stone' : 'plaster', stone ? STONE.warm : s.plaster, 0.96);
+        }
         wall(b, x0, x1, y, y + h, { cell: open ? 0.6 : 0.9, holes, shade: plasterShade(s.seed + 3, i ? -9 : 0), bump: plasterBump(s.seed + side) });
         if (s.timber && i > 0) {
           if (open) timberStorey(b, dice, x0, x1, y, y + h, holes, s.pattern, s.timber);
@@ -384,7 +464,13 @@ function sideWalls(site: Site, s: HouseSpec, a: HouseAnchors): void {
     if (s.openBack) {
       let y = 0;
       [s.ground, ...s.storeys].forEach((h, i) => {
-        for (const x of i ? [-half * 0.5, half * 0.45] : [half * 0.4]) {
+        const passage = s.base === 'passage';
+        if (passage && !i) {
+          const { width, height, rise } = PASSAGE;
+          holes.push(holeFor(0, 0, width, height));
+          archFace(site, width, height, rise);
+        }
+        for (const x of i ? [-half * 0.5, half * 0.45] : passage ? [-half * 0.72, half * 0.72] : [half * 0.4]) {
           holes.push(holeFor(x, y + 1, 0.95, 1.25));
           b.at({ x, y: y + 1 }, () => windowUnit(site, { w: 0.95, h: 1.25, variant: dice.int(0, 3), frame: s.frame, wall: s.plaster, surround: 'timber', shutters: s.shutters }));
         }
@@ -421,13 +507,16 @@ function roofSpec(s: HouseSpec, a: HouseAnchors) {
     detail: s.grand ? 0.9 : 1,
     seed: s.seed,
     icicleSides: gable ? [] : [-1],
+    skylights: s.roof === 'mansard' ? 0 : s.grand ? 1 : 2,
   } as const;
 }
 
 function gableRoof(site: Site, s: HouseSpec, a: HouseAnchors, style: (w: number, h: number, extra?: Partial<WindowStyle>) => WindowStyle): RoofShape {
   const { b, dice } = site;
   const half = s.width / 2;
-  const shape = new RoofShape(roofSpec(s, a));
+  const q = half * 0.34, back = 1.9 / s.pitch;
+  const dormers = Array.from({ length: s.dormers ?? 0 }, (_, i) => ({ side: i % 2 ? -1 : 1, z: a.front - 2.4 - Math.floor(i / 2) * 2.8 - (i % 2) * 0.8 }));
+  const shape = new RoofShape({ ...roofSpec(s, a), obstacles: [...stacks(s, a), ...dormers.map((d) => ({ x: d.side * (half - q - back * 0.6), z: d.z, r: 0.85, h: 0.16 }))] });
   b.at({ y: a.eaves }, () => roof(site, shape));
   const w = Math.min(1.0, half * 0.34), h = Math.min(1.35, shape.rise * 0.32);
   const hole = holeFor(0, a.eaves + 0.72, w, h);
@@ -460,38 +549,44 @@ function gableRoof(site: Site, s: HouseSpec, a: HouseAnchors, style: (w: number,
       b.use('timber', TIMBER.dark);
       const y = a.eaves + shape.rise;
       b.at({ y: y + 0.02, z: 0.5 }, () => {
-        lathe(b, [[0.06, -0.62], [0.09, -0.52], [0.05, -0.44], [0.055, 0.3], [0.1, 0.36], [0.05, 0.44], [0.1, 0.56], [0, 0.68]], { segments: 8, crease: 0.9 });
+        lathe(b, [[0.05, -0.62], [0.08, -0.52], [0.045, -0.44], [0.045, 0.3], [0.07, 0.34], [0.03, 0.4], [0.022, 0.52]], { segments: 12, crease: 0.9 });
+        b.use('paint', PAINT.gold, 0.9);
+        ball(b, 0, 0.58, 0, 0.075, 14, 9);
+        b.at({ y: 0.61 }, () => snowDome(b, 0.055, 0.06, s.seed, 10, 0.01));
       });
       if (s.garlands) bow(b, 0, y - 0.72, 0.62, 0.34);
     }
   });
-  const count = s.dormers ?? 0;
-  for (let i = 0; i < count; i++) {
-    const side = i % 2 ? -1 : 1;
-    const q = half * 0.34;
-    const z = a.front - 2.4 - Math.floor(i / 2) * 2.8 - (i % 2) * 0.8;
+  dormers.forEach(({ side, z }, i) => {
     b.at({ x: side * (half - q), y: a.eaves + shape.at(q) + 0.27, z, ry: (side * Math.PI) / 2 }, () =>
-      dormer(site, 0.95, 1.15, 1.9 / s.pitch, { wall: s.plaster, frame: s.frame, roof: s.roofColor, trim: s.trim, variant: i, detail: 0.6, seed: s.seed + i }));
-  }
+      dormer(site, 0.95, 1.15, back, { wall: s.plaster, frame: s.frame, roof: s.roofColor, trim: s.trim, variant: i, detail: 0.6, seed: s.seed + i }));
+  });
   return shape;
 }
 
+/** Chimneys as obstacles that dam the snow. */
+const stacks = (s: HouseSpec, a: HouseAnchors) => (s.chimneys ?? []).map((c) => {
+  const [x, z] = onRoof(s, a, c.x, c.z);
+  return { x, z, r: 0.75, h: 0.26, warm: true };
+});
+
 function eavesRoof(site: Site, s: HouseSpec, a: HouseAnchors): RoofShape {
   const { b } = site;
-  const shape = new RoofShape(roofSpec(s, a));
+  const spec = roofSpec(s, a);
   const mid = (a.front - s.depth) / 2;
-  const { half } = shape.spec;
-  b.at({ y: a.eaves, z: mid, ry: Math.PI / 2 }, () => roof(site, shape));
-  const count = s.dormers ?? 0;
+  const { half } = spec;
   const mansard = s.roof === 'mansard';
-  for (let i = 0; i < count; i++) {
-    const x = -s.width / 2 + (s.width * (i + 0.5)) / count;
-    if (s.blank?.dormers && Math.abs(x) < s.blank.half) continue;
-    const q = mansard ? half * 0.05 : half * 0.24;
+  const q = mansard ? half * 0.05 : half * 0.24, back = mansard ? 1.7 : 2.0 / s.pitch;
+  const count = s.dormers ?? 0;
+  const dormers = Array.from({ length: count }, (_, i) => -s.width / 2 + (s.width * (i + 0.5)) / count).filter((x) => !(s.blank?.dormers && Math.abs(x) < s.blank.half));
+  // The ridge runs along X here: the front slope is the roof's own -X side.
+  const shape = new RoofShape({ ...spec, obstacles: [...stacks(s, a), ...(mansard ? [] : dormers.map((x) => ({ x: -(half - q - back * 0.6), z: x, r: 0.9, h: 0.16 })))] });
+  b.at({ y: a.eaves, z: mid, ry: Math.PI / 2 }, () => roof(site, shape));
+  dormers.forEach((x, i) => {
     // Raised so that the sill rests on the snow instead of drowning in it.
     b.at({ x, y: a.eaves + shape.at(q) + 0.27, z: mid + half - q }, () =>
-      dormer(site, mansard ? 1.1 : 1.05, mansard ? 1.35 : 1.2, mansard ? 1.7 : 2.0 / s.pitch, { wall: s.plaster, frame: s.frame, roof: s.roofColor, trim: s.trim, variant: i + 1, detail: 1, seed: s.seed + i * 3 }));
-  }
+      dormer(site, mansard ? 1.1 : 1.05, mansard ? 1.35 : 1.2, back, { wall: s.plaster, frame: s.frame, roof: s.roofColor, trim: s.trim, variant: i + 1, detail: 1, seed: s.seed + i * 3 }));
+  });
   return shape;
 }
 
@@ -552,36 +647,56 @@ function turret(site: Site, s: HouseSpec, a: HouseAnchors): void {
   });
 }
 
+/** Wall between a rectangular opening and the arch in it, with wedge stones and dressed jambs. */
+function archFace(site: Site, w: number, h: number, rise: number): void {
+  const { b, dice } = site;
+  const spring = h - rise;
+  b.use('stone', STONE.warm, 0.9);
+  const curveTop = arc(0, spring, w / 2, 0, Math.PI, 18, rise);
+  for (let i = 0; i < 18; i++) {
+    const [p, q] = [curveTop[i], curveTop[i + 1]];
+    b.quad(b.v(p[0], p[1], 0.002, 0, 0, 1, p[0], p[1]), b.v(p[0], h + 0.01, 0.002, 0, 0, 1, p[0], h), b.v(q[0], h + 0.01, 0.002, 0, 0, 1, q[0], h), b.v(q[0], q[1], 0.002, 0, 0, 1, q[0], q[1]));
+  }
+  archStones(b, w, h, rise, STONE.light, 0.2, 0.42, 13);
+  for (const side of [-1, 1]) {
+    for (let y = 0, i = 0; y < spring - 0.05; i++) {
+      const tall = Math.min(0.42, spring - y);
+      b.use('stone', STONE.light, dice.range(0.86, 1.08));
+      const wide = i % 2 ? 0.36 : 0.52;
+      box(b, side * (w / 2 + wide / 2), y + tall / 2, 0.04, wide, tall - 0.014, 0.24, 0.035);
+      y += tall;
+    }
+  }
+}
+
+/** Inner walls and vault of an arch, running back from the front wall. */
+function archLining(site: Site, w: number, h: number, rise: number, depth: number): void {
+  const { b } = site;
+  b.use('stone', STONE.warm, 0.9);
+  const inner = [[w / 2, 0] as const, [w / 2, (h - rise) / 2] as const, ...arc(0, h - rise, w / 2, 0, Math.PI, 18, rise), [-w / 2, (h - rise) / 2] as const, [-w / 2, 0] as const];
+  const zs = Array.from({ length: Math.max(2, Math.ceil(depth / 0.9) + 1) }, (_, k, all = Math.max(1, Math.ceil(depth / 0.9))) => (-depth * k) / all);
+  let along = 0;
+  for (let i = 0; i < inner.length - 1; i++) {
+    const [p, q] = [inner[i], inner[i + 1]];
+    const nx = -(q[1] - p[1]), ny = q[0] - p[0];
+    const l = Math.hypot(nx, ny);
+    for (let k = 1; k < zs.length; k++) {
+      const [z0, z1] = [zs[k - 1], zs[k]];
+      b.quad(b.v(p[0], p[1], z0, nx, ny, 0, -z0, along, 0.85), b.v(q[0], q[1], z0, nx, ny, 0, -z0, along + l, 0.85), b.v(q[0], q[1], z1, nx, ny, 0, -z1, along + l, 0.85), b.v(p[0], p[1], z1, nx, ny, 0, -z1, along, 0.85));
+    }
+    along += l;
+  }
+}
+
 /** Town gate: a deep stone arch closed by heavy doors, with a clock above. */
 function gateway(site: Site, s: HouseSpec, holes: Hole[], later: (() => void)[]): void {
   const { b, dice } = site;
   const w = 3.5, h = s.ground - 0.75, rise = 1.35, depth = 0.9;
   holes.push(holeFor(0, 0, w, h));
   later.push(() => {
-    b.use('stone', STONE.warm, 0.9);
     const spring = h - rise;
-    const curveTop = arc(0, spring, w / 2, 0, Math.PI, 14, rise);
-    // Face around the arch.
-    for (let i = 0; i < 14; i++) {
-      const [p, q] = [curveTop[i], curveTop[i + 1]];
-      b.quad(b.v(p[0], p[1], 0.002, 0, 0, 1, p[0], p[1]), b.v(p[0], h + 0.01, 0.002, 0, 0, 1, p[0], h), b.v(q[0], h + 0.01, 0.002, 0, 0, 1, q[0], h), b.v(q[0], q[1], 0.002, 0, 0, 1, q[0], q[1]));
-    }
-    const inner = [[w / 2, 0] as const, ...curveTop, [-w / 2, 0] as const];
-    for (let i = 0; i < inner.length - 1; i++) {
-      const [p, q] = [inner[i], inner[i + 1]];
-      const nx = -(q[1] - p[1]), ny = q[0] - p[0];
-      b.quad(b.v(p[0], p[1], 0, nx, ny, 0, 0, i, 0.8), b.v(q[0], q[1], 0, nx, ny, 0, 0, i + 1, 0.8), b.v(q[0], q[1], -depth, nx, ny, 0, depth, i + 1, 0.4), b.v(p[0], p[1], -depth, nx, ny, 0, depth, i, 0.4));
-    }
-    archStones(b, w, h, rise, STONE.light, 0.2, 0.42, 13);
-    for (const side of [-1, 1]) {
-      for (let y = 0, i = 0; y < spring - 0.05; i++) {
-        const tall = Math.min(0.42, spring - y);
-        b.use('stone', STONE.light, dice.range(0.86, 1.08));
-        const wide = i % 2 ? 0.36 : 0.52;
-        box(b, side * (w / 2 + wide / 2), y + tall / 2, 0.04, wide, tall - 0.014, 0.24, 0.035);
-        y += tall;
-      }
-    }
+    archFace(site, w, h, rise);
+    archLining(site, w, h, rise, depth);
     // Two leaves of heavy planks with iron bands.
     const planks = 12;
     for (let i = 0; i < planks; i++) {
@@ -607,7 +722,7 @@ function gateway(site: Site, s: HouseSpec, holes: Hole[], later: (() => void)[])
     b.at({ y: s.ground + s.storeys[0] * 0.5, z: s.jetty + 0.05 }, () => {
       b.use('stone', STONE.light);
       extrude(b, arc(0, 0, 0.98, 0, Math.PI * 2, 28).slice(0, 28), 0.2, 0.05, false);
-      clockFace(b, 0.8, 0.12, 11, 52, true);
+      clockFace(site, 0.8, 0.12, 11, 52, true);
       b.use('paint', PAINT.gold);
       b.at({ z: 0.1, rx: Math.PI / 2 }, () => lathe(b, [[0.8, -0.02], [0.92, -0.02], [0.92, 0.05], [0.8, 0.05]], { segments: 28 }));
       b.at({ y: 0.96 }, () => snowPad(b, 0.9, 0.16, 0.12, { step: 0.15, drift: (x) => -x * x * 0.6 }));

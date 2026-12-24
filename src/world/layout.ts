@@ -1,7 +1,7 @@
 import type { ColliderDesc, DistrictId } from '../contracts';
-import { clamp, fbm2, noise2, smoothstep } from './kit/math';
+import { clamp, fbm2, lerp, noise2, smoothstep } from './kit/math';
 import { PAINT, PLASTER, ROOF, TIMBER } from './palette';
-import { anchorsOf, type HouseSpec } from './parts/house';
+import { anchorsOf, PASSAGE, type HouseSpec } from './parts/house';
 
 /** Where everything stands. Pure data and functions, shared by building, gameplay data and tests. */
 
@@ -171,13 +171,43 @@ const gate: Lot = {
   },
 };
 
+/** Houses are grouped so that each group is close to the camera as a whole or not at all. */
+const squareChunk = (x: number, z: number) => (z > 18 ? 'square-mouth' : z < -15 ? 'square-north' : x < 0 ? 'square-west' : 'square-east');
+
 const square = (id: string, x: number, z: number, seed: number, ry: number, spec: Partial<HouseSpec> & Pick<HouseSpec, 'width' | 'plaster' | 'roofColor'>): Lot => ({
-  x, z, ry, district: 'square', chunk: z < -5 ? 'square-north' : x < 0 ? 'square-west' : 'square-east',
+  x, z, ry, district: 'square', chunk: squareChunk(x, z),
   spec: { ...grand, id, depth: 9, ground: 4.1, storeys: [3.4, 3.0], pitch: 1.15, base: 'arcade', seed, ...spec } as HouseSpec,
+});
+
+/** Houses of ordinary townspeople between the grand facades, and two that bridge the roads to Market and Lane. */
+const towns = { ...base, garlands: true, wreath: true } as const;
+const town = (id: string, x: number, z: number, seed: number, ry: number, spec: Partial<HouseSpec> & Pick<HouseSpec, 'width' | 'plaster' | 'roofColor' | 'base'>): Lot => ({
+  x, z, ry, district: 'square', chunk: squareChunk(x, z),
+  spec: { ...towns, id, depth: 7.4, ground: 3.4, storeys: [2.8, 2.6], pitch: 1.35, seed, ...spec } as HouseSpec,
 });
 
 /** Facades around the plaza, clockwise from the mouth of the Row. */
 const squareLots: Lot[] = [
+  town('square-east-arch', 33.7, -0.4, 131, -Math.PI / 2, {
+    width: 11.4, depth: 6.6, ground: 5.0, storeys: [2.8], front: 'eaves', pitch: 1.25, plaster: PLASTER.honey, roofColor: ROOF.brown, base: 'passage', windows: 5, dormers: 3, pattern: 'lattice', timber: TIMBER.dark,
+    trim: PAINT.cream, shutters: null, flowers: true, openBack: true, chimneys: [{ x: 4.2, z: -3, h: 1.7, pots: 2 }],
+  }),
+  town('square-west-arch', -33.6, 0, 137, Math.PI / 2, {
+    width: 10.8, depth: 6.6, ground: 5.0, storeys: [2.9], front: 'eaves', roof: 'mansard', pitch: 1.05, plaster: PLASTER.cream, roofColor: ROOF.moss, base: 'passage', windows: 4, dormers: 2, pattern: 'cross', timber: TIMBER.brown,
+    trim: PAINT.wine, shutters: PAINT.pine, openBack: true, chimneys: [{ x: -4, z: -3, h: 1.8, pots: 2 }],
+  }),
+  town('square-chandlery', -32.6, -9.4, 139, Math.atan2(0.96, 0.28), {
+    width: 7.3, ground: 3.6, storeys: [2.9, 2.7, 2.4], jetty: 0.24, pitch: 1.5, plaster: PLASTER.sand, roofColor: ROOF.red, base: 'shopRight', shop: 'candles', shopPaint: PAINT.teal, door: PAINT.teal, awning: [PAINT.teal, PAINT.cream], sign: 'candle',
+    windows: 2, pattern: 'man', timber: TIMBER.ink, chimneys: [{ x: -1.9, z: -4, h: 1.7 }], scallops: true, flowers: true,
+  }),
+  town('square-apothecary', 23.9, -23.4, 143, towardsCentre(23.9, -23.4), {
+    width: 9, ground: 3.7, storeys: [2.9, 2.6], jetty: 0.2, roof: 'halfHip', pitch: 1.4, plaster: PLASTER.mint, roofColor: ROOF.plum, base: 'shopLeft', shop: 'sweets', shopPaint: PAINT.wine, door: PAINT.wine, awning: [PAINT.red, PAINT.cream], sign: 'mug',
+    windows: 3, pattern: 'diagonal', timber: TIMBER.dark, bay: 1, chimneys: [{ x: 2.4, z: -4, h: 1.9, pots: 2 }], dormers: 2,
+  }),
+  town('square-potter', -19.2, -26.6, 149, towardsCentre(-19.2, -26.6), {
+    width: 8.6, ground: 3.6, storeys: [2.9, 2.6], jetty: 0.26, pitch: 1.45, plaster: PLASTER.rose, roofColor: ROOF.slate, base: 'home', door: PAINT.pine, windows: 3, shutters: PAINT.pine, pattern: 'cross', timber: TIMBER.dark,
+    chimneys: [{ x: 2.2, z: -4, h: 1.8 }], flowers: true, sign: 'bread', trim: PAINT.cream, dormers: 1,
+  }),
   square('square-post', 11.3, 30.6, 101, Math.PI, { width: 12, plaster: PLASTER.honey, roofColor: ROOF.slate, front: 'eaves', roof: 'mansard', pitch: 0.95, dormers: 3, windows: 4, turret: { side: 1, radius: 1.5, top: 2.2 }, openSides: [1], chimneys: [{ x: 3, z: -5, h: 2, pots: 3 }] }),
   square('square-weavers', 24.2, 24.6, 103, towardsCentre(24.2, 24.6), { width: 12, plaster: PLASTER.rose, roofColor: ROOF.red, roof: 'stepped', pitch: 1.2, windows: 4, chimneys: [{ x: 4, z: -5, h: 2 }] }),
   square('square-inn', 32, 11.8, 107, towardsCentre(32, 9), { width: 13, plaster: PLASTER.sage, roofColor: ROOF.plum, front: 'eaves', pitch: 1.1, dormers: 4, windows: 5, shutters: PAINT.wine, chimneys: [{ x: 4.5, z: -4, h: 2, pots: 2 }, { x: -4.5, z: -4, h: 2, pots: 2 }] }),
@@ -208,8 +238,13 @@ export function wallDistance(x: number, z: number): number {
     if (dx * dx + dz * dz > 520) continue;
     const c = Math.cos(lot.ry), s = Math.sin(lot.ry);
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
-    const ex = Math.abs(lx) - lot.spec.width / 2, ez = Math.abs(lz + lot.spec.depth / 2) - lot.spec.depth / 2;
-    const d = ex > 0 || ez > 0 ? Math.hypot(Math.max(0, ex), Math.max(0, ez)) : Math.max(ex, ez);
+    // Shop windows stand out from the wall, and snow lies against them and not behind them.
+    const front = lot.spec.base.startsWith('shop') ? 0.3 : 0.12;
+    const half = (lot.spec.depth + front) / 2;
+    const ex = Math.abs(lx) - lot.spec.width / 2, ez = Math.abs(lz - front + half) - half;
+    let d = ex > 0 || ez > 0 ? Math.hypot(Math.max(0, ex), Math.max(0, ez)) : Math.max(ex, ez);
+    // Through the arch the ground stays open.
+    if (lot.spec.base === 'passage' && Math.abs(lx) < PASSAGE.width / 2) d = Math.hypot(PASSAGE.width / 2 - Math.abs(lx), Math.max(0, ez));
     if (d < best) best = d;
   }
   return best;
@@ -222,23 +257,58 @@ const cleared: { x: number; z: number; r: number }[] = LOTS.flatMap((lot) => {
     const [px, pz] = lotPoint(lot, x, 0.6);
     return { x: px, z: pz, r };
   };
-  return lot.spec.base === 'gate' ? [at(0, 2.6)] : [at(a.doorX, 1.5), ...(a.shopX === null ? [] : [at(a.shopX, 1.6)]), ...(lot.spec.base === 'shopCentre' ? [at(-a.shopX!, 1.6)] : [])];
+  return lot.spec.base === 'gate' || lot.spec.base === 'passage' ? [at(0, 2.6)] : [at(a.doorX, 1.5), ...(a.shopX === null ? [] : lot.spec.base === 'shopCentre' ? [at(a.shopX, 1.6), at(-a.shopX, 1.6)] : [-1.7, 0, 1.7].map((off) => at(a.shopX! + off, 1.7)))];
 });
 
 /** Height of the drift that lies against the walls. */
 function bank(x: number, z: number): number {
   const d = wallDistance(x, z);
-  if (d > 1.7) return 0;
-  const reach = 0.75 + 0.75 * noise2(x * 0.45, z * 0.45, 61);
-  let h = (0.2 + 0.4 * fbm2(x * 0.6, z * 0.6, 62)) * smoothstep(reach, -0.1, d);
+  if (d > 2) return 0;
+  const reach = 0.95 + 0.9 * noise2(x * 0.4, z * 0.4, 61);
+  // Level at the wall and rounded at the foot, so that mouldings do not cut a stair into its edge.
+  let h = (0.13 + 0.42 * fbm2(x * 0.45, z * 0.45, 62)) * (0.5 + 0.5 * Math.cos(Math.PI * clamp(d / reach, 0, 1)));
   for (const c of cleared) {
     const r = Math.hypot(x - c.x, z - c.z);
-    if (r < c.r) h *= smoothstep(c.r * 0.55, c.r, r) * 0.9 + 0.1;
+    if (r < c.r * 1.5) h *= smoothstep(c.r * 0.35, c.r * 1.5, r) * 0.94 + 0.06;
   }
   return h;
 }
 
 const inRow = (z: number) => z > STREET.north - 1 && z < STREET.south + 2;
+
+/** Walks swept clear across the plaza, as unit directions from the tree. The first is the way to the Row. */
+export const WALKS = [[0, 1], [1, 0], [-1, 0], [0.482, -0.876], [-0.33, -0.944]] as const;
+
+/** Distance from the edge of the swept walks on the plaza, negative on them. */
+export function walkDistance(x: number, z: number): number {
+  const r = Math.hypot(x, z);
+  let d = Math.abs(r - 10.7) - 2.1;
+  for (const [i, [dx, dz]] of WALKS.entries()) {
+    // Only the southern walk goes on through the fence to the foot of the tree.
+    if (x * dx + z * dz > (i ? 10 : 5)) d = Math.min(d, Math.abs(x * dz - z * dx) - (i || r > 9 ? 1.75 : 1.3));
+  }
+  return d;
+}
+
+const patches = (x: number, z: number, seed: number, from = 0.4, to = 0.55) => smoothstep(from, to, fbm2(x * 0.55, z * 0.42, seed));
+
+/** How far feet and sleds have worn the snow down to the setts, 0..1. Uneven on purpose. */
+export function wear(x: number, z: number): number {
+  let worn = 0;
+  if (Math.hypot(x, z) < 34) worn = smoothstep(0, -0.9, walkDistance(x, z)) * (0.12 + 0.88 * patches(x * 0.7, z * 0.9, 65, 0.46, 0.56));
+  if (inRow(z)) {
+    worn = Math.max(worn, trackDepth(x, z) * (0.3 + 0.7 * patches(x, z * 0.6, 81)));
+    for (const c of cleared) {
+      const r = Math.hypot(x - c.x, z - c.z);
+      if (r < c.r) worn = Math.max(worn, smoothstep(c.r, c.r * 0.3, r) * patches(x * 1.6, z * 1.6, 82) * 0.85);
+    }
+  }
+  if (inCourt(x, z)) {
+    const path = x < COURT.x0 + 1 ? Math.abs(z - ALLEY.z) - 0.5 : Math.min(Math.abs(Math.hypot(x - 20.6, z - 75.6) - 1.75) - 0.35, x < 19 ? Math.abs(z - ALLEY.z) - 0.4 : 9);
+    worn = Math.max(worn, smoothstep(0.35, -0.3, path) * patches(x, z, 83));
+  }
+  return worn;
+}
 
 /** Depth of the two cart tracks in the packed snow, 0..1. */
 export function trackDepth(x: number, z: number): number {
@@ -246,51 +316,44 @@ export function trackDepth(x: number, z: number): number {
   const weave = Math.sin(z * 0.16) * 0.35 + (noise2(z * 0.12, 3, 63) - 0.5) * 0.8;
   const d = x - streetX(z) - weave;
   let depth = 0;
-  for (const c of [-0.78, 0.78, 2.35]) depth = Math.max(depth, smoothstep(0.34, 0.1, Math.abs(d - c)) * (c > 2 ? 0.55 : 1));
+  for (const c of [-0.78, 0.78, 2.35]) depth = Math.max(depth, smoothstep(0.52, 0.16, Math.abs(d - c)) * (c > 2 ? 0.55 : 1));
   return depth * smoothstep(30, 34, z) * smoothstep(96, 92, z);
 }
 
-/** Packed snow thickness over the cobbles; below zero the stones show. */
-export function packedHeight(x: number, z: number): number {
-  const r = Math.hypot(x, z);
-  let h = 0.012 + (fbm2(x * 0.5, z * 0.5, 64) - 0.36) * 0.085;
-  h -= trackDepth(x, z) * 0.066;
-  if (r < 34) {
-    // A swept ring around the tree and swept walks to each exit.
-    const ring = smoothstep(2.2, 0.8, Math.abs(r - 7.4));
-    const walk = Math.max(
-      z > 0 ? smoothstep(1.7, 0.7, Math.abs(x)) : 0,
-      Math.abs(x) > 5 ? smoothstep(2.2, 1.0, Math.abs(z)) : 0,
-      squareSpoke(x, z, 22, -40), squareSpoke(x, z, -14, -40),
-    );
-    h -= Math.max(ring, walk * smoothstep(33, 29, r)) * 0.062 * (0.5 + fbm2(x * 0.8, z * 0.8, 65));
-  }
-  return h;
-}
+/** Packed snow over the setts; where it is worn below zero their tops come through. */
+export const packedHeight = (x: number, z: number) => 0.014 + (fbm2(x * 0.5, z * 0.5, 64) - 0.36) * 0.05 - wear(x, z) * 0.062;
 
-const squareSpoke = (x: number, z: number, tx: number, tz: number) => {
-  const l = Math.hypot(tx, tz);
-  const along = (x * tx + z * tz) / l;
-  return along < 4 ? 0 : smoothstep(2.2, 1.0, Math.abs(x * tz - z * tx) / l);
-};
+/** Benches on the plaza by angle in degrees. The banks leave room for them. */
+export const BENCHES = [40, 75, 122, 218, 240, 285, 320] as const;
+export const BENCH_RING = 13.2;
 
-/** Loose snow: banks at walls, soft islands on the plaza, low drifts beyond the city. */
+/** Loose snow: banks at walls, shovelled banks and soft islands on the plaza, drifts in the courtyard. */
 export function looseHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
   let h = bank(x, z);
   if (r < 34) {
-    const swept = Math.max(
-      smoothstep(10.6, 9.0, r), z > 0 ? smoothstep(3.4, 2.2, Math.abs(x)) : 0, smoothstep(3.3, 2.1, Math.abs(z)),
-      squareSpoke(x, z, 22, -40), squareSpoke(x, z, -14, -40),
-    );
-    h = Math.max(h, (0.03 + 0.09 * fbm2(x * 0.3, z * 0.3, 66)) * (1 - swept) - 0.03 * swept);
-    if (r < 10) h = Math.max(h, 0.22 * smoothstep(5.6, 4.6, r) * (0.7 + 0.6 * noise2(x * 0.8, z * 0.8, 67)));
+    const d = walkDistance(x, z);
+    const field = 0.045 + 0.1 * fbm2(x * 0.3, z * 0.3, 66);
+    // Shovelled ridge along the walks, worn through where people cross and beside the benches.
+    let ridge = smoothstep(-0.15, 0.42, d) * smoothstep(1.35, 0.5, d) * (0.11 + 0.2 * noise2(x * 0.8, z * 0.8, 70)) * smoothstep(0.7, 1.7, Math.abs(r - 17)) * smoothstep(30.5, 28, r);
+    if (r < 8.6) ridge *= 0.3;
+    if (r > 11 && r < 16) {
+      const a = (Math.atan2(x, z) * 180) / Math.PI;
+      for (const bench of BENCHES) {
+        const off = Math.abs(((a - bench + 540) % 360) - 180) * (Math.PI / 180) * BENCH_RING;
+        ridge *= smoothstep(0.9, 1.7, off);
+      }
+    }
+    h = Math.max(h, lerp(-0.03, field, smoothstep(-0.3, 0.3, d)) + ridge);
+    if (r < 8.4 && d > 0) h = Math.max(h, (0.1 + 0.16 * smoothstep(6.4, 4.4, r)) * (0.7 + 0.6 * noise2(x * 0.8, z * 0.8, 67)) * smoothstep(0, 0.5, d));
   }
   if (inCourt(x, z)) {
     const edge = Math.min(x - ALLEY.x0, COURT.x1 - x, x > COURT.x0 ? Math.min(z - COURT.z0, COURT.z1 - z) : 9);
-    h = Math.max(h, 0.035 + 0.05 * fbm2(x * 0.7, z * 0.7, 68) + 0.4 * smoothstep(1.5, 0.1, edge) * smoothstep(6, 8, x));
+    const drift = (0.22 + 0.34 * fbm2(x * 0.5, z * 0.5, 84)) * (0.5 + 0.5 * Math.cos(Math.PI * clamp((edge - 0.2) / 1.5, 0, 1))) * smoothstep(6, 8, x);
+    h = Math.max(h, 0.035 + 0.05 * fbm2(x * 0.7, z * 0.7, 68) - 0.09 * wear(x, z) + drift);
   }
-  return h - 0.012;
+  // Worn places lose this layer too, otherwise it would cover the setts again.
+  return h - 0.012 - wear(x, z) * 0.045;
 }
 
 /**
@@ -307,6 +370,8 @@ export function snowSurface(packed: number, loose: number): { packed: number; lo
   return { packed: top + (packed - top) * bare, loose: top + lead };
 }
 
+export const groundLevels = (x: number, z: number) => snowSurface(packedHeight(x, z), looseHeight(x, z));
+
 /** Outside the walkable city the ground is a soft snow field. */
 const field = (x: number, z: number) => 0.05 + 0.25 * fbm2(x * 0.08, z * 0.08, 69);
 
@@ -320,14 +385,14 @@ export const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || (inR
 
 export function groundHeight(x: number, z: number): number {
   if (!onStreets(x, z)) return field(x, z);
-  const { packed, loose } = snowSurface(packedHeight(x, z), looseHeight(x, z));
+  const { packed, loose } = groundLevels(x, z);
   // Setts end just above zero where the snow is worn away.
   return Math.max(packed, loose, -0.004);
 }
 
 export function groundKind(x: number, z: number): 'snow' | 'cobble' {
   if (!onStreets(x, z)) return 'snow';
-  return Math.max(packedHeight(x, z), looseHeight(x, z)) < 0.004 ? 'cobble' : 'snow';
+  return Math.max(packedHeight(x, z), looseHeight(x, z)) < -0.012 ? 'cobble' : 'snow';
 }
 
 export function districtAt(x: number, z: number): DistrictId {
@@ -342,11 +407,21 @@ export function districtAt(x: number, z: number): DistrictId {
 
 /** Houses as solid boxes, a little wider than the walls so that nobody gets stuck between two of them. */
 export function houseColliders(): ColliderDesc[] {
-  return LOTS.map((lot) => {
+  return LOTS.flatMap((lot): ColliderDesc[] => {
     const { width, depth, base: kind } = lot.spec;
+    if (kind === 'passage') {
+      // Two piers and the rooms above the arch.
+      const pier = (width - PASSAGE.width) / 2, reach = depth / 2 + 0.1;
+      const block = (lx: number, y: number, halfWidth: number, halfHeight: number): ColliderDesc => {
+        const [x, z] = lotPoint(lot, lx, -depth / 2);
+        return { shape: 'box', position: [x, y, z], halfSize: [halfWidth, halfHeight, reach], rotationY: lot.ry };
+      };
+      const off = (PASSAGE.width + pier) / 2;
+      return [block(-off, 6, pier / 2, 6.5), block(off, 6, pier / 2, 6.5), block(0, PASSAGE.height + 4, PASSAGE.width / 2, 4)];
+    }
     const front = kind.startsWith('shop') ? 0.34 : 0.12;
     const [x, z] = lotPoint(lot, 0, (front - depth) / 2);
     const isAlleyHouse = lot.spec.id === 'cocoa' || lot.spec.id === 'narrow';
-    return { shape: 'box', position: [x, 6, z], halfSize: [width / 2 + (isAlleyHouse ? 0.05 : 0.45), 6.5, (depth + front) / 2], rotationY: lot.ry };
+    return [{ shape: 'box', position: [x, 6, z], halfSize: [width / 2 + (isAlleyHouse ? 0.05 : 0.45), 6.5, (depth + front) / 2], rotationY: lot.ry }];
   });
 }

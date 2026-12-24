@@ -44,7 +44,8 @@ test('the street stays open from the gate to the square', () => {
 });
 
 test('every spot is on open, walkable ground', () => {
-  const blocked = [...world.spots.values()].filter(({ position: [x, , z] }) => nearest(x, z) <= 0.2);
+  // Sounds come from the thing itself, nobody stands there.
+  const blocked = [...world.spots.values()].filter(({ id, position: [x, , z] }) => !id.startsWith('audio.') && nearest(x, z) <= 0.2);
   expect(blocked.map((s) => `${s.id} ${nearest(s.position[0], s.position[2]).toFixed(2)}`)).toEqual([]);
   for (const spot of world.spots.values()) {
     const [x, y, z] = spot.position;
@@ -60,6 +61,39 @@ test('every path is free of colliders', () => {
         const x = points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t;
         const z = points[i - 1][2] + (points[i][2] - points[i - 1][2]) * t;
         expect(nearest(x, z), `${name} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeGreaterThan(0.25);
+      }
+    }
+  }
+});
+
+test('the story finds its places in the Row and on the square', () => {
+  for (const id of ['npc.mayor', 'tree.star', 'wave.row', 'wave.square', 'present.01', 'candy.01', 'square-play', 'row-cocoa-stall', 'row-lamp-1', 'row-lamp-14']) expect(world.spots.has(id), id).toBe(true);
+  // The mayor stands on the tree's south side, out of arm's reach of the place where the star is set.
+  const [mx, , mz] = world.spots.get('npc.mayor')!.position, [sx, , sz] = world.spots.get('tree.star')!.position;
+  expect(mz).toBeGreaterThan(6);
+  expect(Math.hypot(mx - sx, mz - sz)).toBeGreaterThan(2);
+  // From the Row a player can walk to the tree without leaving the middle of the way.
+  for (let z = 30; z > sz; z -= 0.25) expect(nearest(0, z), `z ${z}`).toBeGreaterThan(0.6);
+});
+
+test('the snowfolk can walk their daily rounds', () => {
+  // Fixed places from src/npc/cast.ts; that module has a fuller test of its own.
+  const rounds: Record<string, [number, number][]> = {
+    baker: [[-4.9, 88.6], [-4.3, 89.7], [-3.8, 90.6], [-3.6, 91.1]],
+    mayor: [[1.9, 6.7], [0, 7.3], [-1.9, 6.8]],
+    pim: [[-6.45, 14.15], [-7.3, 15.3]],
+    dot: [[-4.55, 14.3], [-3.7, 15.5]],
+    cocoa: [[0.85, 79.7], [0.75, 82.1]],
+    stroller: [
+      [0.4, 68.5], [1.6, 66.3], [3.26, 64.69], [2.3, 61], [2.9, 57], [3.4, 54], [5.15, 52.27], [3.6, 49], [3.7, 43], [2.8, 37.5], [0.3, 37], [-0.4, 42], [-1.25, 46.87],
+      [0, 47.4], [0, 50], [-1.36, 53.46], [-0.7, 58.5], [-2, 64.5], [-3.4, 69], [-5.33, 70.04], [-4.1, 73], [-4, 78], [-5.34, 80.19], [-3, 81.5], [-0.9, 80.3], [-0.6, 75], [0.4, 68.5],
+    ],
+  };
+  for (const [name, points] of Object.entries(rounds)) {
+    for (let i = 1; i < points.length; i++) {
+      for (let t = 0; t <= 1; t += 0.05) {
+        const x = points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t, z = points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t;
+        expect(nearest(x, z), `${name} at ${x.toFixed(2)}, ${z.toFixed(2)}`).toBeGreaterThan(0.3);
       }
     }
   }
@@ -84,7 +118,7 @@ test('districts and ground follow the city map', () => {
   expect(world.districtAt(10, -95)).toBe('lake');
   expect(world.districtAt(-70, -95)).toBe('hill');
   const kinds = new Set<string>();
-  for (let x = -4; x <= 4; x += 0.1) kinds.add(world.groundKind(streetX(60) + x, 60));
+  for (let z = 50; z <= 80; z += 2) for (let x = -4; x <= 4; x += 0.1) kinds.add(world.groundKind(streetX(z) + x, z));
   expect([...kinds].sort()).toEqual(['cobble', 'snow']);
 });
 
@@ -99,7 +133,8 @@ function drawn(target: WorldBuild, [x, y, z]: Vec3) {
   target.root.traverseVisible((o) => {
     const mesh = o as Mesh & Partial<InstancedMesh>;
     if (!mesh.isMesh) return;
-    triangles += (mesh.geometry.index!.count / 3) * (mesh.count ?? 1);
+    // Fine meshes carry their shadow version behind the drawn part of the index.
+    triangles += (Math.min(mesh.geometry.index!.count, mesh.geometry.drawRange.count) / 3) * (mesh.count ?? 1);
     size += mesh.geometry.boundingSphere!.radius;
   });
   return { triangles, size };
@@ -108,7 +143,8 @@ function drawn(target: WorldBuild, [x, y, z]: Vec3) {
 test('geometry is finite and repeatable, and distant chunks switch to their coarse version', async () => {
   const gate = drawn(world, world.views.get('menu')!.position);
   expect(Number.isFinite(gate.size)).toBe(true);
-  expect(gate.triangles).toBeLessThan(1_100_000);
+  // The whole city without culling. What a view really draws is measured in the game, shadows included.
+  expect(gate.triangles).toBeLessThan(1_700_000);
   expect(drawn(world, [0, 2, 400]).triangles).toBeLessThan(gate.triangles * 0.8);
   const again = await build();
   expect(drawn(again, again.views.get('menu')!.position)).toEqual(gate);

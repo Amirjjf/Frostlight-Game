@@ -367,6 +367,16 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
   }
 }
 
+/** Flat round plate at height `z`, facing +Z. */
+export function disc(b: Builder, r: number, z: number, segments = 44): void {
+  const center = b.v(0, 0, z, 0, 0, 1, 0, 0);
+  const rim = Array.from({ length: segments }, (_, i) => {
+    const x = Math.cos((i / segments) * Math.PI * 2) * r, y = Math.sin((i / segments) * Math.PI * 2) * r;
+    return b.v(x, y, z, 0, 0, 1, x, y);
+  });
+  rim.forEach((id, i) => b.tri(center, id, rim[(i + 1) % segments]));
+}
+
 /** Ball with optional squash. */
 export function ball(b: Builder, x: number, y: number, z: number, r: number, segments = 10, rows = 6, squash = 1): void {
   const profile: Point2[] = [];
@@ -516,6 +526,16 @@ export function surface(
       at[k + 2] = out[2];
     }
   }
+  // UVs measure the way over the surface, so the texture does not smear on steep lips.
+  const us = new Float64Array(columns), vs = new Float64Array(rows);
+  if (!options.uv) {
+    const gap = (p: number, q: number) => Math.hypot(at[p * 3] - at[q * 3], at[p * 3 + 1] - at[q * 3 + 1], at[p * 3 + 2] - at[q * 3 + 2]);
+    const middle = (rows >> 1) * columns, centre = columns >> 1;
+    us[0] = at[0] * 0.7 + at[2] * 0.3;
+    vs[0] = at[2] * 0.7 - at[0] * 0.3;
+    for (let i = 1; i < columns; i++) us[i] = us[i - 1] + gap(middle + i, middle + i - 1);
+    for (let j = 1; j < rows; j++) vs[j] = vs[j - 1] + gap(j * columns + centre, (j - 1) * columns + centre);
+  }
   const ids = new Int32Array(columns * rows).fill(-1);
   const vertex = (i: number, j: number) => {
     const slot = j * columns + i;
@@ -534,7 +554,7 @@ export function surface(
     ids[slot] = b.v(
       at[k], at[k + 1], at[k + 2],
       nx, ny, nz,
-      uv ? uv[0] : at[k], uv ? uv[1] : at[k + 2],
+      uv ? uv[0] : us[i], uv ? uv[1] : vs[j],
       options.shade?.(i, j) ?? 1,
     );
     return ids[slot];

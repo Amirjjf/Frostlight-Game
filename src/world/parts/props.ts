@@ -1,9 +1,11 @@
 import type { Vec3 } from '../../contracts';
-import { FAR, NEAR, type Builder, template } from '../kit/builder';
+import type { Builder } from '../kit/builder';
+import { noise2 } from '../kit/math';
 import { arc, ball, beam, box, curve, hang, lathe, tube } from '../kit/shapes';
 import { snowDome, snowMound, snowPad } from '../kit/snow';
-import { BRASS, FIR, IRON, PAINT, STONE, TIMBER, WOOD, type BulbColor } from '../palette';
+import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, type BulbColor } from '../palette';
 import type { Site } from '../site';
+import { firSet, shrubSet } from './fir';
 import { garland, sprig, wreath } from './greenery';
 import { lanternBody } from './openings';
 
@@ -13,9 +15,9 @@ import { lanternBody } from './openings';
 export function streetLamp(site: Site, options: { wreath?: boolean; double?: boolean; intensity?: number; range?: number; alwaysOn?: boolean } = {}): void {
   const { b, dice } = site;
   b.use('metal', IRON);
-  lathe(b, [[0.21, 0], [0.21, 0.1], [0.17, 0.14], [0.15, 0.34], [0.17, 0.38], [0.13, 0.44], [0.085, 0.6], [0.07, 0.9]], { segments: 10, crease: 0.7 });
-  lathe(b, [[0.052, 0.88], [0.046, 2.55], [0.085, 2.6], [0.085, 2.66], [0.045, 2.7], [0.04, 2.82]], { segments: 8, crease: 0.7 });
-  for (const y of [1.05, 1.75]) lathe(b, [[0.05, y - 0.05], [0.078, y - 0.02], [0.078, y + 0.02], [0.05, y + 0.05]], { segments: 8 });
+  lathe(b, [[0.21, 0], [0.21, 0.1], [0.17, 0.14], [0.15, 0.34], [0.17, 0.38], [0.13, 0.44], [0.085, 0.6], [0.07, 0.9], [0.045, 0.93]], { segments: 20, crease: 0.7 });
+  lathe(b, [[0.052, 0.88], [0.046, 2.55], [0.085, 2.6], [0.085, 2.66], [0.045, 2.7], [0.04, 2.82]], { segments: 12, crease: 0.7 });
+  for (const y of [1.05, 1.75]) lathe(b, [[0.05, y - 0.05], [0.078, y - 0.02], [0.078, y + 0.02], [0.05, y + 0.05]], { segments: 14 });
   const heads: Vec3[] = options.double ? [[-0.5, 2.66, 0], [0.5, 2.66, 0]] : [[0, 2.8, 0]];
   if (options.double) {
     b.use('metal', IRON);
@@ -31,14 +33,18 @@ export function streetLamp(site: Site, options: { wreath?: boolean; double?: boo
       tube(b, scroll, 0.012, 5);
     }
   }
-  for (const [x, y, z] of heads) {
+  for (const [i, [x, y, z]] of heads.entries()) {
     b.at({ x, y, z, s: 1.32, ry: dice.range(0, 1) }, () => lanternBody(site));
-    site.lamp(x, y + 0.26, z, options.intensity ?? 30, options.range ?? 11, { alwaysOn: options.alwaysOn });
+    // Both heads make one pool, so only one of them takes one of the few real lights. The second
+    // address keeps its lantern glowing in a dormant district.
+    if (i === 0) site.lamp(x, y + 0.26, z, options.intensity ?? 30, options.range ?? 11, { alwaysOn: options.alwaysOn });
+    else if (options.alwaysOn) site.lamp(x, y + 0.26, z, 0.001, 1, { alwaysOn: true });
   }
-  if (options.wreath) wreath(site, 0, 2.12, 0.1, 0.24);
+  if (options.wreath) wreath(site, 0, 1.62, 0.07, 0.24);
   b.use('snow', '#eef3fb');
-  lathe(b, [[0.225, 0.08], [0.23, 0.13], [0.175, 0.19], [0.14, 0.2]], { segments: 10, crease: 9 });
-  snowMound(b, 0.62, 0.55, 0.16, dice.next() * 9, 4, 12);
+  const lie = dice.next() * 9;
+  lathe(b, [[0.215, 0.06], [0.232, 0.1], [0.225, 0.135], [0.19, 0.17], [0.15, 0.2], [0.12, 0.2]], { segments: 20, crease: 9, shape: (a) => 1 + (noise2(Math.sin(a) * 1.6 + lie, Math.cos(a) * 1.6, 97) - 0.5) * 0.16 });
+  snowMound(b, 0.62, 0.55, 0.16, dice.next() * 9, 6, 22);
 }
 
 export function bench(site: Site, snowy = true): void {
@@ -83,12 +89,11 @@ export function crate(site: Site, s: number, content?: 'apples' | 'fir' | 'snow'
   if (content === 'apples') {
     for (let i = 0; i < 14; i++) {
       b.use('paint', dice.chance(0.75) ? PAINT.red : PAINT.mustard, dice.range(0.8, 1.15));
-      ball(b, dice.spread(s * 0.34), h * 0.76 + dice.range(0, 0.06), dice.spread(s * 0.34), 0.055, 7, 5);
+      ball(b, dice.spread(s * 0.34), h * 0.76 + dice.range(0, 0.06), dice.spread(s * 0.34), 0.055, 12, 8);
     }
   } else if (content === 'fir') {
-    for (let i = 0; i < 34; i++) {
-      b.use('pine', dice.pick([FIR.mid, FIR.light, FIR.deep]));
-      sprig(b, [dice.spread(s * 0.34), h * 0.7, dice.spread(s * 0.34)], [dice.spread(0.8), 1, dice.spread(0.8)], dice.range(0.2, 0.38), 0.04);
+    for (let i = 0; i < 12; i++) {
+      site.twig({ x: dice.spread(s * 0.3), y: h * (0.78 + 0.16 * dice.next()), z: dice.spread(s * 0.3), ry: dice.range(0, 6), rx: -dice.range(0, 0.7), s: 1.35 });
     }
   } else b.at({ y: h - 0.02 }, () => snowPad(b, s - 0.02, s - 0.02, 0.13, { step: 0.18, seed: dice.next() * 9 }));
 }
@@ -162,101 +167,15 @@ export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = '
   b.use('paint', PAINT.red);
   lathe(b, [[0.238, 0.2], [0.256, 0.2], [0.262, 0.27], [0.244, 0.27]], { segments: 10, facets: true });
   b.at({ y: 0.3 }, () => snowDome(b, 0.17, 0.08, dice.next() * 9, 10));
-  b.at({ y: 0.32, ry: dice.range(0, 6) }, () => firBody(b, dice.next, height, { tiers: 10, snow: 0.55, spread: 0.33, fine: true }));
+  firSet(site).addMatrix(b.toMatrix({ y: 0.24, ry: dice.range(0, 6), s: height }));
   if (!lights) return;
   for (let i = 0; i < 26; i++) {
     const t = (i + 0.5) / 26;
     const a = t * Math.PI * 9;
-    const r = (1 - t) * height * 0.3 + 0.03;
-    site.bulb(Math.sin(a) * r, 0.46 + t * height * 0.86, Math.cos(a) * r, lights, 0.026);
+    const r = (1 - t) ** 0.86 * height * 0.31 + 0.03;
+    site.bulb(Math.sin(a) * r, 0.36 + t * height * 0.86, Math.cos(a) * r, lights, 0.026);
   }
 }
-
-/**
- * Small conifer: whorls of drooping sprays around a trunk, each spray a ridged blade with a serrated edge.
- * Used for potted firs and for garden trees up to about 6 m.
- */
-export function firBody(b: Builder, next: () => number, height: number, options: { tiers?: number; snow?: number; spread?: number; teeth?: number; fine?: boolean } = {}): void {
-  const { tiers = 9, snow = 0.8, spread = 0.36, teeth = 5, fine = false } = options;
-  b.use('bark', '#4b382c');
-  lathe(b, [[height * 0.03, -0.1], [height * 0.022, height * 0.3], [0.008, height * 0.96]], { segments: 6, grainUp: true });
-  b.use('pine', FIR.deep, 0.75);
-  lathe(b, [[height * spread * 0.32, height * 0.14], [height * spread * 0.26, height * 0.35], [0, height * 0.9]], { segments: 7 });
-  for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 0.4);
-    const y = height * (0.12 + 0.82 * f);
-    const reach = height * spread * (1 - f) ** 0.85 + height * 0.05;
-    const count = Math.max(6, Math.round(11 - f * 4));
-    const offset = next() * 6;
-    for (let i = 0; i < count; i++) {
-      const a = offset + (i / count) * Math.PI * 2 + (next() - 0.5) * 0.25;
-      const l = reach * (0.86 + next() * 0.28);
-      b.at({ y: y + (next() - 0.5) * height * 0.03, ry: a, rx: 0.38 - f * 0.75 + (next() - 0.5) * 0.12 }, () => {
-        b.use('pine', next() < 0.35 ? FIR.light : FIR.mid, 0.85 + next() * 0.3);
-        b.only(NEAR, () => {
-          if (!fine) return spray(b, l, l * 0.42 + height * 0.012, teeth);
-          // Seen from two metres: a leading twig and two side twigs instead of one broad blade.
-          spray(b, l, l * 0.17 + 0.012, 4);
-          for (const side of [-1, 1]) b.at({ z: l * (0.14 + next() * 0.16), ry: side * (0.55 + next() * 0.25), rz: -side * 0.15 }, () => spray(b, l * (0.55 + next() * 0.15), l * 0.13 + 0.01, 3));
-        });
-        b.only(FAR, () => spray(b, l, l * 0.42 + height * 0.012, 2));
-        if (next() < snow) {
-          b.use('snow', '#eef3fb');
-          sprayCap(b, l * (0.68 + next() * 0.2), l * 0.17 + height * 0.004, height * 0.012);
-        }
-      });
-    }
-  }
-  b.use('pine', FIR.light);
-  sprig(b, [0, height * 0.9, 0], [0, 1, 0], height * 0.13, height * 0.018);
-}
-
-/** Drooping needle blade along +Z: ridge in the middle, saw-tooth edge, closed below. */
-export function spray(b: Builder, length: number, width: number, teeth: number): void {
-  const droop = (t: number) => -length * 0.2 * t * t + length * 0.05 * t;
-  const spine: number[] = [], under: number[] = [];
-  for (let i = 0; i <= teeth; i++) {
-    const t = i / teeth;
-    spine.push(b.v(0, droop(t) + width * 0.16 * (1 - t), t * length, 0, 1, 0.2, t * length, 0, 0.65 + t * 0.5));
-    under.push(b.v(0, droop(t) - width * 0.08, t * length, 0, -1, 0, t * length, 0, 0.55));
-  }
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < teeth; i++) {
-      const t0 = i / teeth, t = Math.min(1, (i + 1.25) / teeth);
-      const w = width * (1 - t0 * 0.66) * (i === 0 ? 0.78 : 1);
-      const x = side * w, y = droop(t) - w * 0.2, z = t * length;
-      const tip = b.v(x, y, z, side * 0.5, 0.85, 0.15, z, x, 0.95 + t * 0.35);
-      const low = b.v(x, y, z, 0, -1, 0, z, x, 0.5);
-      if (side > 0) {
-        b.tri(spine[i], spine[i + 1], tip);
-        b.tri(under[i], low, under[i + 1]);
-      } else {
-        b.tri(spine[i], tip, spine[i + 1]);
-        b.tri(under[i], under[i + 1], low);
-      }
-    }
-  }
-}
-
-/** Snow lying along a spray. */
-export function sprayCap(b: Builder, length: number, width: number, thick: number): void {
-  const droop = (t: number) => -length * 0.2 * t * t + length * 0.05 * t;
-  const rows = [0.18, 0.4, 0.66, 0.9];
-  const ids = rows.map((t, i) => {
-    const w = width * [0.5, 1, 0.8, 0.12][i], h = thick * [0.6, 1.3, 1.1, 0.5][i] + width * 0.1;
-    const y = droop(t), z = t * length;
-    return [b.v(-w, y - w * 0.18, z, -0.8, 0.5, 0, z, 0), b.v(0, y + h + width * 0.1, z, 0, 1, 0.1, z, w), b.v(w, y - w * 0.18, z, 0.8, 0.5, 0, z, 2 * w)];
-  });
-  for (let i = 0; i < 3; i++) {
-    for (let k = 0; k < 2; k++) b.quad(ids[i + 1][k], ids[i + 1][k + 1], ids[i][k + 1], ids[i][k]);
-  }
-}
-
-export const gardenFir = (next: () => number, backdrop = false) =>
-  template((b) => {
-    b.backdrop = backdrop;
-    firBody(b, next, 1, { tiers: 10, snow: 0.85, spread: 0.3, teeth: 4 });
-  });
 
 /** Wishing well with a small shingled roof and a bucket. */
 export function well(site: Site): void {
@@ -399,6 +318,18 @@ export function festoon(site: Site, from: Vec3, to: Vec3, sag: number, colors: r
     tube(b, [mid, [mid[0], mid[1] - 0.2, mid[2]]], 0.01, 4);
     b.at({ x: mid[0], y: mid[1] - 0.85, z: mid[2], s: 1.3 }, () => lanternBody(site));
   }
+}
+
+/** Fir standing in the snow with a drift around its foot. */
+export function gardenFir(site: Site, x: number, z: number, height: number, turn = x * 3): void {
+  firSet(site).addMatrix(site.b.toMatrix({ x, y: 0.05, z, ry: turn, s: height }));
+  site.b.at({ x, z }, () => snowMound(site.b, height * 0.27, height * 0.27, 0.12 + height * 0.05, x + z));
+}
+
+/** Clipped shrub under a hood of snow, `size` metres in radius. */
+export function gardenShrub(site: Site, x: number, z: number, size: number, turn = x * 5): void {
+  shrubSet(site).addMatrix(site.b.toMatrix({ x, y: -0.02, z, ry: turn, s: size }));
+  site.b.at({ x, z }, () => snowMound(site.b, size * 1.45, size * 1.45, 0.16, x - z, 5, 16));
 }
 
 /** Small robin, a bit of life on signs, crates and lamp arms. */

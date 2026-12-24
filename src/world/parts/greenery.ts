@@ -1,11 +1,12 @@
 import type { Vec3 } from '../../contracts';
-import { NEAR, type Builder } from '../kit/builder';
-import { type Dice, noise2 } from '../kit/math';
-import { ball, curve, hang, tube } from '../kit/shapes';
+import { FAR, NEAR, type Builder } from '../kit/builder';
+import type { Dice } from '../kit/math';
+import { ball, curve, hang, surface, tube } from '../kit/shapes';
 import { FIR, PAINT, type BulbColor } from '../palette';
 import type { Site } from '../site';
+import { TWIG } from './fir';
 
-/** One needle tuft: a thin three-sided cone. */
+/** Thin three-sided cone, for beaks and ears. */
 export function sprig(b: Builder, p: Vec3, d: Vec3, length: number, radius: number): void {
   const l = Math.hypot(d[0], d[1], d[2]) || 1;
   const [x, y, z] = [d[0] / l, d[1] / l, d[2] / l];
@@ -28,79 +29,91 @@ export function sprig(b: Builder, p: Vec3, d: Vec3, length: number, radius: numb
   });
 }
 
-/** Red ribbon bow facing +Z. */
+/** Tied ribbon bow facing +Z: two puffed loops gathered at the knot, and two tails with notched ends. */
 export function bow(b: Builder, x: number, y: number, z: number, size: number, color: string = PAINT.red): void {
-  b.use('cloth', color);
-  b.sized(size, 0.2, () => bowShape(b, x, y, z, size));
+  b.at({ x, y, z }, () => {
+    b.only(NEAR, () => bowShape(b, size, color, size > 0.3 ? 12 : size > 0.1 ? 9 : 6));
+    if (size > 0.13) b.only(FAR, () => bowShape(b, size, color, 4));
+  });
 }
 
-function bowShape(b: Builder, x: number, y: number, z: number, size: number): void {
+function bowShape(b: Builder, size: number, color: string, detail: number): void {
+  const along = Math.max(3, Math.round(detail * 0.7));
   for (const side of [-1, 1]) {
-    const loop: Vec3[] = [
-      [x, y, z], [x + side * size * 0.55, y + size * 0.42, z + size * 0.12], [x + side * size * 0.95, y + size * 0.1, z + size * 0.1], [x + side * size * 0.5, y - size * 0.16, z + size * 0.06], [x, y, z],
-    ];
-    // Large bows are seen closely and get rounder loops.
-    tube(b, size > 0.25 ? curve(loop, 3) : loop, (t) => size * (0.08 + 0.12 * Math.sin(t * Math.PI)), size > 0.25 ? 6 : 4);
-    tube(b, [[x, y, z], [x + side * size * 0.3, y - size * 0.5, z + size * 0.06], [x + side * size * 0.45, y - size * 1.1, z]], (t) => size * (0.07 + 0.06 * t), 3);
+    b.use('cloth', color);
+    // Loop: a pillow that swells away from the knot, with folds running into it.
+    surface(b, detail + 1, along + 1, (i, j, out) => {
+      const a = (i / detail) * Math.PI * 2 * side, t = j / along;
+      const swell = Math.sin(Math.min(1, 0.1 + t * 0.9) * Math.PI) ** 0.7 * (0.5 + 0.7 * t);
+      const fold = 1 + 0.13 * Math.cos(a * 4 + 0.6) * (1 - t);
+      const reach = size * (0.06 + 0.98 * t);
+      const thick = size * (0.05 + 0.32 * swell) * fold;
+      out[0] = side * (reach - Math.cos(a) * thick * 0.22);
+      out[1] = size * (0.05 + 0.36 * t - 0.2 * t * t) + Math.cos(a) * thick;
+      out[2] = size * 0.12 * Math.sin(t * Math.PI) + Math.sin(a) * thick * 0.62;
+    }, { wrap: true, shade: (i, j) => 0.62 + 0.45 * Math.min(1, (j / along) * 1.6) });
+    // Tail: a waving band, notched at the end.
+    const n = Math.max(3, along);
+    for (const face of [1, -1]) {
+      const rows = Array.from({ length: n + 1 }, (_, j) => {
+        const t = j / n;
+        const cx = side * size * (0.05 + 0.42 * t + 0.05 * Math.sin(t * 5)), cy = -size * (0.05 + 1.08 * t), cz = size * (0.05 + 0.09 * Math.sin(t * 6 + side));
+        const w = size * (0.09 + 0.1 * t);
+        const nz = face, ny = face * 0.4 * Math.cos(t * 6 + side);
+        return [-1, 0, 1].map((k) => b.v(cx + k * w, cy + (j === n && k === 0 ? size * 0.13 : 0) + k * side * w * 0.3, cz + (k === 0 ? 0 : -size * 0.02), k * 0.25 * face, ny, nz, cx + k * w, cy, 0.72 + 0.3 * t));
+      });
+      for (let j = 0; j < n; j++) {
+        for (let k = 0; k < 2; k++) {
+          const q = [rows[j + 1][k], rows[j + 1][k + 1], rows[j][k + 1], rows[j][k]] as const;
+          if (face > 0) b.quad(q[0], q[1], q[2], q[3]);
+          else b.quad(q[3], q[2], q[1], q[0]);
+        }
+      }
+    }
   }
-  ball(b, x, y, z + size * 0.08, size * 0.17, 5, 3);
+  b.use('cloth', color, 1.1);
+  ball(b, 0, size * 0.02, size * 0.1, size * 0.165, Math.max(5, detail), Math.max(3, Math.round(detail * 0.6)), 1.15);
 }
 
 /** Round fir wreath in the XY plane, facing +Z. */
 export function wreath(site: Site, x: number, y: number, z: number, radius: number, withBulbs = true): void {
-  const { b, dice } = site;
-  const thick = radius * 0.24;
-  const ring: Vec3[] = Array.from({ length: 14 }, (_, i) => {
-    const a = (i / 14) * Math.PI * 2;
-    return [x + Math.cos(a) * radius, y + Math.sin(a) * radius, z];
-  });
-  b.use('pine', FIR.mid);
-  tube(b, ring, thick, 5, true);
-  const tufts = Math.round(44 * Math.min(1, site.detail));
-  for (let i = 0; i < tufts; i++) {
-    const a = (i / tufts) * Math.PI * 2;
-    const out = dice.range(-1, 1);
-    const px = x + Math.cos(a) * (radius + out * thick * 0.5), py = y + Math.sin(a) * (radius + out * thick * 0.5);
-    b.use('pine', dice.chance(0.4) ? FIR.light : FIR.mid);
-    sprig(b, [px, py, z + thick * 0.4], [Math.cos(a) * out - Math.sin(a) * 0.8, Math.sin(a) * out + Math.cos(a) * 0.8, dice.range(0.2, 0.9)], radius * dice.range(0.36, 0.5), radius * 0.075);
-  }
-  b.use('paint', PAINT.red);
-  for (let i = 0; i < 6; i++) {
-    const a = 0.4 + (i / 6) * Math.PI * 2;
-    ball(b, x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + thick * 0.95, radius * 0.085, 6, 4);
+  const { b } = site;
+  const count = Math.max(9, Math.round((radius * Math.PI * 2) / 0.115));
+  const s = Math.min(1.15, 0.55 + radius);
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    // Segment axis along the ring, upper side towards the viewer.
+    b.at({ x: x + Math.cos(a) * radius, y: y + Math.sin(a) * radius, z: z + 0.03, rz: a }, () => site.twig({ rx: Math.PI / 2, s }));
   }
   if (withBulbs) {
     for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      site.bulb(x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + thick * 1.1, 'gold', radius * 0.06);
+      const a = (i / 7) * Math.PI * 2 + 0.2;
+      site.bulb(x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + 0.03 + 0.09 * s, 'gold', 0.014 + radius * 0.02);
     }
   }
-  bow(b, x, y - radius * 0.95, z + thick * 0.9, radius * 0.5);
+  bow(b, x, y - radius * 0.98, z + 0.03 + 0.1 * s, radius * 0.5);
 }
 
-/** Fir garland along a path, with tufts, warm bulbs and a dusting of snow. */
+/** Full fir garland along a path, with berries, a dusting of snow and warm bulbs. */
 export function garland(site: Site, path: readonly Vec3[], options: { radius?: number; bulbs?: BulbColor | null; every?: number } = {}): void {
   const { b, dice } = site;
   const { radius = 0.065, bulbs = 'amber', every = 0.3 } = options;
-  b.use('pine', FIR.mid, 0.85);
-  tube(b, path, (t) => radius * (0.8 + 0.4 * noise2(t * 23, 1.7)), 5);
-  let toBulb = every * 0.5;
+  const s = Math.max(0.5, radius / 0.075);
+  const pitch = TWIG * 0.78 * s;
+  let toTwig = pitch * 0.5, toBulb = every * 0.5;
   for (let i = 1; i < path.length; i++) {
     const p = path[i - 1], q = path[i];
     const d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
     const l = Math.hypot(d[0], d[1], d[2]);
-    const tufts = Math.max(2, Math.round(l * 26 * Math.min(1, site.detail)));
-    for (let k = 0; k < tufts; k++) {
-      const t = (k + dice.next()) / tufts;
-      const a = dice.range(0, Math.PI * 2);
-      const at: Vec3 = [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
-      b.use('pine', dice.chance(0.4) ? FIR.light : FIR.mid);
-      sprig(b, at, [d[0] / l * 0.7 + Math.cos(a) * 0.5, d[1] / l * 0.7 + Math.sin(a), d[2] / l * 0.7 + Math.abs(Math.cos(a)) * 0.9], radius * dice.range(1.7, 2.5), radius * 0.36);
-    }
+    if (l < 1e-5) continue;
+    const ry = Math.atan2(d[0], d[2]), rx = -Math.asin(d[1] / l);
+    const at = (t: number) => ({ x: p[0] + d[0] * t, y: p[1] + d[1] * t, z: p[2] + d[2] * t });
+    for (; toTwig < l; toTwig += pitch) b.at({ ...at(toTwig / l), ry, rx }, () => site.twig({ rz: dice.spread(0.5), ry: dice.chance(0.5) ? Math.PI : 0, s: s * dice.range(0.88, 1.16) }));
+    toTwig -= l;
     if (!bulbs) continue;
     for (; toBulb < l; toBulb += every) {
-      const t = toBulb / l;
-      site.bulb(p[0] + d[0] * t, p[1] + d[1] * t - radius * 0.7, p[2] + d[2] * t + radius * 1.1, bulbs, 0.03);
+      const c = at(toBulb / l);
+      site.bulb(c.x, c.y - radius * 1.1, c.z + radius * 1.25, bulbs, 0.028);
     }
     toBulb -= l;
   }
@@ -115,17 +128,66 @@ export function swags(site: Site, x0: number, x1: number, y: number, z: number, 
     path.push(...(i ? swag.slice(1) : swag));
   }
   garland(site, path);
-  for (let i = 0; i <= count; i++) bow(site.b, x0 + ((x1 - x0) * i) / count, y, z + 0.09, 0.15);
+  for (let i = 0; i <= count; i++) bow(site.b, x0 + ((x1 - x0) * i) / count, y + 0.02, z + 0.11, 0.16);
 }
 
-/** Loose fir twigs with berries for window boxes and planters, filling a strip along X. */
-export function planting(b: Builder, dice: Dice, width: number, y: number, z: number, height = 0.2): void {
-  const count = Math.round(width * 15);
-  for (let i = 0; i < count; i++) {
-    const x = -width / 2 + (width * (i + dice.next())) / count;
-    b.use('pine', dice.pick([FIR.mid, FIR.light, FIR.deep]));
-    sprig(b, [x, y, z + dice.spread(0.04)], [dice.spread(0.6), 1, dice.range(-0.1, 0.8)], height * dice.range(0.7, 1.25), height * 0.17);
+/** Fir twigs with berries for window boxes and planters, filling a strip along X. */
+export function planting(site: Site, width: number, y: number, z: number, height = 0.2): void {
+  const { b, dice } = site;
+  const s = height / 0.17, pitch = TWIG * 0.62 * s;
+  for (let x = -width / 2 + pitch * 0.4; x < width / 2; x += pitch) {
+    b.at({ x, y: y + height * 0.2, z: z + dice.spread(0.02), ry: Math.PI / 2 + dice.spread(0.35) }, () => site.twig({ rz: dice.spread(0.35), s: s * dice.range(0.9, 1.2) }));
   }
-  b.use('paint', PAINT.red);
-  for (let i = 0; i < width * 5; i++) ball(b, dice.spread(width / 2 - 0.05), y + height * dice.range(0.3, 0.7), z + dice.range(0.05, 0.1), 0.02, 5, 3);
+}
+
+/**
+ * Ivy climbing a wall in the XY plane from the origin upwards: forked stems, overlapping heart-shaped
+ * leaves that turn towards the light, and snow caught on the thickest parts.
+ */
+export function ivy(b: Builder, dice: Dice, width: number, height: number, density = 1): void {
+  const stems = Math.max(3, Math.round(width * 2.6));
+  for (let k = 0; k < stems; k++) {
+    let x = -width * 0.32 + (width * 0.64 * (k + 0.5)) / stems, y = 0;
+    const top = height * dice.range(0.5, 1) * (1 - 0.5 * Math.abs((k + 0.5) / stems - 0.5));
+    let lean = dice.spread(0.35) + (x / width) * 0.7;
+    const path: Vec3[] = [[x, y, 0.02]];
+    while (y < top) {
+      lean = lean * 0.8 + dice.spread(0.4);
+      x += lean * 0.24;
+      y += 0.24;
+      path.push([x, y, 0.025 + dice.next() * 0.02]);
+    }
+    b.only(NEAR, () => {
+      b.use('bark', '#4b382c', 0.8);
+      tube(b, curve(path, 2), (t) => 0.018 * (1 - t * 0.7), 4);
+    });
+    for (let i = 0; i < path.length; i++) {
+      const f = i / path.length;
+      const leaves = Math.round((14 - f * 6) * density);
+      for (let n = 0; n < leaves; n++) {
+        const r = 0.09 + 0.17 * (1 - f * 0.5);
+        const px = path[i][0] + dice.spread(r * 1.25), py = path[i][1] + dice.spread(r);
+        if (py < 0.02) continue;
+        const z = 0.04 + dice.next() * 0.08, size = dice.range(0.06, 0.104) * (1 - f * 0.25), turn = dice.spread(0.9), tilt = dice.range(0.15, 0.7);
+        leaf(b, px, py, z, size, turn, tilt, dice.pick([FIR.mid, FIR.light, '#35604a', '#51683f']), dice.range(0.7, 1.15), n % 3 === 0);
+        // Snow lies on the shoulders of the leaves that stand out most.
+        if (z > 0.09 && dice.chance(0.36)) leaf(b, px, py + size * 0.22, z + 0.014, size * 0.62, turn * 0.5, tilt + 0.5, '#dfe8f6', 1, false);
+      }
+    }
+  }
+}
+
+/** Folded heart-shaped leaf lying against a wall, six triangles near and two far. */
+function leaf(b: Builder, x: number, y: number, z: number, size: number, turn: number, tilt: number, color: string, shade: number, far: boolean): void {
+  b.use('pine', color, shade);
+  const c = Math.cos(turn), s = Math.sin(turn);
+  const at = (px: number, py: number, pz: number, bend: number) =>
+    b.v(x + (px * c - py * s) * size, y + (px * s + py * c) * size, z + (pz + py * tilt * -0.6) * size, bend * c, 0.35 + tilt * 0.5, 1, px, py, 0.85 + pz);
+  const stem = at(0, 0.45, 0, 0), tip = at(0, -1, 0.1, 0), mid = at(0, -0.1, 0.22, 0);
+  const l0 = at(-0.62, 0.62, 0, -0.5), l1 = at(-0.72, -0.05, 0, -0.5), r0 = at(0.62, 0.62, 0, 0.5), r1 = at(0.72, -0.05, 0, 0.5);
+  b.only(NEAR, () => {
+    b.tri(stem, l0, mid); b.tri(l0, l1, mid); b.tri(l1, tip, mid);
+    b.tri(stem, mid, r0); b.tri(r0, mid, r1); b.tri(r1, mid, tip);
+  });
+  if (far) b.only(FAR, () => { b.tri(l0, tip, stem); b.tri(stem, tip, r0); });
 }

@@ -1,7 +1,7 @@
 import type { Vec3 } from '../../contracts';
 import type { Builder } from '../kit/builder';
 import { arc, ball, bar, beam, box, curve, extrude, lathe, pad, tube, type Hole } from '../kit/shapes';
-import { snowPad } from '../kit/snow';
+import { snowDome, snowPad } from '../kit/snow';
 import { BRASS, IRON, STONE, TIMBER, WOOD } from '../palette';
 import type { Site } from '../site';
 import { planting, wreath } from './greenery';
@@ -111,7 +111,7 @@ export function windowUnit(site: Site, s: WindowStyle): void {
   if (s.flowers) {
     b.use('planks', WOOD.old);
     box(b, 0, 0.07, out + 0.07, w * 0.94, 0.2, 0.2, 0.018);
-    planting(b, dice, w * 0.86, 0.14, out + 0.08, 0.2);
+    planting(site, w * 0.88, 0.15, out + 0.08, 0.2);
     b.at({ y: 0.165, z: out + 0.05 }, () => snowPad(b, w * 0.86, 0.13, 0.06, { step: 0.2, seed: dice.next() * 9, rough: 0.7 }));
   } else if (s.snow !== false) {
     b.at({ y: 0, z: out / 2 - 0.01 }, () => snowPad(b, w + 0.18, out + 0.08, dice.range(0.07, 0.13), { step: 0.28, seed: dice.next() * 9, over: 0.035 }));
@@ -150,7 +150,8 @@ export function windowUnit(site: Site, s: WindowStyle): void {
     const sw = Math.min(0.46, w * 0.47);
     for (const side of [-1, 1]) {
       const open = side * dice.range(0.05, 0.3);
-      b.at({ x: side * (a + 0.03), z: 0.05, ry: -open }, () => {
+      // Far enough out to lie over the timbers of the wall.
+      b.at({ x: side * (a + 0.03), z: 0.1, ry: -open }, () => {
         const cx = (side * sw) / 2;
         b.use('paint', s.shutters!, dice.range(0.9, 1.05));
         box(b, cx, h / 2, 0, sw, h, 0.04, 0.012);
@@ -245,7 +246,7 @@ export function doorUnit(site: Site, s: DoorStyle): void {
     b.use('stone', STONE.grey, 1 + i * 0.05);
     box(b, 0, top / 2 - s.raise - 0.04, reach / 2 - 0.06, wide, top + 0.08, reach + 0.12, 0.03, 3);
     for (const side of [-1, 1]) {
-      b.at({ x: side * (wide / 2 - 0.13), y: top - s.raise, z: reach - 0.17 }, () => snowPad(b, 0.26, 0.3, 0.08, { step: 0.2, seed: i + side, over: 0.03 }));
+      b.at({ x: side * (wide / 2 - 0.13), y: top - s.raise, z: reach - 0.17 }, () => snowDome(b, 0.15, 0.1, i * 2.3 + side, 18, 0.02));
     }
   }
 

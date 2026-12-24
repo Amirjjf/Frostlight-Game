@@ -1,5 +1,5 @@
-import type { Builder } from './builder';
-import { fbm2, noise2, steps } from './math';
+import { template, type Builder } from './builder';
+import { noise2, steps } from './math';
 import { surface } from './shapes';
 
 export const SNOW = '#eef3fb';
@@ -80,6 +80,19 @@ export function snowMound(b: Builder, rx: number, rz: number, height: number, se
   }, { wrap: true, coarse: true });
 }
 
+/** Rounded lump of radius one, for clods beside shovelled walks. */
+export const cushionModel = (segments: number, rows: number, seed: number) =>
+  template((b) => {
+    b.use('snow', SNOW);
+    surface(b, segments + 1, rows + 1, (i, j, out) => {
+      const a = (i / segments) * Math.PI * 2, polar = (1 - j / rows) * Math.PI * 0.62;
+      const r = 0.8 + 0.4 * noise2(Math.sin(a) * Math.sin(polar) * 1.6 + seed, Math.cos(a) * Math.sin(polar) * 1.6 + Math.cos(polar), 6);
+      out[0] = Math.sin(a) * Math.sin(polar) * r;
+      out[1] = 0.3 + Math.cos(polar) * r * 0.8;
+      out[2] = Math.cos(a) * Math.sin(polar) * r;
+    }, { wrap: true });
+  });
+
 /** Snow on a round top: posts, barrels, lamp hats. Origin at the centre of the top. */
 export function snowDome(b: Builder, radius: number, height: number, seed = 0, segments = 12, over = 0.03): void {
   b.use('snow', SNOW);
@@ -87,9 +100,11 @@ export function snowDome(b: Builder, radius: number, height: number, seed = 0, s
   surface(b, segments + 1, profile.length, (i, j, out) => {
     const angle = (i / segments) * Math.PI * 2;
     const [r, y] = profile[j];
-    const wobble = 1 + (fbm2(Math.sin(angle) * 1.3 + seed, Math.cos(angle) * 1.3, 3) - 0.5) * 0.22;
+    // One broad swell only: finer noise would run down the sides as ridges.
+    const wobble = 1 + (noise2(Math.sin(angle) * 0.9 + seed, Math.cos(angle) * 0.9, 3) - 0.5) * 0.2;
     out[0] = Math.sin(angle) * r * (radius + over) * wobble;
-    out[1] = y * height * (1 + (wobble - 1) * 0.8);
+    // All columns meet at the crown, so the height has to agree there.
+    out[1] = y * height * (1 + (wobble - 1) * 0.8 * r);
     out[2] = Math.cos(angle) * r * (radius + over) * wobble;
   }, { wrap: true, coarse: true });
 }
