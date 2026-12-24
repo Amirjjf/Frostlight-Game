@@ -8,3 +8,4 @@
 | 2026-12-24 | Custom modelling kit in code; CC0 textures only where they beat generated ones | One coherent original style; Blender is not installed |
 | 2026-12-24 | Workers never commit | Codex's sandbox cannot write the shared git directory, and the lead must review first |
 | 2026-12-24 | One worker per VS Code terminal, fed from a shared queue in `.team/` | The user watches the workers and talks only to the lead |
+| 2026-12-24 | Districts start partly lit: Row 0.75, Square 0.3, others 0 to 0.1 (`STARTING_LIGHT`) | The first street must feel warm at once, while the Great Tree still visibly waits for its light |

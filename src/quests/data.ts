@@ -4,6 +4,9 @@ import type { Link, NpcId, QuestDef, Step } from './types';
 
 export const DISTRICTS: readonly DistrictId[] = ['square', 'row', 'market', 'lane', 'lake', 'hill'];
 
+/** How much of its light a district keeps before its fragment returns. Pip's home street welcomes the player. */
+export const STARTING_LIGHT: Readonly<Record<DistrictId, number>> = { square: 0.3, row: 0.75, market: 0.1, lane: 0.1, lake: 0.1, hill: 0 };
+
 export const NPC_NAMES: Readonly<Record<NpcId, string>> = {
   mayor: 'Mayor Marzipan',
   clove: 'Postmistress Clove',

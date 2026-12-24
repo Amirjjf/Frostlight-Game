@@ -8,7 +8,7 @@ import { countProgress } from '../state/progress';
 import { newSave, parseSave } from '../state/save';
 import { type KeyValueStore, SAVE_KEY } from '../state/storage';
 import { createGameStore } from '../state/store';
-import { DISTRICTS, QUEST, QUESTS } from './data';
+import { DISTRICTS, QUEST, QUESTS, STARTING_LIGHT } from './data';
 import { advance, conversation, readStory, restored, waiting } from './engine';
 import { journalChapters } from './summary';
 import { createQuests, WAVE_SECONDS } from './system';
@@ -337,7 +337,7 @@ describe('light', () => {
     const save = structuredClone(game.save());
     expect(game.lit.get('lake')).toBe(1);
     game.store.getState().resetSave();
-    expect(game.lit.get('lake')).toBe(0);
+    expect(game.lit.get('lake')).toBe(STARTING_LIGHT.lake);
     expect(game.store.getState().questSummary?.line).toContain('Mayor Marzipan');
     game.store.setState({ save });
     expect(game.lit.get('lake')).toBe(1);

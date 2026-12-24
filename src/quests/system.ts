@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import type { DistrictId, GameContext, Interactions, System, WorldBuild } from '../contracts';
 import { gameStore, type GameStore } from '../state';
-import { DISTRICTS, QUESTS } from './data';
+import { DISTRICTS, QUESTS, STARTING_LIGHT } from './data';
 import { advance, readStory, restored, type Story, waiting } from './engine';
 import { type ActivityProgress, summarise } from './summary';
 import type { Restore, StoryEvent } from './types';
@@ -40,7 +40,7 @@ export function createQuests(
     activity = null;
     const story = readStory(save);
     const lit = restored(story);
-    for (const district of DISTRICTS) lights.setRestoration(district, lit.has(district) ? 1 : 0, 0);
+    for (const district of DISTRICTS) lights.setRestoration(district, lit.has(district) ? 1 : STARTING_LIGHT[district], 0);
     show(story);
   };
 
