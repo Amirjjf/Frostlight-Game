@@ -1,5 +1,5 @@
 import {
-  NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, Scene,
+  NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, Scene,
   type PerspectiveCamera,
 } from 'three';
 import type { GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
@@ -64,13 +64,14 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     snow.resize(renderer.domElement.height, current.snowCount);
   }
   moon.configure(current);
-  moon.follow(study?.centre ?? player.position, true);
+  const focus = new Vector3();
   resize(width, height, ratio);
 
   return {
     update(dt, time) {
       study?.update(dt, time);
-      if (library) library.seconds.value = time;
+      library?.update(time);
+      if (!study) library?.trail.update(dt, player, world);
       let sum = 0;
       for (let i = 0; i < districts.length; i++) sum += lights.getRestoration(districts[i]);
       sky.update(time, sum / districts.length);
@@ -79,7 +80,11 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     render(dt) {
       if (study) study.aim();
       else director?.place(dt);
-      moon.follow(study?.centre ?? player.position, dt > 0);
+      // Follow the player in play and the actual subject in remote views.
+      if (camera.position.distanceToSquared(feet) > 144) {
+        camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
+      } else focus.copy(feet);
+      moon.follow(study?.centre ?? focus);
       post.render(dt);
     },
     resize,

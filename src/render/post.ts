@@ -34,7 +34,15 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
       // uneven cobbles and low presets with screen-space AO disabled.
       vec3 foot = endPoint - footPosition;
       float contact = exp2(-dot(foot,foot) * 5.2 - abs(foot.y) * 13.0);
-      dst.rgb = mix(src.rgb * (1.0 - vec3(0.88, 0.8, 0.64) * contact), tint, veil);
+      // Project Pip's rounded silhouette along the moon direction. This
+      // also follows the ground under a jump without dirtying the city map.
+      vec2 axis = vec2(0.50, 0.625);
+      vec2 delta = foot.xz + foot.y * axis;
+      vec2 shadow = delta - axis * clamp(dot(delta, axis) / dot(axis, axis), 0.31, 1.03);
+      float penumbra = exp2(-dot(shadow, shadow) * 8.5) * (1.0 - smoothstep(0.04, 0.25, foot.y))
+        * smoothstep(-1.9, -0.5, foot.y);
+      vec3 shaded = src.rgb * (1.0 - vec3(0.88, 0.8, 0.64) * contact);
+      dst.rgb = mix(shaded * (1.0 - 0.29 * penumbra), tint, veil);
     }
   `, {
     attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
@@ -84,13 +92,13 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
       .replace('texture2D(sceneDepth, uv + offset)', 'textureLod(sceneDepth, uv + offset, 0.0)');
     composer.addPass(ao);
   }
-  composer.addPass(new EffectPass(camera, mist(camera, feet)));
 
   const effects: Effect[] = [];
   if (preset.smaa !== 'off') {
     const modes = { medium: SMAAPreset.MEDIUM, high: SMAAPreset.HIGH, ultra: SMAAPreset.ULTRA };
     effects.push(new SMAAEffect({ preset: modes[preset.smaa] }));
   }
+  effects.push(mist(camera, feet));
   if (preset.bloomLevels) {
     effects.push(new BloomEffect({
       blendFunction: BlendFunction.ADD, luminanceThreshold: 1.45, luminanceSmoothing: 0.36,

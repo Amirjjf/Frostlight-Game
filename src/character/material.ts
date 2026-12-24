@@ -30,18 +30,19 @@ export function makeMaterial(library: MaterialLibrary) {
         #include <normal_fragment_maps>
         bool velvet = grainType == ${Finish.Yarn};
         bool powder = grainType == ${Finish.Snow};
+        bool felt = grainType == ${Finish.Felt};
         bool puff = grainType == ${Finish.Fluff};
         float rim = 1.0 - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0.0, 1.0);
         vec2 st = clothUv * (velvet ? 4.1 : puff ? 8.0 : 2.8);
         vec2 dx = dFdx(st), dy = dFdy(st);
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec4 field = vec4(0.5);
-        if (powder || velvet || puff || grainType == ${Finish.Bark}) {
-          field = velvet ? textureGrad(stitch, st, dx, dy) : grainType == ${Finish.Bark}
+        if (powder || velvet || felt || puff || grainType == ${Finish.Bark}) {
+          field = velvet ? textureGrad(stitch, st, dx * 1.4, dy * 1.4) : grainType == ${Finish.Bark}
             ? textureGrad(wood, st, dx, dy) : textureGrad(crust, st, dx, dy);
           vec3 a = cross(py,normal), b = cross(normal,px);
           vec3 T = a * dx.x + b * dy.x, B = a * dx.y + b * dy.y;
-          vec2 slope = (field.rg * 2.0 - 1.0) * (velvet ? 0.64 : puff ? 2.9 : 0.83);
+          vec2 slope = (field.rg * 2.0 - 1.0) * (velvet ? 0.64 : puff ? 2.5 : felt ? 0.24 : 0.83);
           normal = normalize(normal + T * inversesqrt(max(1.e-19,dot(T,T))) * slope.x
             + B * inversesqrt(max(1.e-19,dot(B,B))) * slope.y);
           diffuseColor.rgb *= field.b * (velvet ? 2.19 : 1.7);
@@ -54,13 +55,16 @@ export function makeMaterial(library: MaterialLibrary) {
       `)
       .replace('#include <opaque_fragment>', /* glsl */ `
         vec3 dye = diffuseColor.rgb;
+        // Warm scatter from direct lamps, fading out under blue moonlight.
+        vec3 direct = reflectedLight.directDiffuse;
+        float warmth = max(0.0, direct.r - 0.56 * direct.b);
+        outgoingLight += vec3(1.0, 0.75, 0.31) * min(0.17, warmth * 0.36) * dye;
         if (powder) {
-          float glint = smoothstep(0.07, 0.089, length(field.rg - 0.5)) * max(0.0,normal.y);
-          outgoingLight += dye * (vec3(0.078, 0.104, 0.164) + vec3(0.18, 0.31, 0.46) * rim * rim + glint * 0.32);
+          outgoingLight += dye * (vec3(0.078, 0.104, 0.164) + vec3(0.18, 0.31, 0.46) * rim * rim);
           outgoingLight.r += max(0.0, dye.r - dye.g) * 0.32;
           float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
           outgoingLight *= min(1.0, 1.3 / max(peak, 0.001));
-        } else if (velvet || puff) {
+        } else if (velvet || puff || felt) {
           outgoingLight += dye * (puff ? 0.38 : 0.157) + (0.038 + dye * 0.52) * rim * rim;
         } else if (grainType == ${Finish.Glint} || grainType == ${Finish.Glow}) {
           outgoingLight += dye * (grainType == ${Finish.Glow} ? 3.4 : 1.35);

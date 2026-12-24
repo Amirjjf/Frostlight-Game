@@ -36,7 +36,9 @@ export function makeModel(library: MaterialLibrary, look: SnowfolkLook, small: b
     keys.push(key);
     const mesh = new SkinnedMesh(entry.geometry, cast.fabric.material);
     mesh.name = key;
-    mesh.castShadow = mesh.receiveShadow = true;
+    // The moon map caches stationary geometry. Moving contact and the
+    // player's projected moon shadow are resolved against scene depth.
+    mesh.receiveShadow = true;
     mesh.bind(rig.skeleton, new Matrix4());
     mesh.boundingSphere = new Sphere(new Vector3(0, 0.7, 0), 1.53);
     group.add(mesh);
