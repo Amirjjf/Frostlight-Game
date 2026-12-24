@@ -32,6 +32,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const physics = await createPhysics();
   const context: GameContext = { scene, camera, renderer, events, materials, lights, physics, quality, random };
 
+  // World building blocks the page, so let the loading screen paint first.
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
   const world = await buildWorld({ materials, lights, quality, random });
   scene.add(world.root);
   physics.addColliders(world.colliders);
@@ -50,6 +52,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     rig.snap();
   };
   spawn();
+
+  gameStore.getState().addSaveSource(() => ({ position: player.position.toArray() }));
 
   let fixedView = params.get('view');
   let frozen: number | null = params.has('freeze') ? Number(params.get('freeze')) : null;

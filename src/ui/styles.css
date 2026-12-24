@@ -2,9 +2,14 @@
  * A hand-printed Christmas card: cream paper, deep night blue, gold line work.
  * Everything is sized in em from one viewport-relative size, so 720p and 1440p look alike.
  *
- * No font files are bundled yet. Alegreya (SIL OFL) is named first, so adding it needs only its
- * @font-face rules; until then the system serifs are used.
+ * Alegreya (SIL OFL) is bundled in public/fonts. System serifs remain as fallbacks.
  */
+
+@font-face { font-family: 'Alegreya'; src: url('/fonts/alegreya-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Alegreya'; src: url('/fonts/alegreya-latin-400-italic.woff2') format('woff2'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Alegreya'; src: url('/fonts/alegreya-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Alegreya SC'; src: url('/fonts/alegreya-sc-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
+
 .fl-ui {
   --paper: #f4ead3;
   --paper-light: #fbf4e2;
