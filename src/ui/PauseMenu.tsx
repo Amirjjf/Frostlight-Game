@@ -10,6 +10,7 @@ interface PauseMenuProps {
   saveOk: boolean;
   movedOn: boolean;
   onResume(): void;
+  onJournal(): void;
   onSettings(): void;
   onControls(): void;
   onQuit(): void;
@@ -20,7 +21,7 @@ function saveNote(saveOk: boolean, movedOn: boolean): string {
   return saveOk ? 'Your journey is saved.' : 'This browser will not keep your progress after you leave.';
 }
 
-export function PauseMenu({ save, summary, saveOk, movedOn, onResume, onSettings, onControls, onQuit }: PauseMenuProps) {
+export function PauseMenu({ save, summary, saveOk, movedOn, onResume, onJournal, onSettings, onControls, onQuit }: PauseMenuProps) {
   const counts = countProgress(save);
   return (
     <Card title="Paused" place="centre" ribbon size="small">
@@ -35,6 +36,7 @@ export function PauseMenu({ save, summary, saveOk, movedOn, onResume, onSettings
       </ul>
       <nav aria-label="Pause menu">
         <MenuItem id="resume" label="Resume" onSelect={onResume} />
+        <MenuItem id="journal" label="Journal" onSelect={onJournal} />
         <MenuItem id="settings" label="Settings" onSelect={onSettings} />
         <MenuItem id="controls" label="Controls" onSelect={onControls} />
         <MenuItem id="quit" label="Return to main menu" onSelect={onQuit} />

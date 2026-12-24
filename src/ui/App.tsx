@@ -5,6 +5,7 @@ import { defaultSummary, gameStore } from '../state';
 import { FoilDefs } from './art/Ornaments';
 import { focusFirst, moveFocus } from './focus';
 import { Hud } from './Hud';
+import { Journal } from './Journal';
 import type { Layer } from './layers';
 import { MainMenu } from './MainMenu';
 import { ConfirmNewGame, ControlsPage, SettingsPage } from './Pages';
@@ -38,12 +39,13 @@ function Screens({ game }: { game: GameHandle | null }) {
   const opener = useRef<string | null>(null);
   const layerRef = useRef(layer);
   layerRef.current = layer;
+  const pauseRef = useRef<ReturnType<typeof createPauseOwner> | null>(null);
 
   const open = (next: Layer, from: string) => {
     opener.current = from;
     setLayer(next);
   };
-  const close = () => setLayer(null);
+  const close = () => pauseRef.current?.close();
 
   useEffect(() => {
     if (!game) return;
@@ -51,7 +53,9 @@ function Screens({ game }: { game: GameHandle | null }) {
     return () => clearTimeout(timer);
   }, [game]);
 
+  // A new phase closes the pages of the old one. The journal opens together with the pause.
   useEffect(() => {
+    if (phase === 'paused' && layerRef.current === 'journal') return;
     opener.current = null;
     setLayer(null);
   }, [phase]);
@@ -74,14 +78,18 @@ function Screens({ game }: { game: GameHandle | null }) {
     const pausing = createPauseOwner({
       phase: () => gameStore.getState().phase,
       layer: () => layerRef.current,
-      closeLayer: () => setLayer(null),
+      // The ref is set too, so that a second key before the next render sees the change.
+      closeLayer: () => setLayer((layerRef.current = null)),
+      openJournal: () => setLayer((layerRef.current = 'journal')),
       pause: () => game.pause(),
       resume: () => game.resume(),
       mouseHeld: () => document.pointerLockElement !== null,
       now: () => performance.now(),
     });
+    pauseRef.current = pausing;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') return pausing.escapeDown(event.repeat);
+      if (event.code === 'KeyJ' && !event.ctrlKey && !event.metaKey && !event.altKey) return pausing.journalDown(event.repeat);
       const box = root.current?.querySelector<HTMLElement>('[data-layer]');
       if (!box) return;
       moveFocus(event, box);
@@ -135,6 +143,7 @@ function Screens({ game }: { game: GameHandle | null }) {
           saveOk={saveOk}
           movedOn={movedOn}
           onResume={() => game.resume()}
+          onJournal={() => open('journal', 'journal')}
           onSettings={() => open('settings', 'settings')}
           onControls={() => open('controls', 'controls')}
           onQuit={() => {
@@ -145,6 +154,7 @@ function Screens({ game }: { game: GameHandle | null }) {
       )}
       {layer === 'settings' && <SettingsPage settings={settings} onChange={change} place={place} onBack={close} />}
       {layer === 'controls' && <ControlsPage place={place} onBack={close} />}
+      {layer === 'journal' && phase === 'paused' && <Journal save={save} onClose={close} />}
       {layer === 'confirm' && phase === 'menu' && <ConfirmNewGame onKeep={close} onReplace={() => game.start(true)} />}
       {!loaded && <LoadingScreen leaving />}
     </div>

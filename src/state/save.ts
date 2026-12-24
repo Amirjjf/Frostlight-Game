@@ -11,7 +11,8 @@ const HATS = ['pompom', 'tophat', 'beret', 'earmuffs', 'bonnet', 'baker', 'posta
 const WRAPS = ['scarf', 'shawl', 'bowtie', 'apron', 'none'] as const;
 const PROPS = ['basket', 'lantern', 'broom', 'parcel', 'mug', 'telescope', 'wrench'] as const;
 
-const newQuest = (id: QuestId): QuestProgress => ({ status: id === 'star' ? 'locked' : 'available', step: 0, flags: {} });
+// Every chapter starts closed. Meeting the mayor opens the first four (see src/quests).
+const newQuest = (): QuestProgress => ({ status: 'locked', step: 0, flags: {} });
 
 function questRecord(make: (id: QuestId) => QuestProgress): Record<QuestId, QuestProgress> {
   return { parcels: make('parcels'), market: make('market'), snowballs: make('snowballs'), ice: make('ice'), star: make('star') };
@@ -41,8 +42,8 @@ function migrate(data: Json): Json | null {
   return isObject(data.quests) ? { ...data, version: SAVE_VERSION } : null;
 }
 
-function readQuest(value: unknown, id: QuestId): QuestProgress {
-  const fresh = newQuest(id);
+function readQuest(value: unknown): QuestProgress {
+  const fresh = newQuest();
   if (!isObject(value)) return fresh;
   const flags: Record<string, boolean> = {};
   if (isObject(value.flags)) {
@@ -91,7 +92,7 @@ export function parseSave(json: string | null): SaveData | null {
   const quests = data.quests as Json;
   return {
     version: SAVE_VERSION,
-    quests: questRecord((id) => readQuest(quests[id], id)),
+    quests: questRecord((id) => readQuest(quests[id])),
     presents: idList(data.presents),
     candy: idList(data.candy),
     unlocked: idList(data.unlocked),
