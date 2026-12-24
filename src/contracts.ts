@@ -220,6 +220,43 @@ export interface SaveData {
   position: Vec3;
 }
 
+export type Phase = 'loading' | 'menu' | 'playing' | 'paused' | 'cinematic';
+
+/** What the interface may ask of the running game. Implemented by core. */
+export interface GameHandle {
+  readonly events: EventBus;
+  /** Starts from the save when `fresh` is false and one exists. */
+  start(fresh: boolean): void;
+  pause(): void;
+  resume(): void;
+  quitToMenu(): void;
+  applySettings(settings: Settings): void;
+}
+
+// ---------------------------------------------------------------- module factories, called by core
+
+/** Draws the frame. Owns sky, fog, moon, post-processing, snowfall and footprints. */
+export interface RenderView extends System {
+  render(dt: number): void;
+  resize(width: number, height: number, pixelRatio: number): void;
+  setQuality(quality: QualityLevel): void;
+}
+
+export interface CameraRig extends System {
+  /** When disabled the rig leaves the camera alone (menu, cinematics, named views). */
+  setEnabled(enabled: boolean): void;
+  /** Places the camera behind the player at once, without smoothing. */
+  snap(): void;
+  applySettings(settings: Settings): void;
+}
+
+export interface WorldInput {
+  materials: MaterialLibrary;
+  lights: LightDirector;
+  quality: QualityLevel;
+  random(stream: string): () => number;
+}
+
 // ---------------------------------------------------------------- testing
 
 export interface FrameStats {

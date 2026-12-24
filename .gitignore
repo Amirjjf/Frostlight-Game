@@ -1,2 +1,7 @@
 .worktrees/
 .team/
+
+node_modules/
+dist/
+test-results/
+*.log

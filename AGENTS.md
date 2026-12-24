@@ -11,13 +11,13 @@ A cozy 3D browser game: a small snowman restores the Christmas magic of a snowy 
 - `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/KNOWN_BUGS.md`: phases, settled choices, open bugs.
 
 ## Team
-| Name | Model | Owns |
-|---|---|---|
-| lead | Claude Opus 5.6 | contracts, `src/core`, dependencies, integration, `docs` |
-| claude2 | Claude Opus 5.6 | `src/world` |
-| claude3 | Claude Sonnet 5.6 | `src/npc`, `src/quests`, `src/ui`, `src/state` |
-| codex1 | GPT-6.3 Astra | `src/render`, `src/character` |
-| codex2 | GPT-6.2 Sol | `src/player`, `src/physics`, `src/activities`, `tests` |
+| Name | Model | Worktree (names differ on purpose) | Owns |
+|---|---|---|---|
+| lead | Claude Opus 5.6 | main directory | contracts, `src/core`, `src/main.ts`, `tools`, dependencies, `docs` |
+| claude2 | Claude Opus 5.6 | `.worktrees/claude-1` | `src/world` |
+| claude3 | Claude Sonnet 5.6 | `.worktrees/claude-2` | `src/npc`, `src/quests`, `src/ui`, `src/state` |
+| codex1 | GPT-6.3 Astra | `.worktrees/codex-2` | `src/render`, `src/character` |
+| codex2 | GPT-6.2 Sol | `.worktrees/codex-3` | `src/player`, `src/physics`, `src/activities`, `tests` |
 
 A task may assign other files. The task wins.
 
@@ -27,6 +27,7 @@ A task may assign other files. The task wins.
 - Change `src/contracts.ts` only when the task says so. Otherwise request the change in your report.
 - If a permission is denied, report it. Do not work around it.
 - Finish with the TEAM-REPORT block from your prompt. List only checks you ran, with their real results.
+- PowerShell expressions in parentheses are refused for Claude workers. Use plain commands.
 - You run unattended. Decide, record the decision, and deliver working code, not proposals.
 
 ## Code
