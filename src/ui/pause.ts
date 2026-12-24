@@ -65,6 +65,11 @@ export function createPauseOwner(host: PauseHost) {
       freedAt = null;
     },
 
+    /** A conversation makes the game free the mouse while it goes on playing. That is not a pause. */
+    conversationStarted(): void {
+      if (host.mouseHeld()) ourRelease = true;
+    },
+
     /** Must run as the phase changes, before the input code lets go of the mouse. */
     phaseChanged(before: Phase): void {
       if (before === 'playing' && host.phase() !== 'playing' && host.mouseHeld()) ourRelease = true;

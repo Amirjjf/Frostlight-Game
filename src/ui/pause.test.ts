@@ -39,6 +39,27 @@ function game() {
   return { world, owner, set, lock, unlock, esc };
 }
 
+describe('conversations', () => {
+  test('freeing the mouse for a conversation is not a pause, and the next loss still is', () => {
+    const { world, owner, lock, unlock } = game();
+    lock();
+    owner.conversationStarted();
+    unlock();
+    expect(world.phase).toBe('playing');
+    lock();
+    unlock();
+    expect(world.phase).toBe('paused');
+  });
+
+  test('a conversation started with a free mouse changes nothing', () => {
+    const { world, owner, lock, unlock } = game();
+    owner.conversationStarted();
+    lock();
+    unlock();
+    expect(world.phase).toBe('paused');
+  });
+});
+
 describe('pausing', () => {
   test('Esc pauses and resumes', () => {
     const g = game();

@@ -1,0 +1,200 @@
+/**
+ * Everything the snowfolk say. A key is a dialogue key of the story (see docs/STORY_IDS.md) or the id of a
+ * townsperson. Each key has variations: the first is heard first, the others take turns after that.
+ * Pip never speaks, and answers with a gesture: a line may name the one Pip gives on moving past it.
+ */
+import type { Gesture } from '../contracts';
+
+export type Line = string | readonly [text: string, reply: Gesture];
+export type Speech = readonly Line[];
+
+export const LINES: Readonly<Record<string, readonly Speech[]>> = {
+  // ------------------------------------------------------------ Gingerbread Row and Star Square
+  baker: [
+    [
+      ['Oh! A customer. Or a very round one of my own loaves.', 'wave'],
+      ['No? Good. Loaves do not wear hats.', 'nod'],
+      'I am Crumble. I sweep the snow so the gingerbread can see out.',
+    ],
+    [
+      'Look at that window. Forty-two biscuits, not one of them crooked.',
+      ['Well. One. His name is Gerald and we do not mention it.', 'nod'],
+    ],
+    [
+      'Every time I sweep the step, the snow comes back.',
+      ['I admire that kind of persistence. I also resent it.', 'think'],
+    ],
+    [
+      'If you smell cinnamon, that is the shop.',
+      ['If you smell burnt cinnamon, run and tell me.', 'nod'],
+    ],
+  ],
+  lamplighter: [
+    [
+      ['Evening. I am Wick. I look after the lamps.', 'wave'],
+      'Since the star went, half of them only pretend to be lit.',
+      ['I can tell. They will not look me in the eye.', 'think'],
+    ],
+    ['This one is fine. That one is fine. That one is sulking.', ['A quick polish usually cheers it up.', 'nod']],
+    ['I have walked this street nine thousand times.', ['Still no idea where the left mittens go.', 'think']],
+    ['Mind your head under the bulbs.', ['Or don’t. You are not very tall.', 'nod']],
+  ],
+  pim: [
+    [['We are building a snowman! He is a bit short.', 'nod'], ['Not as short as me. Don’t say it.', 'nod']],
+    ['Dot says he needs a nose. I say he needs a sword.', ['We are voting. You don’t get a vote. Sorry.', 'think']],
+    [['If he wakes up, he can be your cousin.', 'cheer']],
+  ],
+  dot: [
+    [['Shh. He is still sleeping.', 'nod'], 'Well, his eyes are in. But they are resting.'],
+    ['I am in charge of patting.', ['It is very serious work. Watch. Pat. Pat.', 'cheer']],
+    [['Is your scarf warm? Mine is mostly soup.', 'think']],
+  ],
+  cocoa: [
+    [
+      ['Cocoa, love? Oh, but you would melt. Silly me.', 'nod'],
+      'I am Mrs. Nutmeg. I warm my mittens on the mug. Best of both.',
+    ],
+    ['Two marshmallows for the brave. Three for the Mayor.', ['He is having a week.', 'think']],
+    ['When the street is bright again, free cocoa for everyone.', ['Stone cold for snowfolk. I am not a monster.', 'cheer']],
+    [['Careful on the step. I have tripped on it twice today.', 'nod']],
+  ],
+  stroller: [
+    [
+      ['Just looking. I am always just looking.', 'wave'],
+      'Thimble is the name. Windows are my hobby.',
+    ],
+    ['The toyshop has a wooden horse I have visited for eleven Christmases.', ['We are very close. Neither of us has said so.', 'think']],
+    ['Lovely night for a stroll. So was yesterday.', ['I am hoping to make a habit of it.', 'nod']],
+    [['Have you seen the bakery window? Gerald is leaning again.', 'think']],
+  ],
+
+  // ------------------------------------------------------------ Mayor Marzipan
+  'mayor.welcome': [
+    [
+      ['Oh, Pip! You are awake. Good. Well. Not good.', 'wave'],
+      'The star on the Great Tree burst into five pieces, and the city’s lights went dim with it.',
+      'I would fetch them myself, but I am a mayor. I am mostly ribbon-cutting.',
+      ['Lantern Lane, the market and the lake all need help. Will you go?', 'nod'],
+      ['Splendid. I shall stay here and worry at a professional level.', 'cheer'],
+    ],
+  ],
+  'star.locked': [
+    ['Pieces of the star are still out there.', ['I can tell, because I am still like this.', 'nod']],
+    ['I tried counting the lit windows to calm down.', ['There were not enough to count to ten.', 'think']],
+    [['The tree looks so bare on top. Like me without my hat.', 'nod']],
+  ],
+  'star.ask': [
+    [
+      ['Four pieces! Oh, Pip, I could hug you. We might stick.', 'cheer'],
+      'The old beacons on Observatory Hill can show us the last one.',
+      ['Take a flame from the foot of the hill. Carry it carefully. You are, after all, snow.', 'nod'],
+    ],
+  ],
+  'star.remind': [
+    [['The beacons on the hill, Pip. A flame first, then up you go.', 'nod']],
+    [['I am not pacing. This is a very small parade.', 'think']],
+  ],
+  'star.after': [
+    ['Look at it. Just look.', ['I have run out of worries. What do people do all day?', 'think']],
+    [['The city is bright, and I have a ribbon to cut. Best night of my term.', 'cheer']],
+    [['If anyone asks, we planned it together. Mostly you.', 'wave']],
+  ],
+
+  // ------------------------------------------------------------ Postmistress Clove
+  'parcels.locked': [
+    [['Three parcels short. Have you seen the Mayor? He ought to hear of it.', 'think']],
+    [['I cannot leave my post. It is a post office. That is the joke.', 'nod']],
+  ],
+  'parcels.ask': [
+    [
+      'Three parcels, gone. I counted twice, then counted my mittens, which were also wrong.',
+      'There are sled tracks, a humming box, and a very smug cat.',
+      ['Would you? Each one has a door waiting for it.', 'nod'],
+    ],
+  ],
+  'parcels.remind': [
+    [['Sled tracks, something humming, something furry. Follow your carrot.', 'nod']],
+    [['No sign of them? The cat knows. The cat always knows.', 'think']],
+  ],
+  'parcels.thanks': [
+    [['All three home! I shall stamp your mitten.', 'cheer'], ['First class, naturally.', 'wave']],
+  ],
+  'parcels.after': [
+    [['Every parcel where it belongs. I hardly know myself.', 'nod']],
+    [['A letter came for you. No, wait. It is a snowflake.', 'think']],
+  ],
+
+  // ------------------------------------------------------------ Tinker Bram
+  'market.locked': [
+    [['Dark as a boot in here. The Mayor will want to know.', 'think']],
+    [['I am fixing things. Mostly making them into other broken things.', 'nod']],
+  ],
+  'market.ask': [
+    [
+      'My light line is broken, and my mittens are too thick to mend it.',
+      ['Turn the junction lanterns until the glow finds every stall, would you?', 'nod'],
+    ],
+  ],
+  'market.remind': [
+    [['Turn a lantern, watch where the glow goes. Turn it back. Very scientific.', 'nod']],
+    [['Start at the generator. It is the thing going putt.', 'think']],
+  ],
+  'market.thanks': [
+    [['Every stall glowing! You have a tinker’s eye.', 'cheer'], ['It is coal, but still.', 'nod']],
+  ],
+  'market.after': [
+    [['Look at that. Not a single thing on fire.', 'cheer']],
+    [['I could make it brighter. Everyone has asked me not to.', 'think']],
+  ],
+
+  // ------------------------------------------------------------ Juniper
+  'snowballs.locked': [
+    [['The range is shut until there is something to win. Ask the Mayor.', 'think']],
+    [['Practise your throwing. You will need it.', 'throw']],
+  ],
+  'snowballs.ask': [
+    [
+      'Three rounds. Standing, moving and surprise. Any finish wins the prize.',
+      ['No crying if you miss. It only makes you smaller.', 'nod'],
+    ],
+  ],
+  'snowballs.remind': [
+    [['The targets are waiting. They look smug.', 'throw']],
+    [['Three rounds, champion. I have faith. Some faith.', 'nod']],
+  ],
+  'snowballs.prize': [
+    [['Finished! Here: a piece of the star. I kept it under my hat.', 'cheer'], 'It is a little warm. Don’t ask.'],
+  ],
+  'snowballs.after': [
+    [['Rematch any time. I have been practising in secret.', 'wave']],
+    [['My record stands. So do most of my targets.', 'think']],
+  ],
+
+  // ------------------------------------------------------------ Nettle the boatkeeper
+  'ice.locked': [
+    [['Something glimmers under there. Tell the Mayor before I fall in looking.', 'think']],
+    [['No boats tonight. The lake has gone hard.', 'nod']],
+  ],
+  'ice.ask': [
+    [
+      'There is a light swimming under the ice. Round and round, like it lost something.',
+      ['Skate after it and trace its path. My knees are not what they were.', 'nod'],
+    ],
+  ],
+  'ice.remind': [
+    [['Follow the glow, and lean into the turns.', 'nod']],
+    [['It waited this long. It can wait while you get up again.', 'think']],
+  ],
+  'ice.after': [
+    [['Quiet water, bright shore. Just how I like it.', 'nod']],
+    [['I miss it swimming about. Don’t tell anyone.', 'wave']],
+  ],
+};
+
+/** What to say this time, after `heard` earlier tellings of the same key. */
+export function speech(key: string, heard: number): Speech {
+  const variations = LINES[key];
+  if (!variations) return [];
+  if (heard === 0 || variations.length === 1) return variations[0]!;
+  return variations[1 + ((heard - 1) % (variations.length - 1))]!;
+}
