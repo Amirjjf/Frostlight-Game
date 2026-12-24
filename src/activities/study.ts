@@ -90,7 +90,7 @@ export async function mountActivityStudy(canvas: HTMLCanvasElement, ui: HTMLElem
   scene.add(near, far);
   const pip = createSnowfolk(materials, PIP);
   scene.add(pip.root);
-  const player = createPlayer(context, world, pip);
+  const player = createPlayer(context, world, pip, mode === 'range');
   const cameraRig = createCameraRig(context, player);
   const cameraSettings = () => cameraRig.applySettings({
     quality: 'medium', mouseSensitivity: 1, invertY: false, reducedMotion: activityContext.reducedMotion(),
@@ -101,6 +101,7 @@ export async function mountActivityStudy(canvas: HTMLCanvasElement, ui: HTMLElem
   const interactions = createInteractions(events, player, () => player.takeInteract(), activityContext.canPlay);
   const thrower = createSnowballThrowing(activityContext, {
     canvas, camera, player, groundHeight,
+    aimingFreely: () => player.aimingFreely,
     castStatic: (from, direction, distance, radius) => physics.sphereCastDistance(from, direction, distance, radius),
     onThrow: () => pip.play('throw'),
   });

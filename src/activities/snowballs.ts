@@ -1,4 +1,4 @@
-import { DodecahedronGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
+import { DodecahedronGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector2, Vector3 } from 'three';
 import type { Camera, Mesh as MeshType } from 'three';
 import type { GameEvents, Player, System } from '../contracts';
 import type { ActivityContext } from './activity';
@@ -27,6 +27,8 @@ export interface SnowballOptions {
   canvas: HTMLCanvasElement;
   camera: Camera;
   player: Pick<Player, 'position' | 'heading'>;
+  /** If supplied, share the live player's stationary hold gesture outside pointer lock. */
+  aimingFreely?(): boolean;
   castStatic: SnowballCast;
   groundHeight?(x: number, z: number): number;
   onThrow?(): void;
@@ -123,6 +125,8 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
     return mesh;
   });
   const origin = new Vector3();
+  const ray = new Raycaster();
+  const cursor = new Vector2();
   const direction = new Vector3();
   const target = new Vector3();
   const velocity = new Vector3();
@@ -132,6 +136,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   let enabled = false;
   let disposed = false;
   let pointer: number | null = null;
+  let free = false;
   let released = false;
 
   function impact(hit: SnowballImpact, from: Vector3, centre: Vector3) {
@@ -156,14 +161,20 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   }
 
   function down(event: PointerEvent) {
-    if (event.button !== 0 || event.pointerType !== 'mouse' || !permitted() || pointer !== null) return;
+    if (event.button !== 0 || event.pointerType !== 'mouse' || !permitted() || pointer !== null || released) return;
     pointer = event.pointerId;
+    free = options.aimingFreely !== undefined && document.pointerLockElement !== canvas;
+    if (free) {
+      const bounds = canvas.getBoundingClientRect();
+      cursor.set(2 * (event.clientX - bounds.left) / bounds.width - 1,
+        1 - 2 * (event.clientY - bounds.top) / bounds.height);
+    }
   }
 
   function up(event: PointerEvent) {
     if (pointer !== event.pointerId || event.button !== 0) return;
     pointer = null;
-    released = permitted();
+    released = permitted() && (!free || options.aimingFreely!());
   }
 
   function lostLock() {
@@ -171,7 +182,8 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   }
 
   canvas.addEventListener('pointerdown', down);
-  window.addEventListener('pointerup', up);
+  // Read the gesture before the canvas input clears its drag/hold state.
+  window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', cancel);
   window.addEventListener('blur', cancel);
   document.addEventListener('pointerlockchange', lostLock);
@@ -181,7 +193,11 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   });
 
   function aim() {
-    camera.getWorldDirection(direction);
+    if (free) {
+      camera.updateWorldMatrix(true, false);
+      ray.setFromCamera(cursor, camera);
+      direction.copy(ray.ray.direction);
+    } else camera.getWorldDirection(direction);
     origin.copy(player.position);
     const heading = Math.hypot(direction.x, direction.z) < 0.0001
       ? player.heading : Math.atan2(direction.x, direction.z);
@@ -216,6 +232,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   }
 
   function clear() {
+    cancel();
     flight.clear();
     effects.clear();
     for (const mesh of balls) mesh.visible = false;
@@ -230,7 +247,6 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   function stop() {
     enabled = false;
     props.root.visible = false;
-    cancel();
     clear();
   }
 
@@ -246,12 +262,14 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
       };
     },
     update(dt) {
-      if (!permitted()) { cancel(); return; }
+      if (!enabled) return;
+      if (!permitted()) { clear(); return; }
       if (dt <= 0) return;
       // Old shots use the full preceding frame's target motion. A release launches at the new pose.
       flight.update(dt);
-      if (pointer !== null || released) aim();
-      if (pointer !== null) drawArc();
+      const aiming = pointer !== null && (!free || options.aimingFreely!());
+      if (aiming || released) aim();
+      if (aiming) drawArc();
       else hideArc();
       if (released) {
         released = false;
@@ -271,7 +289,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
       offPause();
       targets.length = 0;
       canvas.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', cancel);
       document.removeEventListener('pointerlockchange', lostLock);

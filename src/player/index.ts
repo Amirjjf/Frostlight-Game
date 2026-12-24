@@ -8,8 +8,8 @@ class CanvasPlayer extends SnowmanController {
   readonly orbit = new CameraOrbit();
   private readonly canvasInput: CanvasInput;
 
-  constructor(physics: RapierWorld, canvas: HTMLCanvasElement, world: WorldBuild, model: Snowfolk) {
-    const input = new CanvasInput(canvas);
+  constructor(physics: RapierWorld, canvas: HTMLCanvasElement, world: WorldBuild, model: Snowfolk, freeAim: boolean) {
+    const input = new CanvasInput(canvas, freeAim);
     super(physics, world, model, input);
     this.canvasInput = input;
     super.setEnabled(false);
@@ -28,6 +28,7 @@ class CanvasPlayer extends SnowmanController {
 
   takeInteract(): boolean { return this.canvasInput.takeInteract(); }
   takeJournal(): boolean { return this.canvasInput.takeJournal(); }
+  get aimingFreely(): boolean { return this.canvasInput.aimingFreely; }
 
   override dispose(): void {
     this.canvasInput.dispose();
@@ -35,9 +36,9 @@ class CanvasPlayer extends SnowmanController {
   }
 }
 
-export function createPlayer(context: GameContext, world: WorldBuild, body: Snowfolk): CanvasPlayer {
+export function createPlayer(context: GameContext, world: WorldBuild, body: Snowfolk, freeAim = false): CanvasPlayer {
   if (!(context.physics instanceof RapierWorld)) throw new Error('The player requires a Rapier world.');
-  return new CanvasPlayer(context.physics, context.renderer.domElement, world, body);
+  return new CanvasPlayer(context.physics, context.renderer.domElement, world, body, freeAim);
 }
 
 export function createCameraRig(context: GameContext, player: Player): CameraRig {

@@ -1,5 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import type { Vec3 } from '../../src/contracts';
+import type { GameDebug } from '../../src/core/game';
+import { audioTargets, heard, watchAudio } from './audio';
 
 const test = base.extend<{ consoleIssues: string[] }>({
   consoleIssues: [async ({ page }, use) => {
@@ -17,6 +19,9 @@ const test = base.extend<{ consoleIssues: string[] }>({
 
 const position = (page: Page) => page.evaluate(() => window.__frost!.playerPosition());
 const motion = (page: Page) => page.evaluate(() => window.__frost!.playerMotion());
+const shots = (page: Page) => page.evaluate(() => (window.__frost as GameDebug).snowballState());
+const menu = (page: Page) => page.getByRole('navigation', { name: 'Main menu' });
+const pause = (page: Page) => page.getByRole('navigation', { name: 'Pause menu' });
 const horizontalDistance = (first: Vec3, second: Vec3) => Math.hypot(first[0] - second[0], first[2] - second[2]);
 
 async function newGame(page: Page) {
@@ -25,23 +30,24 @@ async function newGame(page: Page) {
   const loading = page.getByText('Lighting the lamps of the city…');
   // Building the city blocks the page for a while, longer on a busy computer. Load time has its own measurement.
   await expect(loading).toBeVisible({ timeout: 20_000 });
-  const menu = page.getByRole('navigation', { name: 'Main menu' });
-  await expect(menu).toBeVisible({ timeout: 20_000 });
-  await expect(loading).toBeHidden();
-  await menu.getByRole('button', { name: 'New game' }).click();
-  await expect(menu).toBeHidden();
+  await expect(menu(page)).toBeVisible({ timeout: 20_000 });
+  await menu(page).getByRole('button', { name: 'New game' }).click();
+  await expect(menu(page)).toBeHidden();
   await page.evaluate(() => window.__frost!.ready);
 }
 
 test('loads, walks, runs, jumps and continues at the saved position after reload', async ({ page }) => {
+  await watchAudio(page);
   await newGame(page);
+  await expect.poll(() => page.evaluate(() => window.audioProbe.running)).toBe(true);
   await expect.poll(async () => (await motion(page)).grounded).toBe(true);
   const start = await position(page);
 
   await page.keyboard.down('w');
   await expect.poll(async () => horizontalDistance(start, await position(page))).toBeGreaterThan(0.6);
+  // Pip is still speeding up at first, and longer on a busy computer.
+  await expect.poll(async () => (await motion(page)).speed).toBeGreaterThan(1.7);
   const walkSpeed = (await motion(page)).speed;
-  expect(walkSpeed).toBeGreaterThan(1.7);
   expect(walkSpeed).toBeLessThan(3.2);
 
   await page.keyboard.down('Shift');
@@ -49,6 +55,7 @@ test('loads, walks, runs, jumps and continues at the saved position after reload
   try {
     await expect.poll(async () => (await motion(page)).speed).toBeGreaterThan(walkSpeed * 1.5);
     await expect.poll(async () => horizontalDistance(runStart, await position(page))).toBeGreaterThan(0.8);
+    await expect.poll(() => heard(page, 'snow', 'cobble')).toBeGreaterThan(0);
   } finally {
     await page.keyboard.up('Shift');
     await page.keyboard.up('w');
@@ -75,6 +82,7 @@ test('loads, walks, runs, jumps and continues at the saved position after reload
 });
 
 test('Esc pauses and resumes with or without capture, and settings apply in place', async ({ page }) => {
+  await watchAudio(page);
   await newGame(page);
   const pause = page.getByRole('navigation', { name: 'Pause menu' });
   const canvas = page.locator('#scene');
@@ -82,8 +90,10 @@ test('Esc pauses and resumes with or without capture, and settings apply in plac
   expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(pause).toBeVisible();
+  await expect.poll(() => audioTargets(page)).toContain(0.16);
   await page.keyboard.press('Escape');
   await expect(pause).toBeHidden();
+  await expect.poll(() => audioTargets(page)).toContain(1);
 
   const lock = async () => {
     await canvas.click();
@@ -104,6 +114,13 @@ test('Esc pauses and resumes with or without capture, and settings apply in plac
   await low.check();
   await expect(low).toBeChecked();
   expect(await page.evaluate(() => window.__frost!.quality())).toBe('low');
+  const volume = page.getByRole('slider', { name: 'Sound volume' });
+  await volume.press('End');
+  await expect(volume).toHaveValue('1');
+  await expect.poll(() => audioTargets(page)).toContain(0.95);
+  await page.getByRole('checkbox', { name: 'Mute sound' }).check();
+  await expect.poll(() => audioTargets(page)).toContain(0);
+  await page.getByRole('checkbox', { name: 'Mute sound' }).uncheck();
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(pause).toBeVisible();
   await page.keyboard.press('Escape');
@@ -128,5 +145,144 @@ test('Esc pauses and resumes with or without capture, and settings apply in plac
     expect(horizontalDistance(stopped, resumed)).toBeLessThan(0.03);
   } finally {
     await page.keyboard.up('w');
+  }
+});
+
+async function approach(page: Page, id: string, distance = 1.4) {
+  await page.evaluate(({ id, distance }) => {
+    const game = window.__frost as GameDebug;
+    const [x, y, z] = game.snowfolkPosition(id)!;
+    // Both actors' routes stay open on the street side of their starting positions.
+    const east = id === 'baker';
+    game.teleport(east ? [x + distance, y, z] : [x, y, z + distance], east ? -Math.PI / 2 : Math.PI);
+  }, { id, distance });
+}
+
+async function talkTo(page: Page, name: string) {
+  await expect(page.getByText(`Talk to ${name}`, { exact: true })).toBeVisible();
+  await page.keyboard.press('e');
+  const dialogue = page.getByRole('dialog', { name });
+  await expect(dialogue).toBeVisible();
+  return dialogue;
+}
+
+test('reads every line of the baker conversation with real input and dialogue sound', async ({ page }) => {
+  await watchAudio(page);
+  await newGame(page);
+  await approach(page, 'baker');
+  const talk = await talkTo(page, 'Baker Crumble');
+  for (const [index, text] of ['Oh! A customer.', 'No? Good.', 'I am Crumble.'].entries()) {
+    await expect(talk.locator('.fl-sr')).toContainText(text);
+    if (index === 0) await expect.poll(() => heard(page, 'mumble')).toBeGreaterThan(0);
+    await expect(talk.locator('.fl-talk-more')).toHaveClass(/is-ready/);
+    if (index === 0) await page.mouse.click(100, 100);
+    else await page.keyboard.press('e');
+  }
+  await expect(talk).toBeHidden();
+  expect((await shots(page)).throws).toBe(0);
+});
+
+test('finishes the mayor briefing and continues with the chapter unlocked after reload', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await newGame(page);
+  await approach(page, 'mayor');
+  const talk = await talkTo(page, 'Mayor Marzipan');
+  for (const line of ['Oh, Pip!', 'burst into five pieces', 'ribbon-cutting', 'all need help', 'Splendid.']) {
+    await expect(talk.locator('.fl-sr')).toContainText(line);
+    await page.keyboard.press('e');
+  }
+  await expect(talk).toBeHidden();
+  const progress = () => page.evaluate(() => window.__frost!.save().quests.parcels);
+  await expect.poll(async () => (await progress()).status).toBe('available');
+  const unlocked = await progress();
+  await page.reload();
+  await menu(page).getByRole('button', { name: 'Continue' }).click();
+  await expect(menu(page)).toBeHidden();
+  expect(await progress()).toEqual(unlocked);
+  await page.keyboard.press('j');
+  await expect(page.getByRole('button', { name: /The Missing Parcels.*waiting for you/ })).toBeVisible();
+});
+
+test('opens the journal by key, changes chapter by mouse and closes back to play', async ({ page }) => {
+  await newGame(page);
+  await page.keyboard.press('j');
+  const journal = page.getByRole('dialog', { name: 'Pip’s journal' });
+  await expect(journal).toBeVisible();
+  await journal.getByRole('button', { name: /Snowball Champion/ }).click();
+  await expect(journal.getByRole('heading', { name: 'Snowball Champion' })).toBeVisible();
+  await journal.getByRole('button', { name: 'Close the book' }).click();
+  await expect(journal).toBeHidden();
+  await expect(pause(page)).toBeHidden();
+  await expect(page.locator('#scene')).toBeFocused();
+});
+
+test('aims and lands snowballs with both mouse modes and reserves the capture click', async ({ page }) => {
+  await watchAudio(page);
+  await newGame(page);
+  await approach(page, 'baker', 3);
+  // Hold at the projected centre of the baker while the mouse is free.
+  await page.mouse.move(400, 236);
+  await page.mouse.down();
+  // The stationary hold crosses the game's 180 ms aim threshold.
+  await page.waitForTimeout(230);
+  await page.mouse.up();
+  await expect.poll(() => shots(page)).toMatchObject({ throws: 1, hits: 1, target: 'baker' });
+  expect(await page.evaluate(() => document.pointerLockElement)).toBeNull();
+  await expect.poll(() => heard(page, 'scarf')).toBeGreaterThan(0);
+
+  await page.mouse.click(400, 225);
+  await page.waitForFunction(() => document.pointerLockElement?.id === 'scene');
+  expect((await shots(page)).throws).toBe(1);
+  await page.evaluate(() => window.__frost!.teleport([0, 0, -9.6], 0));
+  await page.mouse.click(400, 225);
+  await expect.poll(() => shots(page)).toMatchObject({ throws: 2, hits: 2, target: null });
+  const [, y, z] = (await shots(page)).position!;
+  expect(y).toBeGreaterThan(0.3);
+  expect(z).toBeCloseTo(-4.7, 1);
+
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  await page.waitForFunction(() => document.pointerLockElement === null);
+  await pause(page).getByRole('button', { name: 'Resume' }).click();
+  await page.evaluate(() => window.__frost!.showView('square-south'));
+  await page.mouse.click(400, 225);
+  expect(await page.evaluate(() => document.pointerLockElement)).toBeNull();
+  expect((await shots(page)).throws).toBe(2);
+});
+
+test('restoring Star Square raises the intensity of the rendered lamps', async ({ page }) => {
+  await newGame(page);
+  await page.keyboard.press('j');
+  await expect(page.getByRole('dialog', { name: 'Pip’s journal' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const light = (value: number) => page.evaluate(async (restoration) => {
+    const game = window.__frost as GameDebug;
+    // Both bulbs of this double lamp are dormant before restoration.
+    game.setCamera([1, 2.8, -24.5], [0, 2.6, -21]);
+    game.freeze(1);
+    game.setRestoration('square', restoration);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return game.lampIntensity(0, -21);
+  }, value);
+  const dim = await light(0);
+  expect(dim).toBe(0);
+  expect(await light(1)).toBeGreaterThan(0);
+});
+
+test('three returns to the menu and fresh starts keep renderer memory stable', async ({ page }) => {
+  await newGame(page);
+  const counts = () => page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return (window.__frost as GameDebug).rendererMemory();
+  });
+  const initial = await counts();
+  expect(initial.geometries).toBeGreaterThan(0);
+  for (let restart = 0; restart < 3; restart++) {
+    await page.keyboard.press('Escape');
+    await pause(page).getByRole('button', { name: 'Return to main menu' }).click();
+    await menu(page).getByRole('button', { name: 'New game' }).click();
+    await page.getByRole('button', { name: 'Start anew' }).click();
+    await expect(menu(page)).toBeHidden();
+    expect(await counts()).toEqual(initial);
   }
 });

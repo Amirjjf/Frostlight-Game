@@ -10,6 +10,7 @@ const gameKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyE', 'KeyJ',
 ]);
+const FREE_AIM_HOLD_MS = 180;
 
 export class CanvasInput implements MovementInput {
   lookX = 0;
@@ -23,10 +24,12 @@ export class CanvasInput implements MovementInput {
   private locked = false;
   private dragPointer: number | null = null;
   private dragged = false;
+  private freeAimReleased = false;
+  private pressedAt = 0;
   private lastX = 0;
   private lastY = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly freeAim = false) {
     this.document = canvas.ownerDocument;
     this.window = this.document.defaultView!;
     this.window.addEventListener('keydown', this.keyDown);
@@ -54,6 +57,11 @@ export class CanvasInput implements MovementInput {
   get running(): boolean { return this.down('ShiftLeft', 'ShiftRight'); }
   get jumpHeld(): boolean { return this.held.has('Space'); }
   get enabled(): boolean { return this.active; }
+  /** A stationary hold aims outside pointer lock. A short click still captures the mouse. */
+  get aimingFreely(): boolean {
+    return this.freeAim && this.dragPointer !== null && !this.dragged
+      && this.window.performance.now() - this.pressedAt >= FREE_AIM_HOLD_MS;
+  }
   takeJump(): boolean { return this.pressed.delete('Space'); }
   takeInteract(): boolean { return this.pressed.delete('KeyE'); }
   takeJournal(): boolean { return this.pressed.delete('KeyJ'); }
@@ -117,6 +125,7 @@ export class CanvasInput implements MovementInput {
     this.clearLook();
     this.releaseDrag();
     this.dragged = false;
+    this.freeAimReleased = false;
   };
 
   private releaseLock(): void {
@@ -136,7 +145,7 @@ export class CanvasInput implements MovementInput {
   };
 
   private readonly click = (): void => {
-    if (!this.enabled || this.locked || this.dragged) return;
+    if (!this.enabled || this.locked || this.dragged || this.freeAimReleased) return;
     try {
       // Older browsers return void. Rejection leaves drag controls available.
       void this.canvas.requestPointerLock?.()?.catch(() => undefined);
@@ -156,6 +165,8 @@ export class CanvasInput implements MovementInput {
     this.canvas.focus({ preventScroll: true });
     this.dragPointer = event.pointerId;
     this.dragged = false;
+    this.freeAimReleased = false;
+    this.pressedAt = this.window.performance.now();
     this.lastX = event.clientX;
     this.lastY = event.clientY;
     this.canvas.setPointerCapture(event.pointerId);
@@ -179,7 +190,9 @@ export class CanvasInput implements MovementInput {
   }
 
   private readonly dragEnd = (event: PointerEvent): void => {
-    if (this.dragPointer === event.pointerId) this.releaseDrag();
+    if (this.dragPointer !== event.pointerId) return;
+    this.freeAimReleased = event.type === 'pointerup' && this.aimingFreely;
+    this.releaseDrag();
   };
 
   private readonly scroll = (event: WheelEvent): void => {
