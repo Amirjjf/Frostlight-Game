@@ -9,3 +9,4 @@
 | 2026-12-24 | Workers never commit | Codex's sandbox cannot write the shared git directory, and the lead must review first |
 | 2026-12-24 | One worker per VS Code terminal, fed from a shared queue in `.team/` | The user watches the workers and talks only to the lead |
 | 2026-12-24 | Districts start partly lit: Row 0.75, Square 0.3, others 0 to 0.1 (`STARTING_LIGHT`) | The first street must feel warm at once, while the Great Tree still visibly waits for its light |
+| 2026-12-25 | Visual review round 1 failed (light, shadows, snow, architecture, density). One cached lamp shadow is allowed on high and ultra while p95 stays at or under 14 ms | Both reviewers saw missing shadows as a main fault, and the slowest view takes 12.4 ms |
