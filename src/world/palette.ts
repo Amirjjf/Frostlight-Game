@@ -1,0 +1,38 @@
+/** World colours, taken from docs/ART_BIBLE.md with small neighbours for variety. sRGB before lighting. */
+
+export const PLASTER = {
+  ochre: '#c98f4e',
+  rose: '#b9695e',
+  sage: '#7f9278',
+  cream: '#d9c7a3',
+  slate: '#5e7391',
+  honey: '#d3a566',
+  brick: '#a85a4a',
+  mint: '#94a894',
+  dusk: '#76819f',
+  sand: '#c9b18c',
+} as const;
+
+export const TIMBER = { dark: '#4a2f22', brown: '#5d3d2a', ink: '#38302f', warm: '#6d4730' } as const;
+export const STONE = { grey: '#6f6a72', light: '#8d8890', dark: '#565260', warm: '#837668' } as const;
+export const ROOF = { red: '#8a4638', brown: '#6d4438', slate: '#4d5670', plum: '#5f4354', moss: '#4f5c50' } as const;
+export const PAINT = {
+  cream: '#e6d9bd',
+  white: '#dcdfe2',
+  red: '#b3262e',
+  wine: '#7d2430',
+  green: '#1f5b43',
+  pine: '#2b5046',
+  blue: '#35537a',
+  teal: '#2f6a70',
+  gold: '#e2b04a',
+  mustard: '#c08a35',
+} as const;
+export const WOOD = { plank: '#8a6242', pale: '#a87e55', old: '#6e5a4c' } as const;
+export const IRON = '#2e3038';
+export const BRASS = '#b88a3e';
+export const FIR = { deep: '#1d4a38', mid: '#2a6147', light: '#3d7757' } as const;
+
+/** Bulb colours. Few, because each is its own material. */
+export const BULB = { amber: '#ffb65c', orange: '#ff8a3c', red: '#ff5a3c', gold: '#ffd58a' } as const;
+export type BulbColor = keyof typeof BULB;
