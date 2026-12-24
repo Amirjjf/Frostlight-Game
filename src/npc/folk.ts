@@ -1,12 +1,13 @@
 /**
  * One townsperson as a small state machine. It follows a looping routine of walks and pauses, and three things
  * can interrupt it: a neighbour to chat with, Pip coming near, and Pip starting a conversation. After each it
- * carries on where it was. Nothing here draws; the module reads the position, motion, look and gestures.
+ * carries on where it was. A snowball freezes the day for a moment without changing it. Nothing here draws; the
+ * module reads the position, motion, look and gestures.
  */
 import type { Gesture, Mood, Motion, Vec3 } from '../contracts';
 import { clamp, headingTo, type Obstacles, type Point, wrapAngle } from './steering';
 
-export type Activity = 'walk' | 'stand' | 'work' | 'chat' | 'notice' | 'talk';
+export type Activity = 'walk' | 'stand' | 'work' | 'chat' | 'notice' | 'talk' | 'react';
 
 export type Task =
   /** Walk through the points in order. */
@@ -37,6 +38,8 @@ export interface FolkConfig {
   mood?: Mood;
   /** Waves at neighbours in passing. */
   greets?: boolean;
+  /** Takes a snowball as the best thing that happened all day. */
+  child?: boolean;
   routine: readonly Task[];
 }
 
@@ -71,6 +74,27 @@ const TURN_RATE = 3.6;
 /** Seconds between two gestures of a routine pause. */
 const GESTURE_GAP = 2.4;
 const STUCK_AFTER = 3;
+/** Seconds after a reaction in which another snowball only makes them blink, so that nobody can be pinned. */
+const HIT_REST = 5;
+const BLINK = 0.3;
+/** A thrower further off than this is not turned to. */
+const THROWER_RANGE = 18;
+
+/** What follows a snowball: a start, then gestures at their own seconds, and back to the day at `end`. */
+interface Reaction {
+  startle: number;
+  steps: readonly (readonly [at: number, gesture: Gesture])[];
+  end: number;
+}
+
+const BRUSH_AT = 0.6;
+/** Brush the snow off, then laugh or wave. */
+const laugh: Reaction = { startle: BRUSH_AT, steps: [[BRUSH_AT, 'work'], [1.9, 'cheer']], end: 3.3 };
+const wave: Reaction = { startle: BRUSH_AT, steps: [[BRUSH_AT, 'work'], [1.9, 'wave']], end: 3.3 };
+/** In the middle of a conversation: no goodbye, and nothing to wait for. */
+const politely: Reaction = { startle: BRUSH_AT, steps: [[BRUSH_AT, 'work']], end: 1.9 };
+/** Children throw their arms up. */
+const delight: Reaction = { startle: 0.3, steps: [[0.3, 'cheer']], end: 1.9 };
 
 export class Folk {
   readonly position: Point;
@@ -105,6 +129,11 @@ export class Folk {
   private closest = Infinity;
   private clock: number;
   private readonly phase: number;
+  private reaction: Reaction | null = null;
+  private reactionTime = 0;
+  private reactionStep = 0;
+  private rest = 0;
+  private blink = 0;
 
   constructor(readonly config: FolkConfig, private readonly random: () => number) {
     this.position = { ...config.home };
@@ -137,10 +166,39 @@ export class Folk {
   }
 
   get canChat(): boolean {
-    return this.interrupt === 'none' && this.chatCooldown <= 0;
+    return this.interrupt === 'none' && !this.reaction && this.chatCooldown <= 0;
+  }
+
+  /** The face a snowball puts on for a moment, over the mood of the day. Null otherwise. */
+  get snowballMood(): Mood | null {
+    if (this.blink > 0) return 'surprised';
+    if (!this.reaction) return null;
+    return this.reactionTime < this.reaction.startle ? 'surprised' : 'happy';
+  }
+
+  /** A snowball has landed. */
+  hit(): void {
+    if (this.reaction || this.rest > 0) {
+      this.blink = BLINK;
+      return;
+    }
+    if (this.interrupt === 'chat') {
+      this.partner?.endChat();
+      this.endChat();
+    } else if (this.interrupt === 'notice') this.interrupt = 'none';
+    if (this.config.child) this.reaction = delight;
+    else if (this.talking) this.reaction = politely;
+    else this.reaction = this.random() < 0.6 ? laugh : wave;
+    this.reactionTime = 0;
+    this.reactionStep = 0;
+    // The head ducks, and whatever the hands were doing stops.
+    this.play('nod');
   }
 
   beginTalk(): void {
+    // Pip has something to say: the snow can wait.
+    this.reaction = null;
+    this.blink = 0;
     this.partner?.endChat();
     this.endChat();
     this.interrupt = 'talk';
@@ -174,7 +232,7 @@ export class Folk {
 
   /** A passing wave to a neighbour, for those who greet. */
   greet(): void {
-    if (!this.config.greets || this.greetCooldown > 0 || this.interrupt !== 'none') return;
+    if (!this.config.greets || this.greetCooldown > 0 || this.interrupt !== 'none' || this.reaction) return;
     this.greetCooldown = 14;
     this.play('wave');
   }
@@ -188,27 +246,33 @@ export class Folk {
     this.noticeCooldown -= dt;
     this.chatCooldown -= dt;
     this.greetCooldown -= dt;
+    this.rest -= dt;
+    this.blink -= dt;
 
     const pip = around.pip;
     const pipDistance = pip ? Math.hypot(pip.x - this.position.x, pip.z - this.position.z) : Infinity;
     if (pipDistance > WAIT_RANGE + 0.6) this.waited = 0;
-    if (pip && this.interrupt === 'none') this.considerNotice(pip, pipDistance);
+    if (pip && this.interrupt === 'none' && !this.reaction) this.considerNotice(pip, pipDistance);
 
-    switch (this.interrupt) {
-      case 'talk':
-        if (pip) this.face(headingTo(this.position.x, this.position.z, pip.x, pip.z), dt);
-        this.halt(dt);
-        if (pip) this.keepDistance(pip.x, pip.z, TALK_DISTANCE, 0.8, dt);
-        break;
-      case 'notice':
-        this.notice(dt, pip, pipDistance);
-        break;
-      case 'chat':
-        this.chat(dt);
-        break;
-      default:
-        this.routine(dt, around);
+    if (this.reaction && this.interrupt !== 'talk') this.recover(dt, pip, pipDistance);
+    else {
+      switch (this.interrupt) {
+        case 'talk':
+          if (pip) this.face(headingTo(this.position.x, this.position.z, pip.x, pip.z), dt);
+          this.halt(dt);
+          if (pip) this.keepDistance(pip.x, pip.z, TALK_DISTANCE, 0.8, dt);
+          break;
+        case 'notice':
+          this.notice(dt, pip, pipDistance);
+          break;
+        case 'chat':
+          this.chat(dt);
+          break;
+        default:
+          this.routine(dt, around);
+      }
     }
+    if (this.reaction) this.playOut(dt);
 
     for (const other of around.folk) {
       if (other !== this) this.keepDistance(other.position.x, other.position.z, FOLK_SPACE, 0.9, dt);
@@ -220,6 +284,33 @@ export class Folk {
     this.motion.speed = Math.hypot(this.position.x - fromX, this.position.z - fromZ) / dt;
     this.motion.turn = wrapAngle(this.heading - fromHeading) / dt;
     this.aim(dt, pip, pipDistance);
+  }
+
+  /**
+   * Stands still after a snowball, and turns to the thrower once over the surprise. The routine is not run, so
+   * its step, its walk and its clocks are all where they were afterwards.
+   */
+  private recover(dt: number, pip: PipState | null, distance: number): void {
+    this.activity = 'react';
+    this.halt(dt);
+    if (pip && distance < THROWER_RANGE && this.reactionTime >= this.reaction!.startle) {
+      this.face(headingTo(this.position.x, this.position.z, pip.x, pip.z), dt);
+    }
+  }
+
+  private playOut(dt: number): void {
+    const { steps, end } = this.reaction!;
+    this.reactionTime += dt;
+    const next = steps[this.reactionStep];
+    if (next && this.reactionTime >= next[0]) {
+      this.reactionStep++;
+      this.play(next[1]);
+    }
+    if (this.reactionTime < end) return;
+    this.reaction = null;
+    this.rest = HIT_REST;
+    // They have just laughed or waved: no second greeting straight after.
+    this.noticeCooldown = Math.max(this.noticeCooldown, 8);
   }
 
   private considerNotice(pip: PipState, distance: number): void {
@@ -406,7 +497,7 @@ export class Folk {
       this.glance = !this.glance;
       this.glanceClock = this.glance ? 1.8 + this.random() * 1.6 : 2.5 + this.random() * 4;
     }
-    const engaged = this.interrupt === 'talk' || this.interrupt === 'notice';
+    const engaged = this.interrupt === 'talk' || this.interrupt === 'notice' || this.reaction !== null;
     if (pip && (engaged || (this.interrupt === 'none' && this.glance && pipDistance < GLANCE_RANGE))) {
       this.lookAt(pip.x, PIP_HEAD, pip.z);
       return;

@@ -141,6 +141,20 @@ describe('under the Great Tree', () => {
   });
 });
 
+/** The mayor's standing places, with Pip arriving from the Row and from either side. */
+test.each([
+  [2.3, 2.3, 10.2],
+  [-2.3, -2.3, 10.2],
+  [2.3, 0.85, 8.9],
+  [-2.3, -3.75, 8.9],
+])('talking to the mayor at x %s, the lens ends clear of the Great Tree (Pip at %s, %s)', async (at, x, z) => {
+  const context = await createContext(world);
+  const { stage, camera } = staged(context.physics, [x, z], { x: at, y: 0, z: 8.75, height: 1.55 }, new Vector3(x, 2.2, z + 4));
+  for (let i = 0; i < 90; i++) stage.update(1 / 60, 0);
+  expect(Math.hypot(camera.position.x, camera.position.z)).toBeGreaterThan(8.8);
+  context.physics.dispose();
+});
+
 /** The same place on the other side of the line between the two. */
 function mirror(point: Vector3, middle: Vector3, axis: Vector3): Vector3 {
   const offset = point.clone().sub(middle).setY(0);

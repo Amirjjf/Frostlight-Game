@@ -1,6 +1,7 @@
-import { Group, PerspectiveCamera, Vector3 } from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
+import { afterEach, describe, expect, it, test } from 'vitest';
 import type { ColliderDesc, Motion, Snowfolk, Spot, Vec3, WorldBuild } from '../../src/contracts';
+import { buildStreet, createContext, createStandingPip, outside } from '../../src/npc/testStreet';
 import { createPhysics } from '../../src/physics';
 import { FIXED_STEP } from '../../src/physics/world';
 import { CameraOrbit, FollowCamera } from '../../src/player/camera';
@@ -268,4 +269,156 @@ describe('world queries and camera', () => {
     rig.update(FIXED_STEP);
     expect(camera.fov).toBe(50);
   });
+});
+
+/** A course with Pip wearing something, and the follow camera behind them. */
+async function followed(colliders: ColliderDesc[]) {
+  const stage = await course(colliders);
+  const material = new MeshStandardMaterial();
+  material.customProgramCacheKey = () => 'test/pip';
+  const body = new Mesh(new BoxGeometry(), material);
+  stage.root.add(body);
+  const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 600);
+  const rig = new FollowCamera(camera, stage.player, stage.physics, new CameraOrbit());
+  cleanup.push(() => rig.dispose());
+  rig.snap();
+  const head = () => new Vector3(stage.player.position.x, stage.player.position.y + 1, stage.player.position.z);
+  /** Where Pip's head is in the picture: 0 is the middle, -1 the bottom edge. */
+  const framed = () => {
+    camera.updateMatrixWorld();
+    return head().project(camera).y;
+  };
+  return { ...stage, camera, rig, body, material, head, framed };
+}
+
+describe('the camera with Pip close to a wall', () => {
+  const wall = box([0, 2.5, -2.5], [8, 2.5, 0.15]);
+
+  test('rises over their hat while they back into it, without a jump', async () => {
+    const { player, input, physics, camera, rig, root, body, head } = await followed([floor, wall]);
+    for (let frame = 0; frame < 60; frame++) rig.update(FIXED_STEP);
+    const last = camera.position.clone();
+    let worst = 0;
+    let deepest = Infinity;
+    input.moveZ = -1;
+    for (let frame = 0; frame < 150; frame++) {
+      player.update(FIXED_STEP);
+      physics.update(FIXED_STEP);
+      rig.update(FIXED_STEP);
+      worst = Math.max(worst, camera.position.distanceTo(last));
+      deepest = Math.min(deepest, camera.position.z);
+      last.copy(camera.position);
+    }
+    expect(player.position.z).toBeLessThan(-1.85);
+    expect(worst).toBeLessThan(0.25);
+    expect(deepest).toBeGreaterThan(-2.25);
+    // Over the hat, and still under the height of an awning.
+    expect(camera.position.y).toBeGreaterThan(1.7);
+    expect(camera.position.y).toBeLessThan(1.85);
+    expect(camera.position.distanceTo(head())).toBeGreaterThan(0.6);
+    // A wall straight behind gives neither shoulder an advantage.
+    expect(camera.position.x).toBeCloseTo(player.position.x, 3);
+    // Flat against it the hat is right under the lens: nothing else helps, so Pip is all but gone.
+    expect(root.visible ? (body.material as MeshStandardMaterial).opacity : 0).toBeLessThan(0.3);
+
+    // Standing there, the picture is still.
+    input.moveZ = 0;
+    for (let frame = 0; frame < 90; frame++) rig.update(FIXED_STEP);
+    last.copy(camera.position);
+    for (let frame = 0; frame < 60; frame++) rig.update(FIXED_STEP);
+    expect(camera.position.distanceTo(last)).toBeLessThan(1e-4);
+  });
+
+  test('fades Pip out when something overhead leaves no way up, and brings them back', async () => {
+    const behind = box([0, 2.5, -1.6], [8, 2.5, 0.15]);
+    const { physics, camera, rig, root, body, material } = await followed([floor, behind]);
+    for (let frame = 0; frame < 60; frame++) rig.update(FIXED_STEP);
+    // With a little room behind and air above, rising is enough.
+    expect(body.material).toBe(material);
+    expect(camera.position.y).toBeGreaterThan(1.7);
+
+    const removeCeiling = physics.addColliders([box([0, 1.8, 0], [3, 0.2, 3]), box([0, 2.5, -0.57], [8, 2.5, 0.15])]);
+    let last = 1;
+    let fastest = 0;
+    for (let frame = 0; frame < 60; frame++) {
+      rig.update(FIXED_STEP);
+      const opacity = root.visible ? (body.material as MeshStandardMaterial).opacity : 0;
+      fastest = Math.max(fastest, Math.abs(opacity - last));
+      last = opacity;
+    }
+    expect(root.visible).toBe(false);
+    // Softly: never more than a fraction of the way in one frame.
+    expect(fastest).toBeLessThan(0.2);
+    const worn = body.material as MeshStandardMaterial;
+    expect(worn).not.toBe(material);
+    expect(worn.transparent).toBe(true);
+    expect(worn.customProgramCacheKey()).toBe('test/pip');
+    expect(material.transparent).toBe(false);
+
+    // Whoever takes the camera over finds Pip there.
+    rig.setEnabled(false);
+    expect(root.visible).toBe(true);
+    expect(body.material).toBe(material);
+
+    rig.setEnabled(true);
+    for (let frame = 0; frame < 60; frame++) rig.update(FIXED_STEP);
+    expect(root.visible).toBe(false);
+    removeCeiling();
+    for (let frame = 0; frame < 180; frame++) rig.update(FIXED_STEP);
+    expect(root.visible).toBe(true);
+    expect(body.material).toBe(material);
+  });
+
+  test('looks over the open shoulder beside a slanting wall, and Pip stays solid', async () => {
+    // A long wall running back and to the right of Pip, passing 0.8 m from them.
+    const slant: ColliderDesc = { shape: 'box', position: [0.95, 2.5, 0], halfSize: [0.15, 2.5, 8], rotationY: 0.5 };
+    const { player, camera, rig, body, material, framed } = await followed([floor, slant]);
+    for (let frame = 0; frame < 90; frame++) rig.update(FIXED_STEP);
+    // Facing +Z, the camera is behind at -Z, and has moved away from the wall.
+    expect(camera.position.x).toBeLessThan(player.position.x - 0.3);
+    expect(body.material).toBe(material);
+    expect(camera.position.y).toBeLessThan(1.9);
+    expect(Math.abs(framed())).toBeLessThan(0.85);
+  });
+
+  test('stays level for a lamp post, which is no wall', async () => {
+    const post: ColliderDesc = { shape: 'cylinder', position: [0, 1.5, -1.6], radius: 0.18, halfHeight: 1.5 };
+    const { camera, rig } = await followed([floor, post]);
+    for (let frame = 0; frame < 60; frame++) rig.update(FIXED_STEP);
+    // The boom is shortened along its usual slope.
+    expect(camera.position.z).toBeGreaterThan(-1.3);
+    expect(camera.position.y).toBeCloseTo(1.1 - camera.position.z * Math.tan(0.21), 2);
+  });
+
+  test('keeps Pip in view beside the bakery door, and takes the corners gently as it turns', async () => {
+    const world = await buildStreet();
+    const { physics } = await createContext(world);
+    cleanup.push(() => physics.dispose());
+    const player = createStandingPip(-5.67, 88.24, 2.71);
+    const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 600);
+    const orbit = new CameraOrbit();
+    const rig = new FollowCamera(camera, player, physics, orbit);
+    rig.snap();
+    const head = new Vector3(-5.67, 1, 88.24);
+    // Clear of the hat, and under the bakery's awning.
+    expect(camera.position.distanceTo(head)).toBeGreaterThan(0.75);
+    expect(camera.position.y).toBeGreaterThan(1.65);
+    expect(camera.position.y).toBeLessThan(1.85);
+    camera.updateMatrixWorld();
+    expect(Math.abs(head.clone().project(camera).y)).toBeLessThan(0.85);
+
+    const last = camera.position.clone();
+    let worst = 0;
+    let closest = Infinity;
+    for (let frame = 0; frame < 600; frame++) {
+      orbit.yaw.snap(2.71 + (frame / 600) * Math.PI * 2);
+      rig.update(FIXED_STEP);
+      worst = Math.max(worst, camera.position.distanceTo(last));
+      closest = Math.min(closest, outside(camera.position, world.colliders));
+      last.copy(camera.position);
+    }
+    // One house corner still has to be stepped round at once.
+    expect(worst).toBeLessThan(1);
+    expect(closest).toBeGreaterThan(0.1);
+  }, 30_000);
 });

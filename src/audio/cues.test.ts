@@ -4,7 +4,7 @@ import type { Motion, WorldBuild } from '../contracts';
 import { createEventBus } from '../core/events';
 import { createDialogue } from '../npc/dialogue';
 import { CityCues, ListenerSpace } from './city';
-import { bindStoryCues, DialogueCues, PipCues, voicePitch, type Play } from './cues';
+import { bindSnowballCues, bindStoryCues, DialogueCues, PipCues, voicePitch, type Play } from './cues';
 
 const feet = { x: 0, y: 0, z: 0 };
 const idle: Motion = { speed: 0, grounded: true, turn: 0, verticalSpeed: 0, skating: false };
@@ -55,6 +55,40 @@ describe('audio cues', () => {
     pip.gesture('wave', true);
     pip.gesture('cheer', true);
     expect(play.mock.calls.map(([id]) => id)).toEqual(['jump', 'land', 'scarf', 'pip']);
+  });
+
+  test('whooshes on every throw, however quickly, and keeps the scarf rustle to its own pace', () => {
+    const play = vi.fn<Play>();
+    const pip = new PipCues(play, feet, () => 'snow');
+    pip.gesture('throw', true);
+    pip.gesture('throw', true);
+    expect(play.mock.calls.map(([id]) => id)).toEqual(['throw', 'scarf', 'throw']);
+    play.mockClear();
+    pip.gesture('throw', false);
+    expect(play.mock.calls).toEqual([['throw', 0.9, feet, 15]]);
+  });
+
+  test('bursts differently on snow, on a wall and on one of the snowfolk', () => {
+    const events = createEventBus();
+    const play = vi.fn<Play>();
+    let active = true;
+    // A drift half a metre deep east of the middle.
+    const unbind = bindSnowballCues(events, play, () => active, (x) => (x > 0 ? 0.5 : 0));
+    const hit = (target: string | null, x: number, y: number) => events.emit('snowball:hit', { target, position: [x, y, 2] });
+    const heard = () => play.mock.calls.map(([id]) => id);
+    hit(null, -1, 0.095);
+    hit(null, 1, 0.58);
+    hit(null, -1, 1.4);
+    hit('baker', -1, 1);
+    expect(heard()).toEqual(['splatSnow', 'splatSnow', 'splatWall', 'splatFolk']);
+    expect(play.mock.calls.at(-1)![2]).toEqual({ x: -1, y: 1, z: 2 });
+    play.mockClear();
+    active = false;
+    hit('baker', -1, 1);
+    active = true;
+    unbind();
+    hit('baker', -1, 1);
+    expect(play).not.toHaveBeenCalled();
   });
 
   test('mumbles through typewriter ticks with character pitch and stays quiet on skips', () => {

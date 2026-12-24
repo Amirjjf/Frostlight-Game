@@ -122,6 +122,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       const person = folk.find((each) => each.item.id === id);
       if (person) begin(person);
     }),
+    events.on('snowball:hit', ({ target }) => {
+      folk.find((each) => each.member.id === target)?.brain.hit();
+    }),
     gameStore.subscribe((state, before) => {
       // A new game starts with everyone a stranger.
       if (state.phase === 'menu' && before.phase !== 'menu') conversations.forget();
@@ -140,7 +143,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     for (let i = 0; i < steps; i++) brain.update(person.owed / steps, around);
     const gesture = brain.takeGesture();
     if (gesture) body.play(gesture);
-    body.setMood(joyful ? 'happy' : brain.mood);
+    body.setMood(brain.snowballMood ?? (joyful ? 'happy' : brain.mood));
     if (brain.looking) {
       gaze.set(brain.look.x, brain.look.y, brain.look.z);
       body.lookAt(gaze);

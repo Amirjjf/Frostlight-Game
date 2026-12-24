@@ -105,6 +105,40 @@ export const sounds = {
     brush(c, r, 0.15, 0.31, 470, 2050, 0.45, 2);
     thud(c, 0.22, 0.11, 151, 0.055);
   }, 3),
+  throw: effect(0.31, 0.030, (c, r) => {
+    // A mitten's whoosh: the air brightens a little as the arm comes over.
+    const low = noiseBand(r, 170, 720);
+    const high = noiseBand(r, 520, 1750);
+    c.add(0, 0.31, (t) => {
+      const u = t / 0.31;
+      return (low() * (1 - u) + 1.2 * high() * u) * envelope(t, 0.31, 0.14, 0.16, 1.2);
+    });
+  }, 3),
+  splatSnow: effect(0.34, 0.046, (c, r) => {
+    thud(c, 0, 0.16, 104 + 26 * r(), 0.40);
+    brush(c, r, 0, 0.24, 120, 1100, 1.5, 9);
+    for (let i = 0; i < 9; i++) brush(c, r, 0.03 + 0.21 * r(), 0.025 + 0.045 * r(), 420, 1450 + 450 * r(), 0.22);
+  }, 4),
+  splatWall: effect(0.44, 0.046, (c, r) => {
+    // Flatter and firmer than on snow, and then the crumbs trickle down.
+    thud(c, 0, 0.13, 166 + 32 * r(), 0.55);
+    thud(c, 0, 0.09, 322 + 44 * r(), 0.15);
+    brush(c, r, 0, 0.15, 220, 1450, 1.7, 14);
+    for (let i = 0; i < 8; i++) {
+      brush(c, r, 0.085 + 0.033 * (i + r()), 0.025 + 0.035 * r(), 480, 1500 + 300 * r(), 0.34 - i * 0.028);
+    }
+  }, 4),
+  splatFolk: effect(0.46, 0.044, (c, r) => {
+    // A woolly puff, and a small round "boip" that slides up in surprise.
+    thud(c, 0, 0.13, 126 + 22 * r(), 0.30);
+    brush(c, r, 0, 0.21, 150, 1150, 1.2, 10);
+    const hz = 232 + 44 * r();
+    c.add(0.075, 0.25, (t) => {
+      const phase = hz * (t + 1.8 * t * t);
+      return 0.34 * (sine(phase) + 0.2 * sine(phase * 2)) * envelope(t, 0.25, 0.028, 0.11, 4);
+    });
+    for (let i = 0; i < 5; i++) brush(c, r, 0.2 + 0.16 * r(), 0.03 + 0.04 * r(), 380, 1400, 0.13);
+  }, 3),
   fragment: effect(1.42, 0.053, (c, r) => {
     // A single irregular cluster of inharmonic partials, with a halo of snow.
     bell(c, 0, 1.36, 513, 0.81);
