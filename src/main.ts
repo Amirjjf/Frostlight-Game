@@ -13,7 +13,7 @@ const root = document.querySelector<HTMLElement>('#ui')!;
 const params = new URLSearchParams(location.search);
 
 const ui = mountUi(root, params.has('view'));
-createGame(canvas).then(
+if (params.get('lookdev') === 'activities') { ui.dispose(); void import('./activities/study').then(({ mountActivityStudy }) => mountActivityStudy(canvas, root, params)).catch(console.error); } else createGame(canvas).then(
   (game) => {
     ui.connect(game.handle);
     if (import.meta.env.DEV || params.has('debug') || params.has('view')) window.__frost = game.debug;

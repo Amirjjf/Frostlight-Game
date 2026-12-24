@@ -74,7 +74,7 @@ describe('settings', () => {
   const fallback = defaultSettings();
 
   test('round trip', () => {
-    const chosen = { quality: 'low', mouseSensitivity: 2, invertY: true, reducedMotion: true } as const;
+    const chosen = { quality: 'low', mouseSensitivity: 2, invertY: true, reducedMotion: true, volume: 0.42, muted: true } as const;
     expect(parseSettings(serializeSettings(chosen), fallback)).toEqual(chosen);
   });
 
@@ -82,13 +82,21 @@ describe('settings', () => {
     expect(parseSettings('{{', fallback)).toEqual(fallback);
     expect(parseSettings(null, fallback)).toEqual(fallback);
     expect(parseSettings('{"quality":"extreme","mouseSensitivity":50,"invertY":true,"reducedMotion":1}', fallback))
-      .toEqual({ quality: 'high', mouseSensitivity: 3, invertY: true, reducedMotion: false });
+      .toEqual({ ...fallback, mouseSensitivity: 3, invertY: true });
   });
 
   test('takes reduced motion from the system until the player chooses', () => {
     expect(createGameStore(memory(), true).getState().settings.reducedMotion).toBe(true);
     const stored = memory({ [SETTINGS_KEY]: '{"reducedMotion":false}' });
     expect(createGameStore(stored, true).getState().settings.reducedMotion).toBe(false);
+  });
+
+  test('clamps audio volume and keeps mute independent', () => {
+    const stored = memory({ [SETTINGS_KEY]: '{"volume":2,"muted":true}' });
+    const store = createGameStore(stored);
+    expect(store.getState().settings).toMatchObject({ volume: 1, muted: true });
+    store.getState().updateSettings({ muted: false, volume: -1 });
+    expect(createGameStore(stored).getState().settings).toMatchObject({ volume: 0, muted: false });
   });
 });
 

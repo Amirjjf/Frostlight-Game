@@ -1,5 +1,7 @@
+import { useId } from 'react';
 import type { Settings } from '../contracts';
 import { QUALITY_LEVELS, SENSITIVITY } from '../state';
+import { AUDIO_VOLUME, DEFAULT_VOLUME } from '../state/settings';
 import { Card } from './Card';
 import { MenuItem } from './MenuItem';
 
@@ -16,6 +18,8 @@ interface SettingsPageProps extends PageProps {
 const QUALITY_NAMES = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' } as const;
 
 export function SettingsPage({ settings, onChange, place, onBack }: SettingsPageProps) {
+  const volumeId = useId();
+  const volume = settings.volume ?? DEFAULT_VOLUME;
   return (
     <Card title="Settings" place={place}>
       <fieldset className="fl-choice">
@@ -46,6 +50,15 @@ export function SettingsPage({ settings, onChange, place, onBack }: SettingsPage
       <label className="fl-check">
         <span>Reduced motion</span>
         <input type="checkbox" checked={settings.reducedMotion} onChange={(event) => onChange({ reducedMotion: event.target.checked })} />
+      </label>
+      <div className="fl-slider">
+        <label htmlFor={volumeId}><span>Sound volume</span></label>
+        <output htmlFor={volumeId}>{Math.round(volume * 100)}%</output>
+        <input id={volumeId} type="range" {...AUDIO_VOLUME} value={volume} onChange={(event) => onChange({ volume: event.target.valueAsNumber })} />
+      </div>
+      <label className="fl-check">
+        <span>Mute sound</span>
+        <input type="checkbox" checked={settings.muted ?? false} onChange={(event) => onChange({ muted: event.target.checked })} />
       </label>
       <nav>
         <MenuItem id="back" label="Back" onSelect={onBack} />
