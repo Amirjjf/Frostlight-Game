@@ -22,6 +22,8 @@ export function createQuests(
   const wanted = new Set<string>();
   /** Waves still spreading. Their districts count as restored when they arrive. */
   let waves: Array<{ district: DistrictId; left: number }> = [];
+  /** Districts whose wave ran out on the last update, waiting to be reported. */
+  let arrived: DistrictId[] = [];
   let activity: ActivityProgress | null = null;
   /** The quest record this system last acted on. Another one means a new game or a loaded save. */
   let seen: Story | null = null;
@@ -37,6 +39,7 @@ export function createQuests(
     const { save } = store.getState();
     seen = save.quests;
     waves = [];
+    arrived = [];
     activity = null;
     const story = readStory(save);
     const lit = restored(story);
@@ -47,6 +50,13 @@ export function createQuests(
   const light = ({ district, origin, spot }: Restore) => {
     lights.setRestoration(district, 1, WAVE_SECONDS, world.spots.get(spot)?.position ?? origin);
     waves.push({ district, left: WAVE_SECONDS });
+  };
+
+  /** Lights what is still spreading at once. Nothing is reported: nobody is there to see it arrive. */
+  const finishWaves = () => {
+    for (const { district } of waves) lights.setRestoration(district, 1, 0);
+    waves = [];
+    arrived = [];
   };
 
   const handle = (event: StoryEvent) => {
@@ -86,7 +96,8 @@ export function createQuests(
     events.on('district:restored', ({ district }) => handle({ on: 'district', district })),
     events.on('activity:start', () => count(null)),
     events.on('activity:progress', count),
-    store.subscribe((state) => {
+    store.subscribe((state, before) => {
+      if (state.phase === 'menu' && before.phase !== 'menu') finishWaves();
       if (state.save.quests !== seen || state.questSummary === null) sync();
     }),
   ];
@@ -113,20 +124,25 @@ export function createQuests(
 
   return {
     update(dt) {
-      if (!waves.length) return;
-      let arrived = false;
-      for (const wave of waves) {
-        wave.left -= dt;
-        arrived ||= wave.left <= 0;
+      // The light director runs after the story each frame, so a wave that ran out on the last update is only
+      // now lit to its far edge.
+      if (arrived.length) {
+        const due = arrived;
+        arrived = [];
+        for (const district of due) events.emit('district:restored', { district });
       }
-      if (!arrived) return;
-      const due = waves.filter((wave) => wave.left <= 0);
-      waves = waves.filter((wave) => wave.left > 0);
-      for (const { district } of due) events.emit('district:restored', { district });
+      for (let i = 0; i < waves.length; i++) {
+        const wave = waves[i]!;
+        wave.left -= dt;
+        if (wave.left > 0) continue;
+        arrived.push(wave.district);
+        waves.splice(i--, 1);
+      }
     },
     dispose() {
       offs.splice(0).forEach((off) => off());
       waves = [];
+      arrived = [];
       wanted.clear();
     },
   };

@@ -6,7 +6,7 @@ import { createPauseOwner, SAME_PRESS_MS } from './pause';
 
 /** The game as the pause owner sees it. Lock events arrive only when the test sends them, as in a browser. */
 function game() {
-  const world = { phase: 'playing' as Phase, layer: null as Layer | null, mouse: false, time: 1000 };
+  const world = { phase: 'playing' as Phase, layer: null as Layer | null, mouse: false, talking: false, time: 1000 };
   const set = (phase: Phase) => {
     const before = world.phase;
     world.phase = phase;
@@ -20,6 +20,7 @@ function game() {
     pause: () => set('paused'),
     resume: () => set('playing'),
     mouseHeld: () => world.mouse,
+    talking: () => world.talking,
     now: () => world.time,
   });
   const lock = () => {
@@ -49,6 +50,30 @@ describe('conversations', () => {
     lock();
     unlock();
     expect(world.phase).toBe('paused');
+  });
+
+  test('a capture that arrives during a conversation is given back without pausing', () => {
+    const { world, owner, lock, unlock } = game();
+    // Clicked, and talking before the browser has answered.
+    world.talking = true;
+    owner.conversationStarted();
+    lock();
+    unlock();
+    expect(world.phase).toBe('playing');
+    world.talking = false;
+    lock();
+    unlock();
+    expect(world.phase).toBe('paused');
+  });
+
+  test('even when the input code has let go before the grant is heard', () => {
+    const { world, owner } = game();
+    world.talking = true;
+    owner.conversationStarted();
+    // Both events find the mouse already free.
+    owner.lockChanged();
+    owner.lockChanged();
+    expect(world.phase).toBe('playing');
   });
 
   test('a conversation started with a free mouse changes nothing', () => {

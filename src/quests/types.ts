@@ -51,6 +51,8 @@ export interface Step {
   parts: readonly Part[];
   /** A district this step already lights, before the quest is finished. */
   restores?: Restore;
+  /** Pip picks the chapter's star fragment up here, while the chapter still has something left to do. */
+  findsFragment?: boolean;
 }
 
 export interface QuestDef {

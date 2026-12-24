@@ -56,6 +56,47 @@ describe('the typed card', () => {
   });
 });
 
+describe('typing and the store', () => {
+  const lines = [{ text: 'A fine evening for it.' }, { text: 'Goodbye.' }];
+
+  test('publishes a line and its completion, while the count stays readable in between', () => {
+    const dialogue = createDialogue();
+    let published = 0;
+    dialogue.store.subscribe(() => published++);
+    dialogue.open('baker', 'Baker', lines, () => {});
+    const seen: number[] = [];
+    const off = dialogue.watch((talk) => seen.push(talk.shown));
+    for (let i = 1; i < lines[0]!.text.length; i++) {
+      dialogue.tick(1 / CHARS_PER_SECOND + 1e-9);
+      // Sound and gestures read this each frame.
+      expect(dialogue.store.getState().talk!.shown).toBe(i);
+    }
+    expect(published).toBe(1);
+    dialogue.tick(1);
+    expect(published).toBe(2);
+    expect(seen).toEqual(Array.from({ length: lines[0]!.text.length + 1 }, (_, i) => i));
+
+    off();
+    dialogue.press();
+    dialogue.tick(1);
+    expect(seen).toHaveLength(lines[0]!.text.length + 1);
+  });
+
+  test('follows the reduced motion setting as it changes', () => {
+    let still = false;
+    const dialogue = createDialogue(() => still);
+    dialogue.open('baker', 'Baker', lines, () => {});
+    const talk = () => dialogue.store.getState().talk!;
+    dialogue.tick(3 / CHARS_PER_SECOND);
+    expect(talk().shown).toBe(3);
+    still = true;
+    dialogue.tick(0);
+    expect(talk().shown).toBe(lines[0]!.text.length);
+    dialogue.press();
+    expect(talk()).toMatchObject({ line: 1, shown: lines[1]!.text.length });
+  });
+});
+
 /** The talking and the story joined as in the game. */
 function boot() {
   const events = createEventBus();

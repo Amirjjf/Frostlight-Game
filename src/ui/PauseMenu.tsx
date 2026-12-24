@@ -1,7 +1,8 @@
 import type { SaveData } from '../contracts';
-import { countProgress, type QuestSummary, TOTALS } from '../state';
+import { type QuestSummary, TOTALS } from '../state';
 import { CaneIcon, GiftIcon, Star } from './art/Ornaments';
 import { Card } from './Card';
+import { counters } from './counters';
 import { MenuItem } from './MenuItem';
 
 interface PauseMenuProps {
@@ -22,7 +23,7 @@ function saveNote(saveOk: boolean, movedOn: boolean): string {
 }
 
 export function PauseMenu({ save, summary, saveOk, movedOn, onResume, onJournal, onSettings, onControls, onQuit }: PauseMenuProps) {
-  const counts = countProgress(save);
+  const counts = counters(save);
   return (
     <Card title="Paused" place="centre" ribbon size="small">
       <p className="fl-errand">

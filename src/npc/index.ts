@@ -42,12 +42,10 @@ interface Townsperson {
   whereabouts: Whereabouts;
   /** Frame time not yet given to this one, while updated less often. */
   owed: number;
-  shadow: boolean;
 }
 
-/** Metres from the camera within which a shadow is worth its draw calls, with some give so it cannot flicker. */
-const SHADOW_NEAR = 20;
-const SHADOW_FAR = 24;
+/** The longest stretch a townsperson lives in one step, so nobody oversteps a corner. */
+const LONGEST_STEP = 0.1;
 
 export function createNpcs(context: GameContext, world: WorldBuild, player: Player, interactions: Interactions): Npcs {
   const { scene, camera, events, materials } = context;
@@ -81,7 +79,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       prompt: `Talk to ${member.name}`,
       enabled: () => talking === null && player.motion.grounded,
     };
-    return { member, brain, body, gaze: new Vector3(), item, whereabouts, owed: 0, shadow: true };
+    return { member, brain, body, gaze: new Vector3(), item, whereabouts, owed: 0 };
   });
   const brains = folk.map((person) => person.brain);
   const pip: PipState = { x: 0, z: 0, speed: 0 };
@@ -97,8 +95,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     talking = person;
     line = -1;
     person.brain.beginTalk();
-    const showAtOnce = gameStore.getState().settings.reducedMotion;
-    if (!conversations.begin({ id: person.member.id, name: person.member.name }, release, showAtOnce)) release();
+    if (!conversations.begin({ id: person.member.id, name: person.member.name }, release)) release();
     else place(person);
   };
 
@@ -138,8 +135,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   /** The townsperson's turn to think and move, with the time it has been owed. */
   const step = (person: Townsperson, time: number, joyful: boolean) => {
     const { brain, body, gaze } = person;
-    // Long gaps are taken in small steps, so nobody oversteps a corner.
-    for (let left = person.owed; left > 0; left -= 0.1) brain.update(Math.min(left, 0.1), around);
+    // Long gaps are taken in equal steps. A sliver left over by rounding would read as standing still.
+    const steps = Math.ceil(person.owed / LONGEST_STEP - 1e-6);
+    for (let i = 0; i < steps; i++) brain.update(person.owed / steps, around);
     const gesture = brain.takeGesture();
     if (gesture) body.play(gesture);
     body.setMood(joyful ? 'happy' : brain.mood);
@@ -193,11 +191,6 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         const dx = person.brain.position.x - camera.position.x;
         const dz = person.brain.position.z - camera.position.z;
         const distance = Math.hypot(dx, dz);
-        const shadow = distance < (person.shadow ? SHADOW_FAR : SHADOW_NEAR);
-        if (shadow !== person.shadow) {
-          person.shadow = shadow;
-          person.body.root.traverse((part) => void (part.castShadow = shadow));
-        }
         // Far away or behind the camera, a few updates a second look the same.
         const behind = distance > 10 && dx * forward.x + dz * forward.z < 0;
         const every = person === talking ? 1 : behind || distance > 45 ? 4 : distance > 24 ? 2 : 1;

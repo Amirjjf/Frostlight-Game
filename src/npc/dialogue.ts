@@ -4,6 +4,7 @@
  */
 import { createStore } from 'zustand/vanilla';
 import type { Gesture } from '../contracts';
+import { gameStore } from '../state';
 
 export const CHARS_PER_SECOND = 42;
 
@@ -20,32 +21,58 @@ export interface TalkState {
   line: number;
   lines: number;
   text: string;
-  /** Characters typed so far. */
+  /**
+   * Characters typed so far. It counts up in place, and the store is only written when the line changes or is
+   * complete: read it each frame, or follow it with `watch`.
+   */
   shown: number;
 }
 
-export function createDialogue() {
+/** `reducedMotion` is asked as lines are typed, so a change of the setting counts from that moment. */
+export function createDialogue(reducedMotion: () => boolean = () => false) {
   const store = createStore<{ talk: TalkState | null }>(() => ({ talk: null }));
   let script: readonly SpokenLine[] = [];
   let typed = 0;
-  let instant = false;
+  /** This conversation was opened to show each line at once. */
+  let forced = false;
   let reply: Gesture | null = null;
   let finish: (() => void) | null = null;
 
+  const watchers = new Set<(talk: TalkState) => void>();
+  const atOnce = () => forced || reducedMotion();
+
   const show = (npc: string, name: string, line: number) => {
     const { text } = script[line]!;
-    typed = instant ? text.length : 0;
+    typed = atOnce() ? text.length : 0;
     store.setState({ talk: { npc, name, line, lines: script.length, text, shown: typed } });
+  };
+
+  /** Brings the line on screen up to what has been typed. Only a finished line is news to the store. */
+  const reveal = (talk: TalkState) => {
+    const shown = Math.floor(typed);
+    if (shown === talk.shown) return;
+    let current = talk;
+    if (shown < talk.text.length) talk.shown = shown;
+    else store.setState({ talk: (current = { ...talk, shown }) });
+    for (const watcher of watchers) watcher(current);
   };
 
   return {
     store,
 
+    /** Calls back with the line on screen, now and each time more of it is typed. Returns a remover. */
+    watch(watcher: (talk: TalkState) => void): () => void {
+      watchers.add(watcher);
+      const { talk } = store.getState();
+      if (talk) watcher(talk);
+      return () => void watchers.delete(watcher);
+    },
+
     /** `onFinish` runs only when the last line has been read and left. */
     open(npc: string, name: string, lines: readonly SpokenLine[], onFinish: () => void, showAtOnce = false): void {
       if (!lines.length) return;
       script = lines;
-      instant = showAtOnce;
+      forced = showAtOnce;
       reply = null;
       finish = onFinish;
       show(npc, name, 0);
@@ -54,9 +81,8 @@ export function createDialogue() {
     tick(dt: number): void {
       const { talk } = store.getState();
       if (!talk || talk.shown >= talk.text.length) return;
-      typed = Math.min(talk.text.length, typed + dt * CHARS_PER_SECOND);
-      const shown = Math.floor(typed);
-      if (shown !== talk.shown) store.setState({ talk: { ...talk, shown } });
+      typed = atOnce() ? talk.text.length : Math.min(talk.text.length, typed + dt * CHARS_PER_SECOND);
+      reveal(talk);
     },
 
     /** Completes the line being typed, or moves past a complete one. */
@@ -65,7 +91,7 @@ export function createDialogue() {
       if (!talk) return;
       if (talk.shown < talk.text.length) {
         typed = talk.text.length;
-        store.setState({ talk: { ...talk, shown: typed } });
+        reveal(talk);
         return;
       }
       const last = talk.line === talk.lines - 1;
@@ -98,4 +124,4 @@ export function createDialogue() {
 export type Dialogue = ReturnType<typeof createDialogue>;
 
 /** The one conversation of the running game, shared by the snowfolk and the interface. */
-export const dialogue = createDialogue();
+export const dialogue = createDialogue(() => gameStore.getState().settings.reducedMotion);
