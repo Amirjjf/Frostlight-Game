@@ -1,0 +1,313 @@
+import { BufferAttribute, BufferGeometry, Color } from 'three';
+import type { SurfaceId } from '../../contracts';
+
+/** What a triangle is made of. Surfaces carry vertex colours, glows and windows do not. */
+export type MatKey = SurfaceId | `glow/${string}` | `window/${number}`;
+
+/** Detail levels, as bits. Both share the same vertices and only differ in their index. */
+export const NEAR = 1;
+export const FAR = 2;
+
+export const isLit = (key: MatKey) => key.startsWith('glow/') || key.startsWith('window/');
+
+/** Growable vertex and index storage for one material. */
+export class MeshBuffer {
+  pos = new Float32Array(3 * 256);
+  nor = new Float32Array(3 * 256);
+  col = new Float32Array(3 * 256);
+  uv = new Float32Array(2 * 256);
+  idx = new Uint32Array(3 * 512);
+  /** Coarser index for distant chunks. */
+  far = new Uint32Array(3 * 256);
+  vertices = 0;
+  indices = 0;
+  farIndices = 0;
+
+  growVertices(extra: number) {
+    const need = this.vertices + extra;
+    if (need * 2 <= this.uv.length) return;
+    const size = Math.max(need, this.uv.length);
+    const grow = (old: Float32Array, items: number) => {
+      const next = new Float32Array(size * items);
+      next.set(old);
+      return next;
+    };
+    this.pos = grow(this.pos, 3);
+    this.nor = grow(this.nor, 3);
+    this.col = grow(this.col, 3);
+    this.uv = grow(this.uv, 2);
+  }
+
+  growIndices(extra: number) {
+    const need = this.indices + extra;
+    if (need <= this.idx.length) return;
+    const next = new Uint32Array(Math.max(need, this.idx.length * 2));
+    next.set(this.idx);
+    this.idx = next;
+  }
+
+  pushFar(a: number, b: number, c: number) {
+    if (this.farIndices + 3 > this.far.length) {
+      const next = new Uint32Array(this.far.length * 2);
+      next.set(this.far);
+      this.far = next;
+    }
+    this.far[this.farIndices++] = a;
+    this.far[this.farIndices++] = b;
+    this.far[this.farIndices++] = c;
+  }
+
+  /** Distant version of a geometry made by `toGeometry`: same vertex data on the GPU, fewer triangles. */
+  toFarGeometry(near: BufferGeometry): BufferGeometry {
+    const geometry = new BufferGeometry();
+    for (const name of Object.keys(near.attributes)) geometry.setAttribute(name, near.getAttribute(name));
+    const index = this.far.subarray(0, this.farIndices);
+    geometry.setIndex(new BufferAttribute(this.vertices < 65536 ? Uint16Array.from(index) : index.slice(), 1));
+    geometry.boundingSphere = near.boundingSphere!.clone();
+    return geometry;
+  }
+
+  toGeometry(withColor: boolean): BufferGeometry {
+    const geometry = new BufferGeometry();
+    const n = this.vertices;
+    geometry.setAttribute('position', new BufferAttribute(this.pos.slice(0, n * 3), 3));
+    geometry.setAttribute('normal', new BufferAttribute(this.nor.slice(0, n * 3), 3));
+    geometry.setAttribute('uv', new BufferAttribute(this.uv.slice(0, n * 2), 2));
+    if (withColor) geometry.setAttribute('color', new BufferAttribute(this.col.slice(0, n * 3), 3));
+    const index = this.idx.subarray(0, this.indices);
+    geometry.setIndex(new BufferAttribute(n < 65536 ? Uint16Array.from(index) : index.slice(), 1));
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+}
+
+/** Row-major 3x4 affine transform. */
+type Affine = readonly number[];
+const IDENTITY: Affine = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+
+function multiply(a: Affine, b: Affine): Affine {
+  const out = new Array<number>(12);
+  for (let r = 0; r < 3; r++) {
+    const i = r * 4;
+    const x = a[i]!, y = a[i + 1]!, z = a[i + 2]!;
+    out[i] = x * b[0]! + y * b[4]! + z * b[8]!;
+    out[i + 1] = x * b[1]! + y * b[5]! + z * b[9]!;
+    out[i + 2] = x * b[2]! + y * b[6]! + z * b[10]!;
+    out[i + 3] = x * b[3]! + y * b[7]! + z * b[11]! + a[i + 3]!;
+  }
+  return out;
+}
+
+export interface Place {
+  x?: number;
+  y?: number;
+  z?: number;
+  /** Rotations in radians, applied as Y * X * Z. */
+  ry?: number;
+  rx?: number;
+  rz?: number;
+  /** Uniform scale. */
+  s?: number;
+}
+
+function affine(p: Place): Affine {
+  const { x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, s = 1 } = p;
+  const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx), cz = Math.cos(rz), sz = Math.sin(rz);
+  return [
+    (cy * cz + sy * sx * sz) * s, (-cy * sz + sy * sx * cz) * s, sy * cx * s, x,
+    cx * sz * s, cx * cz * s, -sx * s, y,
+    (-sy * cz + cy * sx * sz) * s, (sy * sz + cy * sx * cz) * s, cy * cx * s, z,
+  ];
+}
+
+/** Moves a point in place. Lets a whole house lean and sag after it was modelled straight. */
+export type Warp = (p: { x: number; y: number; z: number }) => void;
+
+const linear = new Map<string, readonly [number, number, number]>();
+const scratch = new Color();
+export function linearRgb(hex: string): readonly [number, number, number] {
+  let found = linear.get(hex);
+  if (!found) {
+    scratch.set(hex);
+    found = [scratch.r, scratch.g, scratch.b];
+    linear.set(hex, found);
+  }
+  return found;
+}
+
+/**
+ * Collects triangles per material. Shapes write vertices in local space; the builder applies
+ * local transform, then the optional warp, then the outer transform.
+ */
+export class Builder {
+  readonly buffers = new Map<MatKey, MeshBuffer>();
+  private current: MeshBuffer | null = null;
+  private local: Affine = IDENTITY;
+  private outer: Affine = IDENTITY;
+  private warp: Warp | null = null;
+  private readonly point = { x: 0, y: 0, z: 0 };
+  private r = 1;
+  private g = 1;
+  private b = 1;
+  private levels = NEAR | FAR;
+  private size = 1;
+  /** Draws only the coarse version of everything, for scenery that is never seen up close. */
+  backdrop = false;
+
+  /** Runs `draw` for one detail level only. */
+  only(level: typeof NEAR | typeof FAR, draw: () => void): void {
+    if (this.backdrop) {
+      if (level === FAR) draw();
+      return;
+    }
+    const saved = this.levels;
+    this.levels = saved & level;
+    if (this.levels) draw();
+    this.levels = saved;
+  }
+
+  /** Leaves a part out of the distant version when its extent in metres would shrink to a few pixels. */
+  sized(extent: number, limit: number, draw: () => void): void {
+    if (extent * this.size < limit) this.only(NEAR, draw);
+    else draw();
+  }
+
+  /** Selects the material and its tint. `shade` multiplies the tint. */
+  use(key: MatKey, hex = '#ffffff', shade = 1): this {
+    let buffer = this.buffers.get(key);
+    if (!buffer) this.buffers.set(key, (buffer = new MeshBuffer()));
+    this.current = buffer;
+    const [r, g, b] = linearRgb(hex);
+    this.r = r * shade;
+    this.g = g * shade;
+    this.b = b * shade;
+    return this;
+  }
+
+  /** Runs `draw` in a child coordinate system. */
+  at(place: Place, draw: () => void): void {
+    const { local, size } = this;
+    this.local = multiply(local, affine(place));
+    this.size = size * (place.s ?? 1);
+    draw();
+    this.local = local;
+    this.size = size;
+  }
+
+  /** Runs `draw` as a warped object placed in the world. */
+  object(place: Place, warp: Warp | null, draw: () => void): void {
+    const { local, outer, warp: savedWarp } = this;
+    this.outer = multiply(multiply(outer, local), affine(place));
+    this.local = IDENTITY;
+    this.warp = warp;
+    draw();
+    this.local = local;
+    this.outer = outer;
+    this.warp = savedWarp;
+  }
+
+  /** World position of a local point, including warp. */
+  toWorld(x: number, y: number, z: number): [number, number, number] {
+    const m = this.local;
+    const p = this.point;
+    p.x = m[0]! * x + m[1]! * y + m[2]! * z + m[3]!;
+    p.y = m[4]! * x + m[5]! * y + m[6]! * z + m[7]!;
+    p.z = m[8]! * x + m[9]! * y + m[10]! * z + m[11]!;
+    if (this.warp) this.warp(p);
+    const w = this.outer;
+    return [
+      w[0]! * p.x + w[1]! * p.y + w[2]! * p.z + w[3]!,
+      w[4]! * p.x + w[5]! * p.y + w[6]! * p.z + w[7]!,
+      w[8]! * p.x + w[9]! * p.y + w[10]! * p.z + w[11]!,
+    ];
+  }
+
+  /** Adds a vertex and returns its index. `shade` darkens this vertex only. */
+  v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, shade = 1): number {
+    const buffer = this.current!;
+    if ((buffer.vertices + 1) * 2 > buffer.uv.length) buffer.growVertices(1);
+    const m = this.local;
+    const p = this.point;
+    p.x = m[0]! * x + m[1]! * y + m[2]! * z + m[3]!;
+    p.y = m[4]! * x + m[5]! * y + m[6]! * z + m[7]!;
+    p.z = m[8]! * x + m[9]! * y + m[10]! * z + m[11]!;
+    if (this.warp) this.warp(p);
+    const w = this.outer;
+    const i = buffer.vertices++;
+    const i3 = i * 3;
+    buffer.pos[i3] = w[0]! * p.x + w[1]! * p.y + w[2]! * p.z + w[3]!;
+    buffer.pos[i3 + 1] = w[4]! * p.x + w[5]! * p.y + w[6]! * p.z + w[7]!;
+    buffer.pos[i3 + 2] = w[8]! * p.x + w[9]! * p.y + w[10]! * p.z + w[11]!;
+    const ax = m[0]! * nx + m[1]! * ny + m[2]! * nz;
+    const ay = m[4]! * nx + m[5]! * ny + m[6]! * nz;
+    const az = m[8]! * nx + m[9]! * ny + m[10]! * nz;
+    const bx = w[0]! * ax + w[1]! * ay + w[2]! * az;
+    const by = w[4]! * ax + w[5]! * ay + w[6]! * az;
+    const bz = w[8]! * ax + w[9]! * ay + w[10]! * az;
+    const len = Math.sqrt(bx * bx + by * by + bz * bz) || 1;
+    buffer.nor[i3] = bx / len;
+    buffer.nor[i3 + 1] = by / len;
+    buffer.nor[i3 + 2] = bz / len;
+    buffer.col[i3] = this.r * shade;
+    buffer.col[i3 + 1] = this.g * shade;
+    buffer.col[i3 + 2] = this.b * shade;
+    buffer.uv[i * 2] = u;
+    buffer.uv[i * 2 + 1] = v;
+    return i;
+  }
+
+  tri(a: number, b: number, c: number): void {
+    const buffer = this.current!;
+    if (this.levels & FAR) buffer.pushFar(a, b, c);
+    if (!(this.levels & NEAR)) return;
+    if (buffer.indices + 3 > buffer.idx.length) buffer.growIndices(3);
+    buffer.idx[buffer.indices++] = a;
+    buffer.idx[buffer.indices++] = b;
+    buffer.idx[buffer.indices++] = c;
+  }
+
+  /** Counter-clockwise seen from the front. */
+  quad(a: number, b: number, c: number, d: number): void {
+    this.tri(a, b, c);
+    this.tri(a, c, d);
+  }
+
+  /** Copies a prebuilt template here, keeping its materials and colours. */
+  stamp(source: Builder, place: Place = {}, shade = 1): void {
+    this.at(place, () => {
+      for (const [key, from] of source.buffers) {
+        this.use(key, '#ffffff', shade);
+        const to = this.current!;
+        const base = to.vertices;
+        to.growVertices(from.vertices);
+        to.growIndices(from.indices);
+        for (let i = 0; i < from.vertices; i++) {
+          const i3 = i * 3;
+          this.r = from.col[i3]! * shade;
+          this.g = from.col[i3 + 1]! * shade;
+          this.b = from.col[i3 + 2]! * shade;
+          this.v(
+            from.pos[i3]!, from.pos[i3 + 1]!, from.pos[i3 + 2]!,
+            from.nor[i3]!, from.nor[i3 + 1]!, from.nor[i3 + 2]!,
+            from.uv[i * 2]!, from.uv[i * 2 + 1]!,
+          );
+        }
+        for (let i = 0; i < from.indices; i++) to.idx[to.indices++] = from.idx[i]! + base;
+        for (let i = 0; i < from.farIndices; i += 3) to.pushFar(from.far[i]! + base, from.far[i + 1]! + base, from.far[i + 2]! + base);
+      }
+    });
+  }
+
+  get triangles(): number {
+    let total = 0;
+    for (const buffer of this.buffers.values()) total += buffer.indices / 3;
+    return total;
+  }
+}
+
+/** Models something once so that it can be stamped or instanced. */
+export function template(draw: (b: Builder) => void): Builder {
+  const b = new Builder();
+  draw(b);
+  return b;
+}
