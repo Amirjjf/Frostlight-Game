@@ -1,0 +1,72 @@
+import { Quaternion, Vector3 } from 'three';
+import type { Gesture } from '../contracts';
+import { lower, shoulder, upper, type Rig } from './rig';
+import { clamp, sin, soften, sqrt } from './sculpt';
+
+// Two-link IK. Bias the elbow out and down to keep the twigs clear of
+// the scarf while the mittens warm, wave or tuck in under the chin.
+export class Arm {
+  private axis = new Vector3();
+  private goal = new Vector3();
+  private dir = new Vector3();
+  private bend = new Vector3();
+  private wrist = new Quaternion();
+  private target = new Vector3();
+  private gestureTarget = new Vector3();
+
+  constructor(private side: number) {
+    this.axis.x = side;
+    this.goal.set(side * 0.531, 0.33, 0.183);
+  }
+
+  update(r: Rig, dt: number, t: number, swing: number, run: number, skate: number, air: number, turn: number,
+    adjust: number, warm: number, lift: number, gesture: Gesture, weight: number, age: number, holding: boolean) {
+    const s = this.side;
+    const { arm, elbow, hand } = r.arms[s < 0 ? 0 : 1];
+    const a = r.bones[arm], b = r.bones[elbow], mitten = r.bones[hand];
+    const target = this.target, end = this.gestureTarget;
+    const wave = sin(t * 2.4 + s) * 0.014;
+    target.set(s * (0.532 - run * 0.071) + 0.026 * turn,
+      0.339 + wave + 0.119 * run + 0.008 * s + 0.048 * swing * swing, 0.184 + s * 0.172 * swing - 0.333 * run);
+    target.lerp(end.set(s * 0.62, 0.558 + 0.14 * turn * s, -0.035 + s * swing * 0.116), skate);
+    target.lerp(end.set(s * 0.554, 0.68 + wave - 0.117 * lift, 0.137), air);
+    target.lerp(end.set(s * 0.058, 0.594 + sin(t * 16) * s * 0.03, 0.412), warm);
+    if (s > 0) target.lerp(end.set(0.224, 0.634 + 0.026 * sin(10 * t), 0.35), adjust);
+    if (weight > 0) {
+      end.copy(target);
+      if (gesture === 'wave' && s < 0) end.set(-0.445 + 0.127 * sin(17 * age), 0.845, 0.203);
+      if (gesture === 'cheer') end.set(s * 0.477, 0.864 + 0.054 * sin(16 * age), 0.114);
+      if (gesture === 'talk') end.set(s * (0.475 + 0.071 * sin(11 * age)), 0.531 + s * 0.091 * sin(11 * age), 0.337);
+      if (gesture === 'point' && s < 0) end.set(-0.373, 0.644, 0.481);
+      if (gesture === 'think' && s < 0) end.set(-0.139, 0.724, 0.361);
+      if (gesture === 'pickup') end.set(s * 0.126, 0.325, 0.458);
+      if (gesture === 'work') end.set(s * 0.254, 0.534 + s * 0.116 * sin(14 * age), 0.404);
+      if (gesture === 'throw' && s < 0) {
+        const pitch = soften((age - 0.24) / 0.19);
+        end.set(-0.448 + pitch * 0.203, 0.716 + sin(pitch * Math.PI) * 0.146, -0.236 + 0.692 * pitch);
+      }
+      target.lerp(end, weight);
+    }
+    if (holding) target.set(0.555, 0.592 + wave, 0.283 + swing * 0.06);
+    const dir = this.dir, bend = this.bend;
+    this.goal.lerp(target, 1 - Math.exp(-19 * dt));
+    dir.copy(this.goal);
+    dir.x -= s * shoulder;
+    dir.y -= 0.527;
+    dir.z -= 0.064;
+    const reachScale = 1 + (holding ? 0 : 0.156 * warm + 0.07 * adjust);
+    a.scale.setScalar(reachScale);
+    const reach = clamp(dir.length() / reachScale, 0.06, upper + lower - 0.002);
+    dir.normalize();
+    const along = (upper * upper - lower * lower + reach * reach) / (2 * reach);
+    bend.set(s * 0.79, -0.93, -0.4);
+    bend.addScaledVector(dir, -bend.dot(dir)).normalize().multiplyScalar(sqrt(upper * upper - along * along));
+    bend.addScaledVector(dir, along);
+    dir.multiplyScalar(reach).sub(bend).normalize();
+    a.quaternion.setFromUnitVectors(this.axis, bend.normalize());
+    this.wrist.setFromUnitVectors(this.axis, dir);
+    b.quaternion.copy(a.quaternion).invert().multiply(this.wrist);
+    mitten.rotation.set(s * -0.37, 0, s * (-0.075 + weight * (gesture === 'wave' ? 0.36 * sin(age * 17) : 0)));
+    if (holding) r.bones[r.prop].quaternion.copy(this.wrist).multiply(mitten.quaternion).invert();
+  }
+}

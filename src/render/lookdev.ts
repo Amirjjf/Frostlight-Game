@@ -7,6 +7,9 @@ import { finishes } from './tiles';
 export function mountLookdev({ scene, materials, lights }: GameContext, world: WorldBuild) {
   const view = world.views.get('menu');
   if (!view) return;
+  const pip = scene.getObjectByName('Pip');
+  const previousVisibility = pip?.visible ?? true;
+  if (pip) pip.visible = false;
   const root = new Group();
   const previous = lights.getRestoration('row');
   root.position.fromArray(view.position);
@@ -33,11 +36,11 @@ export function mountLookdev({ scene, materials, lights }: GameContext, world: W
   for (let i = 0; i < 21; i++) {
     const x = (i - 10) * 0.31;
     garland.setMatrixAt(i, new Matrix4().makeTranslation(x, 1.05 + x * x * 0.04, -5));
-    garland.setColorAt(i, new Color(['#ff8a3c', '#ffc679', '#abd5ff'][i % 3]));
+    garland.setColorAt(i, new Color(['#ff433d', '#ffbf56', '#65adff', '#44ed9a'][i % 4]));
     if (i === 3 || i === 17) {
       const point = root.localToWorld(new Vector3(x, 1.05 + x * x * 0.04, -5));
       lights.addLamp({
-        position: point.toArray(), intensity: 9, range: 5, color: '#ffac57', district: 'row', alwaysOn: true,
+        position: point.toArray(), intensity: 26, range: 5, color: '#ffac57', district: 'row', alwaysOn: true,
       });
     }
   }
@@ -45,6 +48,7 @@ export function mountLookdev({ scene, materials, lights }: GameContext, world: W
   lights.setRestoration('row', 1, 0);
   scene.add(root);
   return () => {
+    if (pip) pip.visible = previousVisibility;
     lights.setRestoration('row', previous, 0);
     scene.remove(root);
     garland.dispose();

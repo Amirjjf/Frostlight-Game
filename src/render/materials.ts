@@ -46,6 +46,12 @@ export class WinterMaterials implements MaterialLibrary {
     for (const id of districts) this.waves[id].value = waves[id].value;
   }
 
+  tile(id: SurfaceId) {
+    const texture = this.tiles.get(id) ?? createTile(id);
+    this.tiles.set(id, texture);
+    return texture;
+  }
+
   surface(id: SurfaceId, options?: SurfaceOptions) {
     const [base, roughness, metalness, rate] = finishes[id];
     const colour = options?.color ?? base, vertexColors = options?.vertexColors ?? false;
@@ -53,8 +59,7 @@ export class WinterMaterials implements MaterialLibrary {
     const key = [id, colour, scale, vertexColors].join('/');
     const existing = this.cache.get(key);
     if (existing) return existing;
-    const texture = this.tiles.get(id) ?? createTile(id);
-    this.tiles.set(id, texture);
+    const texture = this.tile(id);
     const material = new MeshStandardMaterial({ color: colour, vertexColors, roughness, metalness });
     // Snow volumes overlap the ground and one another. Back-face shadows
     // leave a bright gap wherever the lower shell cuts through a receiver.

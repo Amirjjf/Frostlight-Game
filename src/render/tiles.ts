@@ -1,4 +1,4 @@
-import { CanvasTexture, RepeatWrapping } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three';
 import type { SurfaceId } from '../contracts';
 import { createRandom } from '../core/random';
 import { noiseTile } from './noise';
@@ -49,11 +49,7 @@ function fractures(u: number, v: number) {
 
 export function createTile(id: SurfaceId) {
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext('2d')!;
-  const image = context.createImageData(size, size);
-  const bytes = image.data;
+  const bytes = new Uint8ClampedArray(size * size * 4);
   const relief = new Float32Array(size * size);
   const noise = noiseTile(createRandom(1224)('finish/' + id));
   const strength = finishes[id][4];
@@ -168,8 +164,10 @@ export function createTile(id: SurfaceId) {
     bytes[i * 4] = 128 + dx * 128 * strength;
     bytes[i * 4 + 1] = 128 + dy * 128 * strength;
   }
-  context.putImageData(image, 0, 0);
-  const texture = new CanvasTexture(canvas);
+  const texture = new DataTexture(new Uint8Array(bytes.buffer), size, size);
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.generateMipmaps = texture.needsUpdate = true;
   texture.name = 'Frostlight/' + id;
   texture.flipY = false;
   texture.anisotropy = 4;

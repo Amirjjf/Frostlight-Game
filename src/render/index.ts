@@ -1,6 +1,6 @@
 import {
-  NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer,
-  type PerspectiveCamera, type Scene,
+  NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, Scene,
+  type PerspectiveCamera,
 } from 'three';
 import type { GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
 import { CityLights } from './lights';
@@ -8,6 +8,7 @@ import { mountLookdev } from './lookdev';
 import { WinterMaterials } from './materials';
 import { createMoon } from './moon';
 import { createPost } from './post';
+import { pipStudy } from './pipStudy';
 import { presets } from './presets';
 import { districts } from './restoration';
 import { createSky } from './sky';
@@ -32,7 +33,10 @@ export function createLights(scene: Scene, camera: PerspectiveCamera, _quality: 
 }
 
 export function createView(context: GameContext, world: WorldBuild, player: Player): RenderView {
-  const { scene, camera, renderer, lights, materials } = context;
+  const { camera, renderer, lights, materials } = context;
+  const params = new URLSearchParams(location.search);
+  const scene = params.get('lookdev') === 'pip' ? new Scene() : context.scene;
+  const study = scene === context.scene ? null : pipStudy({ ...context, scene }, params);
   const library = materials instanceof WinterMaterials ? materials : null;
   const director = lights instanceof CityLights ? lights : null;
   if (director) {
@@ -42,11 +46,12 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const moon = createMoon(scene);
   const sky = createSky(scene, context.random('night-sky'));
   const snow = createSnowfall(scene, context.random('snowfall'));
-  const unmount = new URLSearchParams(location.search).has('lookdev') ? mountLookdev(context, world) : null;
+  const unmount = !study && params.has('lookdev') ? mountLookdev(context, world) : null;
 
   let current = presets[context.quality];
   const previousAutoClear = renderer.autoClear;
-  let post = createPost(renderer, scene, camera, current);
+  const feet = study?.feet ?? player.position;
+  let post = createPost(renderer, scene, camera, current, feet);
   let width = renderer.domElement.clientWidth || 300, height = renderer.domElement.clientHeight || 150;
   let ratio = window.devicePixelRatio;
   function resize(w: number, h: number, pixelRatio: number) {
@@ -59,11 +64,12 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     snow.resize(renderer.domElement.height, current.snowCount);
   }
   moon.configure(current);
-  moon.follow(player.position, true);
+  moon.follow(study?.centre ?? player.position, true);
   resize(width, height, ratio);
 
   return {
-    update(_dt, time) {
+    update(dt, time) {
+      study?.update(dt, time);
       if (library) library.seconds.value = time;
       let sum = 0;
       for (let i = 0; i < districts.length; i++) sum += lights.getRestoration(districts[i]);
@@ -71,8 +77,9 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       snow.update(time);
     },
     render(dt) {
-      director?.place(dt);
-      moon.follow(player.position, dt > 0);
+      if (study) study.aim();
+      else director?.place(dt);
+      moon.follow(study?.centre ?? player.position, dt > 0);
       post.render(dt);
     },
     resize,
@@ -80,12 +87,13 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       if (current === presets[level]) return;
       current = presets[level];
       post.dispose();
-      post = createPost(renderer, scene, camera, current);
+      post = createPost(renderer, scene, camera, current, feet);
       moon.configure(current);
       resize(width, height, ratio);
     },
     dispose() {
       unmount?.();
+      study?.dispose();
       if (director) director.deferred = false;
       post.dispose();
       renderer.autoClear = previousAutoClear;

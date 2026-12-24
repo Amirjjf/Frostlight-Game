@@ -45,10 +45,13 @@ const domeFragment = /* glsl */ `
     vec3 colour = nightSky(ray);
     float d = length(ray - moonDir);
     float moon = 1.0 - smoothstep(0.047, 0.050, d);
-    float maria = texture2D(wisps, ray.xy * 5.2).r;
+    vec2 disc = (ray.xy - moonDir.xy) * 10.0;
+    float maria = texture2D(wisps, disc * 0.87).r + 0.27 * texture2D(wisps, disc * 2.7).r;
+    float surface = (1.0 - 0.48 * smoothstep(0.57, 0.81, maria))
+      * (1.0 - 0.26 * smoothstep(0.029, 0.05, d));
     colour += vec3(0.13, 0.19, 0.34) * exp2(-d * 14.0)
-      + vec3(0.25, 0.28, 0.31) * exp2(-abs(d - 0.048) * 84.0);
-    colour = mix(colour, vec3(1.34, 1.43, 1.54) * (0.69 + maria * 0.56), moon);
+      + vec3(0.09, 0.12, 0.19) * exp2(-abs(d - 0.048) * 84.0);
+    colour = mix(colour, vec3(0.73, 0.83, 1.0) * surface, moon);
 
     vec2 p = ray.xz / (0.22 + max(0.0, ray.y));
     float sweep = ray.x + 0.22 * ray.z;
@@ -63,6 +66,21 @@ const domeFragment = /* glsl */ `
     float vapour = texture2D(wisps, drift).r + 0.32 * texture2D(wisps, drift * 2.8).r;
     float cloud = smoothstep(0.66, 1.04, vapour) * smoothstep(0.0, 0.16, ray.y);
     colour = mix(colour, vec3(0.081, 0.089, 0.18) + 0.4 * exp2(-d * 9.0), cloud * 0.22);
+    // Sample along the unit circle so both ridges wrap without a seam.
+    vec2 horizon = ray.xz / max(length(ray.xz), 0.01);
+    float farHill = 0.028 + 0.165 * texture2D(wisps, horizon * 0.95).r;
+    float forest = 0.008 + 0.102 * texture2D(wisps, horizon * 1.43 + 0.3).r;
+    float clump = texture2D(wisps, horizon * 13.0).r;
+    float trees = atan(horizon.y, horizon.x) * (1440.0 / 6.2831853) + clump * 2.7;
+    float peaks = 1.0 - abs(fract(trees) - 0.5) * 2.0;
+    float height = fract(sin(floor(trees) * 74.52) * 159.5);
+    forest += (0.009 + 0.043 * height) * (clump - 0.21) * (peaks + 0.44);
+    float mist = 1.0 - smoothstep(-0.02, 0.115, ray.y);
+    colour += vec3(0.046, 0.043, 0.084) * mist;
+    colour = mix(colour, vec3(0.025, 0.024, 0.077) + mist * vec3(0.037, 0.039, 0.074),
+      1.0 - smoothstep(farHill - 0.003, farHill + 0.003, ray.y));
+    colour = mix(colour, vec3(0.009, 0.012, 0.045) + mist * vec3(0.029, 0.026, 0.064),
+      1.0 - smoothstep(forest - 0.001, forest + 0.001, ray.y));
     gl_FragColor = vec4(colour, 1.0);
   }
 `;
@@ -108,6 +126,7 @@ export function createSky(scene: Scene, random: () => number) {
         shine = mix(vec3(0.68, 0.79, 1.0), vec3(1.0, 0.85, 0.58), fract(seed * 19.0))
           * (0.21 + 1.35 * bright) * flicker * smoothstep(0.035, 0.26, position.y);
         gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww;
+        shine *= smoothstep(0.14, 0.21, position.y) * smoothstep(0.05, 0.06, length(position - vec3(-0.438, 0.252, -0.863)));
         gl_PointSize = (2.6 + bright * 5.0) * size;
       }
     `,
