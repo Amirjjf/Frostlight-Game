@@ -103,6 +103,17 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     view.render(dt);
   };
 
+  // `?quality=` wins over the stored level until the player picks another one.
+  let storedQuality = settings.quality;
+  let forced = params.get('quality') as QualityLevel | null;
+  let currentQuality = quality;
+  const useQuality = (level: QualityLevel) => {
+    if (level === currentQuality) return;
+    currentQuality = level;
+    view.setQuality(level);
+    events.emit('quality:changed', { quality: level });
+  };
+
   const handle: GameHandle = {
     events,
     start(fresh) {
@@ -116,15 +127,17 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     resume: () => gameStore.getState().phase === 'paused' && setPhase('playing'),
     quitToMenu: () => setPhase('menu'),
     applySettings(next) {
-      view.setQuality(next.quality);
+      if (next.quality !== storedQuality) forced = null;
+      storedQuality = next.quality;
+      useQuality(forced ?? next.quality);
       rig.applySettings(next);
-      events.emit('quality:changed', { quality: next.quality });
     },
   };
 
   // Shaders are compiled before the first visible frame, so the game does not stutter as things come into view.
   await renderer.compileAsync(scene, camera);
-  setPhase(fixedView !== null || params.has('play') ? 'playing' : 'menu');
+  if (params.has('play') && fixedView === null) handle.start(false);
+  else setPhase(fixedView === null ? 'menu' : 'playing');
   renderer.setAnimationLoop(frame);
   const ready = new Promise<void>((resolve) => {
     let left = 3;
@@ -147,7 +160,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       setPhase('playing');
     },
     playerPosition: () => player.position.toArray(),
-    setQuality: (level) => handle.applySettings({ ...gameStore.getState().settings, quality: level }),
+    setQuality: useQuality,
     setRestoration: (district, value) => lights.setRestoration(district, value, 0),
     freeze: (at) => void (frozen = at),
     save: () => structuredClone(gameStore.getState().save),
