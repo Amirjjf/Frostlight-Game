@@ -1,7 +1,7 @@
 import type { Phase } from '../contracts';
 
-/** A page opened over the main menu or the pause card. */
-export type Layer = 'settings' | 'controls' | 'confirm';
+/** A page opened over the main menu or the pause card. The journal also opens straight from the game. */
+export type Layer = 'settings' | 'controls' | 'confirm' | 'journal';
 
 export type EscapeAction = 'close' | 'pause' | 'resume' | 'none';
 

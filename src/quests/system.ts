@@ -1,0 +1,133 @@
+/** Joins the story to the running game: events in; save, objective, lights and events out. */
+import { Vector3 } from 'three';
+import type { DistrictId, GameContext, Interactions, System, WorldBuild } from '../contracts';
+import { gameStore, type GameStore } from '../state';
+import { DISTRICTS, QUESTS } from './data';
+import { advance, readStory, restored, type Story, waiting } from './engine';
+import { type ActivityProgress, summarise } from './summary';
+import type { Restore, StoryEvent } from './types';
+
+export const WAVE_SECONDS = 6;
+/** How near Pip has to be to a quest spot, in metres. */
+const REACH = 1.8;
+
+export function createQuests(
+  context: { events: GameContext['events']; lights: Pick<GameContext['lights'], 'setRestoration'> },
+  world: Pick<WorldBuild, 'spots'>,
+  interactions: Pick<Interactions, 'add'>,
+  store: GameStore = gameStore,
+): System {
+  const { events, lights } = context;
+  /** Spot ids the story is waiting on. Only these offer a prompt. */
+  const wanted = new Set<string>();
+  /** Waves still spreading. Their districts count as restored when they arrive. */
+  let waves: Array<{ district: DistrictId; left: number }> = [];
+  let activity: ActivityProgress | null = null;
+  /** The quest record this system last acted on. Another one means a new game or a loaded save. */
+  let seen: Story | null = null;
+
+  const show = (story: Story) => {
+    wanted.clear();
+    for (const { link } of waiting(story)) if (link.on === 'interact') wanted.add(link.id);
+    store.getState().setQuestSummary(summarise(story, activity));
+  };
+
+  /** Brings lights, prompts and objective in line with the save at once, without a wave or an event. */
+  const sync = () => {
+    const { save } = store.getState();
+    seen = save.quests;
+    waves = [];
+    activity = null;
+    const story = readStory(save);
+    const lit = restored(story);
+    for (const district of DISTRICTS) lights.setRestoration(district, lit.has(district) ? 1 : 0, 0);
+    show(story);
+  };
+
+  const light = ({ district, origin, spot }: Restore) => {
+    lights.setRestoration(district, 1, WAVE_SECONDS, world.spots.get(spot)?.position ?? origin);
+    waves.push({ district, left: WAVE_SECONDS });
+  };
+
+  const handle = (event: StoryEvent) => {
+    const { phase, save } = store.getState();
+    if (phase === 'menu' || phase === 'loading') return;
+    const { story, before } = advance(save, event);
+    if (!story) return;
+
+    // Stored first, so whoever hears the events below, and may answer with another, sees the new story.
+    seen = story;
+    activity = null;
+    store.getState().updateSave((current) => ({ ...current, quests: story, finished: current.finished || story.star.status === 'done' }));
+    show(story);
+
+    const lit = restored(before);
+    for (const [district, restore] of restored(story)) if (!lit.has(district)) light(restore);
+    for (const { id } of QUESTS) {
+      if (JSON.stringify(story[id]) === JSON.stringify(before[id])) continue;
+      events.emit('quest:changed', { quest: id, step: story[id].step });
+      if (story[id].status !== 'done' || before[id].status === 'done') continue;
+      events.emit('fragment:collected', { quest: id });
+      if (id === 'star') events.emit('finale:start', {});
+    }
+  };
+
+  /** Puts the running activity's count on the objective line. */
+  const count = (progress: ActivityProgress | null) => {
+    activity = progress;
+    store.getState().setQuestSummary(summarise(readStory(store.getState().save), activity));
+  };
+
+  const offs = [
+    events.on('interact', ({ id }) => handle({ on: 'interact', id })),
+    events.on('dialogue:close', ({ npc }) => handle({ on: 'talk', npc })),
+    events.on('item:collected', ({ id }) => handle({ on: 'item', id })),
+    events.on('activity:complete', ({ activity: id }) => handle({ on: 'activity', activity: id })),
+    events.on('district:restored', ({ district }) => handle({ on: 'district', district })),
+    events.on('activity:start', () => count(null)),
+    events.on('activity:progress', count),
+    store.subscribe((state) => {
+      if (state.save.quests !== seen || state.questSummary === null) sync();
+    }),
+  ];
+
+  // Spots the world does not have yet are left out, and join once it does.
+  for (const quest of QUESTS) {
+    for (const link of quest.steps.flatMap((step) => step.parts).flatMap((part) => part.chain)) {
+      if (link.on !== 'interact') continue;
+      const spot = world.spots.get(link.id);
+      if (!spot) continue;
+      offs.push(
+        interactions.add({
+          id: link.id,
+          position: new Vector3(...spot.position),
+          radius: REACH,
+          prompt: link.prompt,
+          enabled: () => wanted.has(link.id),
+        }),
+      );
+    }
+  }
+
+  sync();
+
+  return {
+    update(dt) {
+      if (!waves.length) return;
+      let arrived = false;
+      for (const wave of waves) {
+        wave.left -= dt;
+        arrived ||= wave.left <= 0;
+      }
+      if (!arrived) return;
+      const due = waves.filter((wave) => wave.left <= 0);
+      waves = waves.filter((wave) => wave.left > 0);
+      for (const { district } of due) events.emit('district:restored', { district });
+    },
+    dispose() {
+      offs.splice(0).forEach((off) => off());
+      waves = [];
+      wanted.clear();
+    },
+  };
+}

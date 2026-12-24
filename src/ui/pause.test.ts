@@ -16,6 +16,7 @@ function game() {
     phase: () => world.phase,
     layer: () => world.layer,
     closeLayer: () => void (world.layer = null),
+    openJournal: () => void (world.layer = 'journal'),
     pause: () => set('paused'),
     resume: () => set('playing'),
     mouseHeld: () => world.mouse,
@@ -119,6 +120,53 @@ describe('pausing', () => {
     g.world.layer = 'settings';
     g.esc();
     expect(g.world).toMatchObject({ phase: 'paused', layer: null });
+  });
+});
+
+describe('the journal', () => {
+  test.each(['J', 'Esc', 'its own button'])('opened from the game, rests it and goes back with %s', (way) => {
+    const g = game();
+    g.lock();
+    g.owner.journalDown(false);
+    expect(g.world).toMatchObject({ phase: 'paused', layer: 'journal' });
+    // The game lets go of the mouse, which is not another reason to pause.
+    g.unlock();
+    if (way === 'J') g.owner.journalDown(false);
+    else if (way === 'Esc') g.esc();
+    else g.owner.close();
+    expect(g.world).toMatchObject({ phase: 'playing', layer: null });
+  });
+
+  test('opened from the pause card, goes back to the card', () => {
+    const g = game();
+    g.esc();
+    g.owner.journalDown(false);
+    g.esc();
+    expect(g.world).toMatchObject({ phase: 'paused', layer: null });
+    g.owner.journalDown(false);
+    g.owner.journalDown(false);
+    expect(g.world).toMatchObject({ phase: 'paused', layer: null });
+  });
+
+  test('does not open over another page, in the menu or in a cinematic', () => {
+    const g = game();
+    g.esc();
+    g.world.layer = 'settings';
+    g.owner.journalDown(false);
+    expect(g.world.layer).toBe('settings');
+    g.world.layer = null;
+    for (const phase of ['menu', 'cinematic', 'loading'] as const) {
+      g.world.phase = phase;
+      g.owner.journalDown(false);
+      expect(g.world).toMatchObject({ phase, layer: null });
+    }
+  });
+
+  test('a held J does not flicker', () => {
+    const g = game();
+    g.owner.journalDown(false);
+    g.owner.journalDown(true);
+    expect(g.world.layer).toBe('journal');
   });
 });
 

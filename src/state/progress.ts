@@ -39,5 +39,6 @@ export function defaultSummary(save: SaveData): QuestSummary {
   const { fragments } = countProgress(save);
   if (fragments >= 4) return { title: QUEST_TITLES.star, line: 'Climb Observatory Hill' };
   if (fragments > 0) return { title: 'The lost star', line: 'Find the other fragments' };
+  if (QUEST_IDS.some((id) => save.quests[id].status === 'available')) return { title: 'The lost star', line: 'Help the snowfolk' };
   return { title: 'The lost star', line: 'Find Mayor Marzipan on Star Square' };
 }

@@ -55,7 +55,7 @@ describe('save data', () => {
       finished: 'true',
       position: [0, 'up', 3],
     }));
-    expect(save?.quests.market).toEqual({ status: 'available', step: 0, flags: { b: false } });
+    expect(save?.quests.market).toEqual({ status: 'locked', step: 0, flags: { b: false } });
     expect(save?.quests.ice).toEqual(newSave().quests.ice);
     expect(save?.presents).toEqual(['p1', 'p2']);
     expect(save?.candy).toEqual([]);
