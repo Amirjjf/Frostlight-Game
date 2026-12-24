@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { countProgress, type Counters, defaultSummary, gameStore, TOTALS } from '../state';
+import { type Counters, defaultSummary, gameStore, TOTALS } from '../state';
 import { CaneIcon, GiftIcon, Star } from './art/Ornaments';
+import { counters } from './counters';
 
 const OBJECTIVE_MS = 8000;
 const COUNTER_MS = 4500;
@@ -37,7 +38,7 @@ export function Hud({ visible }: { visible: boolean }) {
   const save = useStore(gameStore, (state) => state.save);
   const prompt = useStore(gameStore, (state) => state.prompt);
   const summary = useStore(gameStore, (state) => state.questSummary) ?? defaultSummary(save);
-  const counts = countProgress(save);
+  const counts = counters(save);
   const changed = useChanged(counts);
   const [fresh, setFresh] = useState(true);
 

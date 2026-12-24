@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import type { QuestId, SaveData } from '../contracts';
 import { type Chapter, journalChapters } from '../quests';
-import { countProgress, TOTALS } from '../state';
+import { TOTALS } from '../state';
+import { counters } from './counters';
 import { FragmentStar } from './art/FragmentStar';
 import { CaneIcon, FirSprig, GiftIcon, Rule, Star } from './art/Ornaments';
 import { MenuItem } from './MenuItem';
@@ -21,7 +22,7 @@ function ChapterPage({ chapter, numeral }: { chapter: Chapter; numeral: string }
         <small>Chapter {numeral} · {chapter.place}</small>
         <h3>{chapter.title}</h3>
       </header>
-      {(chapter.status === 'available' || chapter.status === 'active') && <p className="fl-blurb">{chapter.blurb}</p>}
+      {chapter.status !== 'locked' && !chapter.found && <p className="fl-blurb">{chapter.blurb}</p>}
       {chapter.notes.length > 0 && (
         <ul className="fl-notes">
           {chapter.notes.map((note) => <li key={note}>{note}</li>)}
@@ -53,7 +54,7 @@ export function Journal({ save, onClose }: { save: SaveData; onClose(): void }) 
   const id = useId();
   const { chapters, current } = journalChapters(save);
   const [chosen, setChosen] = useState<QuestId>(current);
-  const counts = countProgress(save);
+  const counts = counters(save);
   const index = Math.max(0, chapters.findIndex((chapter) => chapter.quest === chosen));
 
   return (
@@ -91,7 +92,7 @@ export function Journal({ save, onClose }: { save: SaveData; onClose(): void }) 
           </div>
           <div className="fl-page">
             <figure className="fl-fragments">
-              <FragmentStar held={chapters.map((chapter) => chapter.status === 'done')} />
+              <FragmentStar held={chapters.map((chapter) => chapter.found)} />
               <figcaption>{counts.fragments} of {TOTALS.fragments} fragments</figcaption>
             </figure>
             <ChapterPage chapter={chapters[index]!} numeral={NUMERALS[index]!} />

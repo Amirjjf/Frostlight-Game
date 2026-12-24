@@ -16,6 +16,8 @@ export interface PauseHost {
   resume(): void;
   /** True while the pointer is locked. */
   mouseHeld(): boolean;
+  /** True while a conversation is open. The mouse is free then, by the game's own doing. */
+  talking(): boolean;
   now(): number;
 }
 
@@ -77,11 +79,11 @@ export function createPauseOwner(host: PauseHost) {
 
     lockChanged(): void {
       if (host.mouseHeld()) {
-        // A capture granted after the game has stopped is released again at once.
-        ourRelease = host.phase() !== 'playing';
+        // A capture granted after the game has stopped, or once Pip is talking, is released again at once.
+        ourRelease = host.phase() !== 'playing' || host.talking();
       } else if (ourRelease) {
         ourRelease = false;
-      } else if (host.phase() === 'playing') {
+      } else if (host.phase() === 'playing' && !host.talking()) {
         freedAt = host.now();
         host.pause();
       }

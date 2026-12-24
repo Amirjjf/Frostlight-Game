@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { dialogue } from '../npc/dialogue';
 import { Star } from './art/Ornaments';
@@ -11,6 +11,17 @@ import { advancesDialogue } from './dialogueKeys';
 export function Dialogue() {
   const talk = useStore(dialogue.store, (state) => state.talk);
   const open = talk !== null;
+  const typed = useRef<HTMLSpanElement>(null);
+  const unseen = useRef<HTMLSpanElement>(null);
+
+  // The words are written straight into the card, so that typing does not render it again for every letter.
+  useLayoutEffect(() => {
+    if (!talk) return;
+    return dialogue.watch(({ text, shown }) => {
+      typed.current!.textContent = text.slice(0, shown);
+      unseen.current!.textContent = text.slice(shown);
+    });
+  }, [talk]);
 
   useEffect(() => {
     if (!open) return;
@@ -41,8 +52,8 @@ export function Dialogue() {
         </div>
         {/* The untyped rest is there but unseen, so words never jump to the next line while typing. */}
         <p className="fl-talk-text" aria-hidden="true">
-          <span>{talk.text.slice(0, talk.shown)}</span>
-          <span className="fl-talk-unseen">{talk.text.slice(talk.shown)}</span>
+          <span ref={typed} />
+          <span className="fl-talk-unseen" ref={unseen} />
         </p>
         <p className="fl-sr" aria-live="polite">
           {talk.text}

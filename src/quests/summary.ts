@@ -3,6 +3,7 @@ import type { GameEvents, QuestId, SaveData } from '../contracts';
 import { QUEST_TITLES, type QuestSummary } from '../state';
 import { PROLOGUE, QUEST, QUESTS } from './data';
 import { linksDone, met, partsDone, readStory, type Story, type StorySave, TRACKED } from './engine';
+import type { QuestDef } from './types';
 
 export type ActivityProgress = GameEvents['activity:progress'];
 
@@ -48,6 +49,8 @@ export interface Chapter {
   title: string;
   place: string;
   status: SaveData['quests'][QuestId]['status'];
+  /** Pip has this chapter's fragment of the star. */
+  found: boolean;
   blurb: string;
   /** What Pip has done so far. */
   notes: readonly string[];
@@ -55,6 +58,19 @@ export interface Chapter {
   next: string | null;
   /** The strands of the current step, when it has several. */
   checklist: ReadonlyArray<{ label: string; done: boolean }>;
+}
+
+/** The last fragment is in Pip's mittens before its chapter ends, which is when the star is set on the tree. */
+function holds(story: Story, quest: QuestDef): boolean {
+  const progress = story[quest.id];
+  if (progress.status === 'done') return true;
+  return quest.steps.some((step) => step.findsFragment && partsDone(progress, step) === step.parts.length);
+}
+
+/** How many fragments of the star Pip has. */
+export function fragmentsHeld(save: StorySave): number {
+  const story = readStory(save);
+  return QUESTS.filter((quest) => holds(story, quest)).length;
 }
 
 export function journalChapters(save: StorySave): { chapters: Chapter[]; current: QuestId } {
@@ -71,6 +87,7 @@ export function journalChapters(save: StorySave): { chapters: Chapter[]; current
       title: QUEST_TITLES[quest.id],
       place: quest.place,
       status,
+      found: holds(story, quest),
       blurb: quest.blurb,
       notes: quest.steps.slice(0, progress.step).map((done) => done.note),
       next,

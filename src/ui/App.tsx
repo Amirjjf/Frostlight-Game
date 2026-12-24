@@ -87,6 +87,7 @@ function Screens({ game }: { game: GameHandle | null }) {
       pause: () => game.pause(),
       resume: () => game.resume(),
       mouseHeld: () => document.pointerLockElement !== null,
+      talking: () => dialogue.store.getState().talk !== null,
       now: () => performance.now(),
     });
     pauseRef.current = pausing;

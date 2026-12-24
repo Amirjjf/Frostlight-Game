@@ -19,7 +19,7 @@ export const NPC_NAMES: Readonly<Record<NpcId, string>> = {
 export const PROLOGUE = { npc: 'mayor', dialogue: 'mayor.welcome', line: 'Find Mayor Marzipan on Star Square' } as const;
 
 /** A step that waits for one thing. */
-function step(id: string, note: string, link: Link, extra: Pick<Step, 'restores'> = {}): Step {
+function step(id: string, note: string, link: Link, extra: Pick<Step, 'restores' | 'findsFragment'> = {}): Step {
   return { id, line: link.line, note, parts: [{ id: 'only', label: link.line, chain: [link] }], ...extra };
 }
 
@@ -103,7 +103,8 @@ export const QUESTS: readonly QuestDef[] = [
       step('flame', 'I borrowed a little flame, and promised to be careful with it.', use('flame.lantern', 'Take a flame', 'Fetch a flame at the foot of Observatory Hill')),
       step('beacons', 'Four beacons burn on the hill again.', { on: 'activity', activity: 'beacons', line: 'Carry the flame up and light the four beacons' },
         { restores: { district: 'hill', spot: 'wave.hill', origin: [-70, 14, -95] } }),
-      step('find', 'There it was, shining where the beacons pointed.', use('fragment.hill', 'Take the last fragment', 'Take the last fragment on the hill')),
+      step('find', 'There it was, shining where the beacons pointed.', use('fragment.hill', 'Take the last fragment', 'Take the last fragment on the hill'),
+        { findsFragment: true }),
       step('place', 'I set the star back on the Great Tree. The whole city cheered.', use('tree.star', 'Set the star on the Great Tree', 'Bring the star home to the Great Tree')),
     ],
   },

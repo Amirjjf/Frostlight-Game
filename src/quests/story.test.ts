@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { PerspectiveCamera, Scene } from 'three';
 import { describe, expect, test } from 'vitest';
 import type { DistrictId, GameEvents, Interactable, QuestId, SaveData, Spot, Vec3 } from '../contracts';
 import { createEventBus } from '../core/events';
 import { createRandom } from '../core/random';
+import { CityLights } from '../render/lights';
 import { bindGameEvents } from '../state/bindings';
 import { countProgress } from '../state/progress';
 import { newSave, parseSave } from '../state/save';
@@ -10,7 +12,7 @@ import { type KeyValueStore, SAVE_KEY } from '../state/storage';
 import { createGameStore } from '../state/store';
 import { DISTRICTS, QUEST, QUESTS, STARTING_LIGHT } from './data';
 import { advance, conversation, readStory, restored, waiting } from './engine';
-import { journalChapters } from './summary';
+import { fragmentsHeld, journalChapters } from './summary';
 import { createQuests, WAVE_SECONDS } from './system';
 import type { QuestDef, StoryEvent } from './types';
 
@@ -134,8 +136,9 @@ function playWithReloads(events: StoryEvent[]) {
     const before = JSON.stringify(game.save().quests);
     send(game, event);
     expect(JSON.stringify(game.save().quests), `event ${k} ${JSON.stringify(event)} moved nothing`).not.toBe(before);
-    // Let any wave arrive, so that its event is part of the record.
+    // Let any wave arrive, so that its event is part of the record: it is reported the update after.
     game.system.update(WAVE_SECONDS, 0);
+    game.system.update(0, 0);
     heard.push(...game.heard);
     waves.push(...game.waves);
     const was = picture(game);
@@ -343,6 +346,71 @@ describe('light', () => {
     expect(game.lit.get('lake')).toBe(1);
     game.system.update(WAVE_SECONDS, 0);
     expect(game.heard.filter(([type]) => type === 'district:restored')).toEqual([]);
+  });
+});
+
+describe('the end of a wave', () => {
+  /** The story and the light director run as in the game: the story first, then the light, every frame. */
+  function city() {
+    const events = createEventBus();
+    const store = createGameStore(null);
+    const lights = new CityLights(new Scene(), new PerspectiveCamera());
+    const system = createQuests({ events, lights }, { spots: new Map() }, { add: () => () => {} }, store);
+    store.setState({ phase: 'playing' });
+    const restoredAt: Array<{ district: DistrictId; level: number; far: number }> = [];
+    events.on('district:restored', ({ district }) => {
+      // The far side of the district is the last to light.
+      restoredAt.push({ district, level: lights.getRestoration(district), far: lights.waves[district].value.at([90, 0, 90]) });
+    });
+    const run = (frames: number, dt: number) => {
+      for (let i = 0; i < frames; i++) {
+        system.update(dt, 0);
+        lights.update(dt);
+      }
+    };
+    events.emit('dialogue:close', { npc: 'mayor' });
+    SCRIPT.market.forEach((event) => send({ events } as Game, event));
+    return { events, store, lights, system, restoredAt, run };
+  }
+
+  test.each([1 / 60, 1 / 144, 0.1])('is reported once the light is fully there, at steps of %f s', (dt) => {
+    const game = city();
+    game.run(Math.ceil(WAVE_SECONDS / dt) + 3, dt);
+    expect(game.restoredAt).toEqual([{ district: 'market', level: 1, far: 1 }]);
+  });
+
+  test('is finished quietly when the player leaves for the title screen', () => {
+    const game = city();
+    game.run(60, 1 / 60);
+    expect(game.lights.getRestoration('market')).toBeLessThan(1);
+    game.store.setState({ phase: 'menu' });
+    expect(game.lights.getRestoration('market')).toBe(1);
+    game.run(600, 1 / 60);
+    game.store.setState({ phase: 'playing' });
+    game.run(600, 1 / 60);
+    expect(game.restoredAt).toEqual([]);
+    expect(game.lights.getRestoration('market')).toBe(1);
+  });
+});
+
+describe('the fifth fragment', () => {
+  test('is in the journal from the moment it is picked up, and the chapter ends when the star is placed', () => {
+    const game = boot(memory());
+    send(game, talk('mayor'));
+    for (const id of FIRST_FOUR) SCRIPT[id].forEach((event) => send(game, event));
+    const held = () => journalChapters(game.save()).chapters.map((chapter) => chapter.found);
+    SCRIPT.star.slice(0, 3).forEach((event) => send(game, event));
+    expect(held()).toEqual([true, true, true, true, false]);
+    expect(fragmentsHeld(game.save())).toBe(4);
+
+    send(game, use('fragment.hill'));
+    expect(held()).toEqual([true, true, true, true, true]);
+    expect(fragmentsHeld(game.save())).toBe(5);
+    expect(journalChapters(game.save()).chapters[4]).toMatchObject({ status: 'active', next: 'Bring the star home to the Great Tree' });
+
+    send(game, use('tree.star'));
+    expect(journalChapters(game.save()).chapters[4]!.status).toBe('done');
+    expect(fragmentsHeld(game.save())).toBe(5);
   });
 });
 
