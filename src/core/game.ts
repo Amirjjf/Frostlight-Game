@@ -1,5 +1,6 @@
 import { HalfFloatType, PerspectiveCamera, Scene, WebGLRenderTarget } from 'three';
-import type { DebugApi, GameContext, GameHandle, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
+import type { DebugApi, GameContext, GameHandle, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
+import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
 import { createDialogueStage, createNpcs } from '../npc';
 import { createPhysics } from '../physics';
@@ -43,7 +44,17 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
 
   // World building blocks the page, so let the loading screen paint first.
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
-  const world = await buildWorld({ materials, lights, quality, random });
+  const lamps: LampDesc[] = [];
+  const world = await buildWorld({
+    materials, quality, random,
+    lights: {
+      addLamp(lamp) { lights.addLamp(lamp); lamps.push(lamp); },
+      setRestoration: lights.setRestoration.bind(lights),
+      getRestoration: lights.getRestoration.bind(lights),
+      update: lights.update.bind(lights),
+      dispose: lights.dispose.bind(lights),
+    },
+  });
   scene.add(world.root);
   mark('world');
   physics.addColliders(world.colliders);
@@ -57,7 +68,15 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const meter = createFrameMeter(renderer);
   const interactions = createInteractions(events, player, () => player.takeInteract(), () => gameStore.getState().phase === 'playing');
   const npcs = createNpcs(context, world, player, interactions);
-  const quests = createQuests(context, world, interactions);
+  const quests = createQuests({
+    events,
+    lights: {
+      setRestoration(district, value, seconds, origin) {
+        lights.setRestoration(district, value, seconds, origin);
+        if (seconds > 0) events.emit('district:restoring', { district, seconds, origin });
+      },
+    },
+  }, world, interactions);
   // After the rig: while Pip is talking, the stage takes the camera.
   const stage = createDialogueStage({ camera, canvas, player, rig, pip, physics, npcs });
   const systems: System[] = [player, physics, pip, npcs, quests, interactions, lights, rig, stage, view];
@@ -137,6 +156,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       if (fixedView !== null) aim(fixedView, 0);
       else if (phase === 'menu') aim('menu', gameStore.getState().settings.reducedMotion ? 0 : time);
     }
+    audio.update(dt, time);
     view.render(dt);
     meter.end();
   };
@@ -169,6 +189,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       storedQuality = next.quality;
       useQuality(forced ?? next.quality);
       rig.applySettings(next);
+      audio.applySettings(next);
     },
   };
 
@@ -182,6 +203,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   await compiled;
   target.dispose();
   mark('shaders');
+  const audio = createAudio(context, world, player, pip, npcs, lamps);
   if (params.has('play') && fixedView === null) handle.start(false);
   else setPhase(fixedView === null ? 'menu' : 'playing');
   renderer.setAnimationLoop(frame);

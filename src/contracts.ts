@@ -40,6 +40,7 @@ export interface GameEvents {
   'activity:progress': { activity: ActivityId; done: number; total: number };
   'activity:complete': { activity: ActivityId; score: number };
   'snowball:hit': { target: string | null; position: Vec3 };
+  'district:restoring': { district: DistrictId; seconds: number; origin?: Vec3 };
   'district:restored': { district: DistrictId };
   'finale:start': Record<string, never>;
   'finale:end': Record<string, never>;
@@ -211,6 +212,9 @@ export interface Settings {
   mouseSensitivity: number;
   invertY: boolean;
   reducedMotion: boolean;
+  /** Older callers may omit audio settings. The settings store fills in the defaults. */
+  volume?: number;
+  muted?: boolean;
 }
 
 /** Everything that is saved. Plain JSON. Raise `version` and migrate when its shape changes. */
