@@ -8,7 +8,7 @@ export interface MovementInput {
 
 const gameKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
-  'ShiftLeft', 'ShiftRight', 'Space', 'KeyE', 'KeyJ', 'Escape',
+  'ShiftLeft', 'ShiftRight', 'Space', 'KeyE', 'KeyJ',
 ]);
 
 export class CanvasInput implements MovementInput {
@@ -26,7 +26,7 @@ export class CanvasInput implements MovementInput {
   private lastX = 0;
   private lastY = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly pause: () => void) {
+  constructor(private readonly canvas: HTMLCanvasElement) {
     this.document = canvas.ownerDocument;
     this.window = this.document.defaultView!;
     this.window.addEventListener('keydown', this.keyDown);
@@ -102,9 +102,7 @@ export class CanvasInput implements MovementInput {
     event.preventDefault();
     if (event.repeat || this.held.has(event.code)) return;
     this.held.add(event.code);
-    if (event.code === 'Escape') {
-      this.pause();
-    } else if (event.code === 'Space' || event.code === 'KeyE' || event.code === 'KeyJ') {
+    if (event.code === 'Space' || event.code === 'KeyE' || event.code === 'KeyJ') {
       this.pressed.add(event.code);
     }
   };
@@ -134,10 +132,7 @@ export class CanvasInput implements MovementInput {
     const lostLock = this.locked && !ownsLock;
     this.locked = ownsLock;
     if (ownsLock) this.releaseDrag();
-    if (lostLock) {
-      this.clear();
-      this.pause();
-    }
+    if (lostLock) this.clear();
   };
 
   private readonly click = (): void => {
