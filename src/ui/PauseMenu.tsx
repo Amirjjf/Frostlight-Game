@@ -7,14 +7,20 @@ import { MenuItem } from './MenuItem';
 interface PauseMenuProps {
   save: SaveData;
   summary: QuestSummary;
-  storageOk: boolean;
+  saveOk: boolean;
+  movedOn: boolean;
   onResume(): void;
   onSettings(): void;
   onControls(): void;
   onQuit(): void;
 }
 
-export function PauseMenu({ save, summary, storageOk, onResume, onSettings, onControls, onQuit }: PauseMenuProps) {
+function saveNote(saveOk: boolean, movedOn: boolean): string {
+  if (movedOn) return 'Your journey moved on in another window.';
+  return saveOk ? 'Your journey is saved.' : 'This browser will not keep your progress after you leave.';
+}
+
+export function PauseMenu({ save, summary, saveOk, movedOn, onResume, onSettings, onControls, onQuit }: PauseMenuProps) {
   const counts = countProgress(save);
   return (
     <Card title="Paused" place="centre" ribbon size="small">
@@ -33,7 +39,7 @@ export function PauseMenu({ save, summary, storageOk, onResume, onSettings, onCo
         <MenuItem id="controls" label="Controls" onSelect={onControls} />
         <MenuItem id="quit" label="Return to main menu" onSelect={onQuit} />
       </nav>
-      <p className="fl-note">{storageOk ? 'Your journey is saved.' : 'This browser will not keep your progress after you leave.'}</p>
+      <p className="fl-note">{saveNote(saveOk, movedOn)}</p>
     </Card>
   );
 }

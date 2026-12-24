@@ -5,16 +5,14 @@ import { defaultSummary, gameStore } from '../state';
 import { FoilDefs } from './art/Ornaments';
 import { focusFirst, moveFocus } from './focus';
 import { Hud } from './Hud';
-import { escapeAction, type Layer } from './layers';
+import type { Layer } from './layers';
 import { MainMenu } from './MainMenu';
 import { ConfirmNewGame, ControlsPage, SettingsPage } from './Pages';
+import { createPauseOwner } from './pause';
 import { PauseMenu } from './PauseMenu';
 import { ErrorScreen, LoadingScreen } from './Screens';
 
 const LOADING_FADE_MS = 900;
-
-/** The browser uses the first Esc to free the mouse and may still report the key just after. */
-const SAME_PRESS_MS = 200;
 
 export function App({ game, error }: { game: GameHandle | null; error: string }) {
   const still = useStore(gameStore, (state) => state.settings.reducedMotion);
@@ -30,7 +28,8 @@ function Screens({ game }: { game: GameHandle | null }) {
   const phase = useStore(gameStore, (state) => state.phase);
   const save = useStore(gameStore, (state) => state.save);
   const hasSave = useStore(gameStore, (state) => state.hasSave);
-  const storageOk = useStore(gameStore, (state) => state.storageOk);
+  const saveOk = useStore(gameStore, (state) => state.saveOk);
+  const movedOn = useStore(gameStore, (state) => state.movedOn);
   const settings = useStore(gameStore, (state) => state.settings);
   const questSummary = useStore(gameStore, (state) => state.questSummary);
   const [layer, setLayer] = useState<Layer | null>(null);
@@ -72,34 +71,38 @@ function Screens({ game }: { game: GameHandle | null }) {
 
   useEffect(() => {
     if (!game) return;
-    let freedAt = -Infinity;
+    const pausing = createPauseOwner({
+      phase: () => gameStore.getState().phase,
+      layer: () => layerRef.current,
+      closeLayer: () => setLayer(null),
+      pause: () => game.pause(),
+      resume: () => game.resume(),
+      mouseHeld: () => document.pointerLockElement !== null,
+      now: () => performance.now(),
+    });
     const onKey = (event: KeyboardEvent) => {
-      const current = gameStore.getState().phase;
-      if (event.key === 'Escape') {
-        if (event.repeat) return;
-        const action = escapeAction(current, layerRef.current);
-        if (action === 'close') setLayer(null);
-        else if (action === 'pause') game.pause();
-        else if (action === 'resume' && performance.now() - freedAt > SAME_PRESS_MS) game.resume();
-        return;
-      }
+      if (event.key === 'Escape') return pausing.escapeDown(event.repeat);
       const box = root.current?.querySelector<HTMLElement>('[data-layer]');
       if (!box) return;
       moveFocus(event, box);
       // Space already toggles a checkbox. Enter should too, as it does everywhere else here.
       if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type === 'checkbox') event.target.click();
     };
-    // With the mouse captured, the browser keeps Esc for itself, so losing the capture is the pause signal.
-    const onLock = () => {
-      if (document.pointerLockElement || gameStore.getState().phase !== 'playing') return;
-      freedAt = performance.now();
-      game.pause();
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') pausing.escapeUp();
     };
+    const offPhase = gameStore.subscribe((state, before) => {
+      if (state.phase !== before.phase) pausing.phaseChanged(before.phase);
+    });
     addEventListener('keydown', onKey);
-    document.addEventListener('pointerlockchange', onLock);
+    addEventListener('keyup', onKeyUp);
+    // With the mouse captured, the browser keeps Esc for itself, so losing the capture is the pause signal.
+    document.addEventListener('pointerlockchange', pausing.lockChanged);
     return () => {
+      offPhase();
       removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerlockchange', onLock);
+      removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('pointerlockchange', pausing.lockChanged);
     };
   }, [game]);
 
@@ -114,7 +117,8 @@ function Screens({ game }: { game: GameHandle | null }) {
       {phase === 'menu' && (
         <MainMenu
           hasSave={hasSave}
-          storageOk={storageOk}
+          saveOk={saveOk}
+          movedOn={movedOn}
           covered={layer !== null}
           onContinue={() => game.start(false)}
           onNewGame={() => (hasSave ? open('confirm', 'new') : game.start(true))}
@@ -128,7 +132,8 @@ function Screens({ game }: { game: GameHandle | null }) {
         <PauseMenu
           save={save}
           summary={questSummary ?? defaultSummary(save)}
-          storageOk={storageOk}
+          saveOk={saveOk}
+          movedOn={movedOn}
           onResume={() => game.resume()}
           onSettings={() => open('settings', 'settings')}
           onControls={() => open('controls', 'controls')}

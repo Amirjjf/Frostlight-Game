@@ -1,0 +1,133 @@
+import { describe, expect, test } from 'vitest';
+import type { Phase } from '../contracts';
+import { controlKeeps } from './focus';
+import type { Layer } from './layers';
+import { createPauseOwner, SAME_PRESS_MS } from './pause';
+
+/** The game as the pause owner sees it. Lock events arrive only when the test sends them, as in a browser. */
+function game() {
+  const world = { phase: 'playing' as Phase, layer: null as Layer | null, mouse: false, time: 1000 };
+  const set = (phase: Phase) => {
+    const before = world.phase;
+    world.phase = phase;
+    owner.phaseChanged(before);
+  };
+  const owner = createPauseOwner({
+    phase: () => world.phase,
+    layer: () => world.layer,
+    closeLayer: () => void (world.layer = null),
+    pause: () => set('paused'),
+    resume: () => set('playing'),
+    mouseHeld: () => world.mouse,
+    now: () => world.time,
+  });
+  const lock = () => {
+    world.mouse = true;
+    owner.lockChanged();
+  };
+  const unlock = () => {
+    world.mouse = false;
+    owner.lockChanged();
+  };
+  /** A full press some time after whatever came before. */
+  const esc = (after = 500) => {
+    world.time += after;
+    owner.escapeDown(false);
+    owner.escapeUp();
+  };
+  return { world, owner, set, lock, unlock, esc };
+}
+
+describe('pausing', () => {
+  test('Esc pauses and resumes', () => {
+    const g = game();
+    g.esc();
+    expect(g.world.phase).toBe('paused');
+    g.esc();
+    expect(g.world.phase).toBe('playing');
+  });
+
+  test('losing the mouse pauses', () => {
+    const g = game();
+    g.lock();
+    g.unlock();
+    expect(g.world.phase).toBe('paused');
+  });
+
+  test('a release of our own is ignored, even once the game is running again', () => {
+    const g = game();
+    g.lock();
+    g.set('paused');
+    g.set('playing');
+    g.unlock();
+    expect(g.world.phase).toBe('playing');
+    // The next capture can be lost as usual.
+    g.lock();
+    g.unlock();
+    expect(g.world.phase).toBe('paused');
+  });
+
+  test('so is the release of a capture that arrived after the pause', () => {
+    const g = game();
+    g.set('paused');
+    g.lock();
+    g.set('playing');
+    g.unlock();
+    expect(g.world.phase).toBe('playing');
+  });
+
+  test('the key that freed the mouse does not resume when the browser reports it too', () => {
+    const g = game();
+    g.lock();
+    g.unlock();
+    g.world.time += 2;
+    g.owner.escapeDown(false);
+    g.owner.escapeUp();
+    expect(g.world.phase).toBe('paused');
+    g.esc(20);
+    expect(g.world.phase).toBe('playing');
+  });
+
+  test('a quick second Esc counts once the first one has been released', () => {
+    const g = game();
+    g.lock();
+    g.unlock();
+    g.world.time += 30;
+    g.owner.escapeUp();
+    g.esc(30);
+    expect(g.world.phase).toBe('playing');
+  });
+
+  test('and counts when the browser reported nothing of the first one', () => {
+    const g = game();
+    g.lock();
+    g.unlock();
+    g.esc(SAME_PRESS_MS);
+    expect(g.world.phase).toBe('playing');
+  });
+
+  test('a held key does not flicker', () => {
+    const g = game();
+    g.esc();
+    g.owner.escapeDown(true);
+    expect(g.world.phase).toBe('paused');
+  });
+
+  test('Esc closes a page before it resumes', () => {
+    const g = game();
+    g.esc();
+    g.world.layer = 'settings';
+    g.esc();
+    expect(g.world).toMatchObject({ phase: 'paused', layer: null });
+  });
+});
+
+test('a slider and the quality choice keep their own keys', () => {
+  for (const type of ['range', 'radio']) {
+    for (const key of ['ArrowUp', 'ArrowDown', 'Home', 'End']) expect(controlKeeps(key, { type })).toBe(true);
+    expect(controlKeeps('Tab', { type })).toBe(false);
+  }
+  expect(controlKeeps('ArrowDown', { type: 'button' })).toBe(false);
+  expect(controlKeeps('ArrowDown', { type: 'checkbox' })).toBe(false);
+  expect(controlKeeps('End', null)).toBe(false);
+});

@@ -19,17 +19,23 @@ export interface GameState {
   save: SaveData;
   /** A game can be continued. The menu hides "Continue" otherwise. */
   hasSave: boolean;
-  /** False once the browser has refused to store something. The game still runs. */
-  storageOk: boolean;
+  /** False once the browser has refused to store the game. It still runs. */
+  saveOk: boolean;
+  /** The same for the settings, which says nothing about the game. */
+  settingsOk: boolean;
+  /** Another tab has written the save, and the player has not yet carried on from it here. */
+  movedOn: boolean;
   prompt: PromptInfo | null;
   /** Set by the quest module. Null shows the default for the current save. */
   questSummary: QuestSummary | null;
-  /** Replaces the save with a new game and stores it. */
+  /** Replaces the save with a new game and stores it, over anything another tab left there. */
   resetSave(): SaveData;
-  /** Applies a change to the save and stores it. */
+  /** Applies a change and stores it, along with the save sources while a game is running. */
   updateSave(change: (save: SaveData) => SaveData): void;
   /** Collects from the save sources and stores. Does nothing outside a running game. */
   autosave(): boolean;
+  /** Looks for a save written by another tab. A running game keeps its own, but no longer stores it. */
+  sync(): void;
   addSaveSource(source: SaveSource): () => void;
   updateSettings(patch: Partial<Settings>): Settings;
   setPrompt(prompt: PromptInfo | null): void;
@@ -42,45 +48,87 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
   if (stored !== null && !loaded) writeKey(storage, BROKEN_SAVE_KEY, stored);
   const sources = new Set<SaveSource>();
 
-  return createStore<GameState>((set, get) => {
-    const write = (save: SaveData) => {
-      const written = writeKey(storage, SAVE_KEY, JSON.stringify(save));
-      set({ save, hasSave: true, storageOk: written });
-      return written;
+  return createStore<GameState>((set, get, api) => {
+    // The stored text this tab's save was read from or last written as. It serves as the revision.
+    let known = stored;
+    /** True when another tab has written since, so writing now would undo its progress. */
+    const behind = (current: string | null) => current !== null && current !== known;
+    const running = () => get().phase !== 'loading' && get().phase !== 'menu';
+
+    /** The save, brought up to date with what only the running game knows. */
+    const snapshot = () => {
+      let next = get().save;
+      if (!running()) return next;
+      for (const source of sources) {
+        try {
+          next = { ...next, ...source() };
+        } catch (error) {
+          console.warn('A save source failed', error);
+        }
+      }
+      return next;
     };
+
+    /** Stores the save unless it is already there, or another tab has moved on. */
+    const write = (save: SaveData) => {
+      const current = readKey(storage, SAVE_KEY);
+      if (behind(current)) {
+        set({ save, hasSave: true, movedOn: true });
+        return false;
+      }
+      const next = JSON.stringify(save);
+      const saveOk = next === current || writeKey(storage, SAVE_KEY, next);
+      if (saveOk) known = next;
+      set({ save, hasSave: true, saveOk });
+      return saveOk;
+    };
+
+    api.subscribe((state, before) => {
+      if (state.phase === before.phase) return;
+      if (state.phase === 'menu') get().sync();
+      // Leaving the menu with the newest save in hand, so there is nothing left to say.
+      else if (before.phase === 'menu' && !behind(readKey(storage, SAVE_KEY))) set({ movedOn: false });
+    });
 
     return {
       phase: 'loading',
       settings: parseSettings(readKey(storage, SETTINGS_KEY), defaultSettings(reducedMotion)),
       save: loaded ?? newSave(),
       hasSave: loaded !== null,
-      storageOk: storage !== null,
+      saveOk: storage !== null,
+      settingsOk: storage !== null,
+      movedOn: false,
       prompt: null,
       questSummary: null,
 
       resetSave() {
         const save = newSave();
-        set({ prompt: null, questSummary: null });
+        // The player chose to replace the journey, whichever tab wrote it last.
+        known = readKey(storage, SAVE_KEY);
+        set({ prompt: null, questSummary: null, movedOn: false });
         write(save);
         return save;
       },
 
       updateSave(change) {
-        write(change(get().save));
+        write(change(snapshot()));
       },
 
       autosave() {
-        const { phase, save } = get();
-        if (phase === 'loading' || phase === 'menu') return false;
-        let next = save;
-        for (const source of sources) {
-          try {
-            next = { ...next, ...source() };
-          } catch (error) {
-            console.warn('A save source failed', error);
-          }
+        return running() && write(snapshot());
+      },
+
+      sync() {
+        const current = readKey(storage, SAVE_KEY);
+        if (!behind(current)) return;
+        // Only the menu can swap saves. Data this build cannot read is left where it is.
+        const newer = running() ? null : parseSave(current);
+        if (!newer) {
+          set({ movedOn: true });
+          return;
         }
-        return write(next);
+        known = current;
+        set({ save: newer, hasSave: true, movedOn: true, prompt: null, questSummary: null });
       },
 
       addSaveSource(source) {
@@ -91,7 +139,7 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
       updateSettings(patch) {
         const current = get().settings;
         const settings = readSettings({ ...current, ...patch }, current);
-        set({ settings, storageOk: writeKey(storage, SETTINGS_KEY, serializeSettings(settings)) });
+        set({ settings, settingsOk: writeKey(storage, SETTINGS_KEY, serializeSettings(settings)) });
         return settings;
       },
 
