@@ -1,8 +1,11 @@
-import { HalfFloatType, PerspectiveCamera, Scene, WebGLRenderTarget } from 'three';
+import { HalfFloatType, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget } from 'three';
 import type { DebugApi, GameContext, GameHandle, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
+import { createSnowballThrowing } from '../activities/snowballs';
+import { trackSnowfolk } from '../activities/snowfolkTargets';
 import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
 import { createDialogueStage, createNpcs } from '../npc';
+import { roster } from '../npc/roster';
 import { createPhysics } from '../physics';
 import { createCameraRig, createPlayer } from '../player';
 import { createQuests } from '../quests';
@@ -21,7 +24,14 @@ const mark = (name: string) => performance.mark(`frost:${name}`);
 
 export interface Game {
   handle: GameHandle;
-  debug: DebugApi;
+  debug: GameDebug;
+}
+
+export interface GameDebug extends DebugApi {
+  rendererMemory(): Readonly<{ geometries: number; textures: number; programs: number }>;
+  lampIntensity(x: number, z: number): number;
+  snowfolkPosition(id: string): Vec3 | null;
+  snowballState(): Readonly<{ throws: number; hits: number; target: string | null; position: Vec3 | null }>;
 }
 
 export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
@@ -38,8 +48,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const materials = createMaterials(renderer, quality);
   const lights = createLights(scene, camera, quality);
   const physics = await createPhysics();
+  mark('physics');
   const context: GameContext = { scene, camera, renderer, events, materials, lights, physics, quality, random };
-
   mark('foundation');
 
   // World building blocks the page, so let the loading screen paint first.
@@ -58,12 +68,14 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   scene.add(world.root);
   mark('world');
   physics.addColliders(world.colliders);
+  mark('colliders');
 
   const pip = createSnowfolk(materials, gameStore.getState().save.look);
   scene.add(pip.root);
-  const player = createPlayer(context, world, pip);
+  const player = createPlayer(context, world, pip, true);
   const rig = createCameraRig(context, player);
   const view = createView(context, world, player);
+  mark('view');
 
   const meter = createFrameMeter(renderer);
   const interactions = createInteractions(events, player, () => player.takeInteract(), () => gameStore.getState().phase === 'playing');
@@ -107,6 +119,21 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   let fixedView = params.get('view');
   let freeCamera = false;
   let frozen: number | null = params.has('freeze') ? Number(params.get('freeze')) : null;
+  const shots = { throws: 0, hits: 0, target: null as string | null, position: null as Vec3 | null };
+  const canThrow = () => gameStore.getState().phase === 'playing' && npcs.speaker === null
+    && fixedView === null && !freeCamera && frozen === null;
+  const thrower = createSnowballThrowing({ ...context, canPlay: canThrow,
+    reducedMotion: () => gameStore.getState().settings.reducedMotion }, {
+    canvas, camera, player, groundHeight: world.groundHeight, aimingFreely: () => player.aimingFreely,
+    castStatic: (from, direction, distance, radius) => physics.sphereCastDistance(from, direction, distance, radius),
+    onThrow() { shots.throws++; pip.play('throw'); },
+    onHit(hit) {
+      shots.hits++;
+      shots.target = hit.target;
+      shots.position = hit.position;
+    },
+  });
+  const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight);
 
   const setPhase = (phase: Phase) => {
     gameStore.setState({ phase });
@@ -114,6 +141,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     const playing = phase === 'playing' && fixedView === null;
     player.setEnabled(playing);
     rig.setEnabled((phase === 'playing' || phase === 'paused') && fixedView === null && !freeCamera);
+    if (playing && !freeCamera) thrower.start();
+    else if (phase !== 'paused') thrower.stop();
     events.emit('pause', { paused: phase === 'paused' });
   };
 
@@ -151,6 +180,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       nextWave = time + 14;
     }
     if (phase !== 'paused') for (const system of systems) system.update(dt, time);
+    if (phase === 'playing') {
+      moveTargets();
+      thrower.update(dt, time);
+    }
     world.update(dt, time);
     if (!freeCamera) {
       if (fixedView !== null) aim(fixedView, 0);
@@ -200,6 +233,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   renderer.setRenderTarget(target);
   const compiled = renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(null);
+  mark('shaders-queued');
   await compiled;
   target.dispose();
   mark('shaders');
@@ -213,7 +247,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     tick();
   });
 
-  const debug: DebugApi = {
+  const debug: GameDebug = {
     ready,
     views: () => [...world.views.keys()],
     showView(name) {
@@ -224,6 +258,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     },
     setCamera(position, target, fov = 50) {
       freeCamera = true;
+      thrower.stop();
       rig.setEnabled(false);
       camera.position.set(...position);
       camera.lookAt(...target);
@@ -234,6 +269,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       fixedView = null;
       freeCamera = false;
       player.teleport(position, heading ?? player.heading);
+      thrower.clear();
       rig.snap();
       setPhase('playing');
     },
@@ -246,6 +282,21 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     save: () => structuredClone(gameStore.getState().save),
     load: (data: SaveData) => gameStore.setState({ save: loadSave(JSON.stringify(data)) }),
     measure: (seconds) => meter.measure(seconds),
+    rendererMemory: () => ({ ...renderer.info.memory, programs: renderer.info.programs?.length ?? 0 }),
+    lampIntensity(x, z) {
+      let total = 0;
+      for (const light of scene.children) {
+        if (light instanceof PointLight && Math.hypot(light.position.x - x, light.position.z - z) < 1) {
+          total += light.intensity;
+        }
+      }
+      return total;
+    },
+    snowfolkPosition(id) {
+      const person = roster.get(id);
+      return person ? [person.x, world.groundHeight(person.x, person.z), person.z] : null;
+    },
+    snowballState: () => ({ ...shots, position: shots.position && [...shots.position] }),
   };
   return { handle, debug };
 }

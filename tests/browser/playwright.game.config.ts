@@ -2,11 +2,11 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'game.spec.ts',
+  testMatch: process.env.FROST_TITLE_TIMING === '1' ? 'title.spec.ts' : 'game.spec.ts',
   outputDir: './test-results/game',
   globalSetup: './start-game.ts',
   fullyParallel: true,
-  workers: 2,
+  workers: 3,
   globalTimeout: 59_000,
   timeout: 45_000,
   expect: { timeout: 8_000 },
