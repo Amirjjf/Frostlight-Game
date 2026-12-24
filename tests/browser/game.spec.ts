@@ -238,7 +238,9 @@ test('aims and lands snowballs with both mouse modes and reserves the capture cl
   await expect.poll(() => shots(page)).toMatchObject({ throws: 2, hits: 2, target: null });
   const [, y, z] = (await shots(page)).position!;
   expect(y).toBeGreaterThan(0.3);
-  expect(z).toBeCloseTo(-4.7, 1);
+  // The fence or the trunk of the Great Tree, both ahead of Pip.
+  expect(z).toBeGreaterThan(-9.2);
+  expect(z).toBeLessThan(-4);
 
   await page.keyboard.press('Escape');
   await expect(pause(page)).toBeVisible();
