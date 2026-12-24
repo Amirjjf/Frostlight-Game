@@ -15,6 +15,10 @@ export function createFrameMeter(renderer: WebGLRenderer) {
       if (samples && last) samples.push(now - last);
       last = now;
     },
+    end() {
+      // With VSync disabled, wait for the GPU during benchmarks so queued submissions cannot inflate FPS.
+      if (samples) gl.finish();
+    },
     async measure(seconds: number): Promise<FrameStats> {
       samples = [];
       last = 0;

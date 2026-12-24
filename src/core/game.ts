@@ -60,13 +60,14 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   gameStore.getState().addSaveSource(() => ({ position: player.position.toArray() }));
 
   let fixedView = params.get('view');
+  let freeCamera = false;
   let frozen: number | null = params.has('freeze') ? Number(params.get('freeze')) : null;
 
   const setPhase = (phase: Phase) => {
     gameStore.setState({ phase });
     const playing = phase === 'playing' && fixedView === null;
     player.setEnabled(playing);
-    rig.setEnabled((phase === 'playing' || phase === 'paused') && fixedView === null);
+    rig.setEnabled((phase === 'playing' || phase === 'paused') && fixedView === null && !freeCamera);
     events.emit('pause', { paused: phase === 'paused' });
   };
 
@@ -102,9 +103,12 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     meter.begin(now);
     if (phase !== 'paused') for (const system of systems) system.update(dt, time);
     world.update(dt, time);
-    if (fixedView !== null) aim(fixedView, 0);
-    else if (phase === 'menu') aim('menu', gameStore.getState().settings.reducedMotion ? 0 : time);
+    if (!freeCamera) {
+      if (fixedView !== null) aim(fixedView, 0);
+      else if (phase === 'menu') aim('menu', gameStore.getState().settings.reducedMotion ? 0 : time);
+    }
     view.render(dt);
+    meter.end();
   };
 
   // `?quality=` wins over the stored level until the player picks another one.
@@ -155,15 +159,27 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     showView(name) {
       if (!world.views.has(name)) throw new Error(`Unknown view ${name}`);
       fixedView = name;
+      freeCamera = false;
       setPhase('playing');
+    },
+    setCamera(position, target, fov = 50) {
+      freeCamera = true;
+      rig.setEnabled(false);
+      camera.position.set(...position);
+      camera.lookAt(...target);
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
     },
     teleport(position, heading) {
       fixedView = null;
+      freeCamera = false;
       player.teleport(position, heading ?? player.heading);
       rig.snap();
       setPhase('playing');
     },
     playerPosition: () => player.position.toArray(),
+    playerMotion: () => ({ ...player.motion }),
+    quality: () => currentQuality,
     setQuality: useQuality,
     setRestoration: (district, value) => lights.setRestoration(district, value, 0),
     freeze: (at) => void (frozen = at),

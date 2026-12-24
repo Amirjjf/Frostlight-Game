@@ -277,8 +277,13 @@ export interface DebugApi {
   readonly ready: Promise<void>;
   views(): string[];
   showView(name: string): void;
+  /** Override the camera until showView or teleport is called. */
+  setCamera(position: Vec3, target: Vec3, fov?: number): void;
   teleport(position: Vec3, heading?: number): void;
   playerPosition(): Vec3;
+  playerMotion(): Motion;
+  /** Quality last applied through the game handle. */
+  quality(): QualityLevel;
   setQuality(quality: QualityLevel): void;
   setRestoration(district: DistrictId, value: number): void;
   freeze(time: number | null): void;
