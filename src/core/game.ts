@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene } from 'three';
+import { HalfFloatType, PerspectiveCamera, Scene, WebGLRenderTarget } from 'three';
 import type { DebugApi, GameContext, GameHandle, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
 import { createSnowfolk } from '../character';
 import { createNpcs } from '../npc';
@@ -15,12 +15,16 @@ import { createRandom } from './random';
 
 const DEFAULT_SEED = 1224;
 
+/** Startup timings, readable in the browser's performance panel and by the measuring tools. */
+const mark = (name: string) => performance.mark(`frost:${name}`);
+
 export interface Game {
   handle: GameHandle;
   debug: DebugApi;
 }
 
 export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
+  mark('begin');
   const params = new URLSearchParams(location.search);
   const settings = gameStore.getState().settings;
   const quality = (params.get('quality') as QualityLevel | null) ?? settings.quality;
@@ -35,10 +39,13 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const physics = await createPhysics();
   const context: GameContext = { scene, camera, renderer, events, materials, lights, physics, quality, random };
 
+  mark('foundation');
+
   // World building blocks the page, so let the loading screen paint first.
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
   const world = await buildWorld({ materials, lights, quality, random });
   scene.add(world.root);
+  mark('world');
   physics.addColliders(world.colliders);
 
   const pip = createSnowfolk(materials, gameStore.getState().save.look);
@@ -52,12 +59,27 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const npcs = createNpcs(context, world, player, interactions);
   const quests = createQuests(context, world, interactions);
   const systems: System[] = [player, physics, pip, npcs, quests, interactions, lights, rig, view];
+  let time = 0;
   const spawn = (position?: Vec3) => {
     const start = world.spots.get('start');
     player.teleport(position ?? start?.position ?? [0, 0, 0], start?.facing ?? 0);
     rig.snap();
   };
   spawn();
+
+  /** On the title screen Pip stands in the lamplight beside the menu and looks at the viewer. */
+  let nextWave = 0;
+  const greet = () => {
+    const view = world.views.get('menu');
+    if (!view) return;
+    const [x, , z] = view.position;
+    const ahead = Math.atan2(view.target[0] - x, view.target[2] - z);
+    // Just right of the picture's centre, so the menu never covers Pip.
+    const toPip = ahead - 0.05;
+    const at: Vec3 = [x + Math.sin(toPip) * 5.9, 0, z + Math.cos(toPip) * 5.9];
+    player.teleport(at, toPip + Math.PI - 0.3);
+    nextWave = time + 2.5;
+  };
 
   gameStore.getState().addSaveSource(() => ({ position: player.position.toArray() }));
 
@@ -67,6 +89,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
 
   const setPhase = (phase: Phase) => {
     gameStore.setState({ phase });
+    if (phase === 'menu' || fixedView === 'menu') greet();
     const playing = phase === 'playing' && fixedView === null;
     player.setEnabled(playing);
     rig.setEnabled((phase === 'playing' || phase === 'paused') && fixedView === null && !freeCamera);
@@ -94,7 +117,6 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   addEventListener('resize', resize);
   resize();
 
-  let time = 0;
   let last = performance.now();
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
@@ -103,6 +125,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     const dt = phase === 'paused' || frozen !== null ? 0 : real;
     time = frozen ?? time + dt;
     meter.begin(now);
+    if (phase === 'menu' && time > nextWave) {
+      pip.play('wave');
+      nextWave = time + 14;
+    }
     if (phase !== 'paused') for (const system of systems) system.update(dt, time);
     world.update(dt, time);
     if (!freeCamera) {
@@ -144,14 +170,22 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     },
   };
 
+  mark('systems');
   // Shaders are compiled before the first visible frame, so the game does not stutter as things come into view.
-  await renderer.compileAsync(scene, camera);
+  // three.js builds other programs for the screen than for a render target, and the game draws into a target.
+  const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+  renderer.setRenderTarget(target);
+  const compiled = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  await compiled;
+  target.dispose();
+  mark('shaders');
   if (params.has('play') && fixedView === null) handle.start(false);
   else setPhase(fixedView === null ? 'menu' : 'playing');
   renderer.setAnimationLoop(frame);
   const ready = new Promise<void>((resolve) => {
     let left = 3;
-    const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : resolve());
+    const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : (mark('ready'), resolve()));
     tick();
   });
 

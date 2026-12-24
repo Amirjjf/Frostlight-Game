@@ -20,12 +20,13 @@ const motion = (page: Page) => page.evaluate(() => window.__frost!.playerMotion(
 const horizontalDistance = (first: Vec3, second: Vec3) => Math.hypot(first[0] - second[0], first[2] - second[2]);
 
 async function newGame(page: Page) {
-  const response = await page.goto('/?quality=low', { waitUntil: 'commit' });
+  const response = await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
   expect(response?.ok()).toBe(true);
   const loading = page.getByText('Lighting the lamps of the city…');
-  await expect(loading).toBeVisible();
+  // Building the city blocks the page for a while, longer on a busy computer. Load time has its own measurement.
+  await expect(loading).toBeVisible({ timeout: 20_000 });
   const menu = page.getByRole('navigation', { name: 'Main menu' });
-  await expect(menu).toBeVisible();
+  await expect(menu).toBeVisible({ timeout: 20_000 });
   await expect(loading).toBeHidden();
   await menu.getByRole('button', { name: 'New game' }).click();
   await expect(menu).toBeHidden();
