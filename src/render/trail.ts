@@ -1,4 +1,4 @@
-import { DataTexture, LinearFilter, RedFormat, Vector3 } from 'three';
+import { DataTexture, LinearFilter, RedFormat, Uniform, Vector3 } from 'three';
 import type { Player, WorldBuild } from '../contracts';
 
 const size = 256, density = 16, stride = 0.34, lifetime = 14;
@@ -9,6 +9,7 @@ export class SnowTrail {
   private readonly field = new Uint8Array(size * size);
   readonly texture = new DataTexture(this.field, size, size, RedFormat);
   readonly centre = new Vector3();
+  readonly visible = new Uniform(false);
   private readonly steps = Array.from({ length: 96 }, () => ({
     x: 0, z: 0, dx: 0, dz: 0, life: 0,
   }));
@@ -17,7 +18,7 @@ export class SnowTrail {
   private z = 0;
   private walking = false;
   private elapsed = 0;
-  private active = false;
+  private enabled = true;
 
   constructor() {
     this.texture.magFilter = this.texture.minFilter = LinearFilter;
@@ -25,7 +26,18 @@ export class SnowTrail {
     this.texture.needsUpdate = true;
   }
 
+  setEnabled(enabled: boolean) {
+    if (enabled === this.enabled) return;
+    this.enabled = enabled;
+    this.walking = this.visible.value = false;
+    this.elapsed = 0;
+    for (const step of this.steps) step.life = 0;
+    this.field.fill(128);
+    this.texture.needsUpdate = true;
+  }
+
   update(dt: number, player: Pick<Player, 'position' | 'motion'>, world: Pick<WorldBuild, 'groundKind'>) {
+    if (!this.enabled) return;
     const { x, y, z } = player.position;
     const distance = Math.hypot(x - this.x, z - this.z);
     let dirty = false;
@@ -50,16 +62,16 @@ export class SnowTrail {
       }
     }
     this.elapsed += dt;
-    if (!dirty && (!this.active || this.elapsed < 0.2)) return;
+    if (!dirty && (!this.visible.value || this.elapsed < 0.2)) return;
     this.centre.set(Math.round(x * density) / density, dirty ? y : this.centre.y, Math.round(z * density) / density);
     this.field.fill(128);
-    this.active = false;
+    this.visible.value = false;
     for (let i = 0; i < this.steps.length; i++) {
       const step = this.steps[i];
       if (step.life <= 0) continue;
       step.life -= Math.min(this.elapsed, 0.2);
       if (step.life <= 0) continue;
-      this.active = true;
+      this.visible.value = true;
       const cx = (step.x - this.centre.x) * density + size / 2 - 0.5;
       const cz = (step.z - this.centre.z) * density + size / 2 - 0.5;
       const side = i % 2 ? 1.55 : -1.55;

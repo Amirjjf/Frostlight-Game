@@ -49,6 +49,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const unmount = !study && params.has('lookdev') ? mountLookdev(context, world) : null;
 
   let current = presets[context.quality];
+  library?.trail.setEnabled(!study && current !== presets.low);
   const previousAutoClear = renderer.autoClear;
   const feet = study?.feet ?? player.position;
   let post = createPost(renderer, scene, camera, current, feet);
@@ -70,8 +71,8 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   return {
     update(dt, time) {
       study?.update(dt, time);
+      library?.trail.update(dt, player, world);
       library?.update(time);
-      if (!study) library?.trail.update(dt, player, world);
       let sum = 0;
       for (let i = 0; i < districts.length; i++) sum += lights.getRestoration(districts[i]);
       sky.update(time, sum / districts.length);
@@ -91,6 +92,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     setQuality(level) {
       if (current === presets[level]) return;
       current = presets[level];
+      library?.trail.setEnabled(!study && current !== presets.low);
       post.dispose();
       post = createPost(renderer, scene, camera, current, feet);
       moon.configure(current);

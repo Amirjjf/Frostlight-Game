@@ -109,7 +109,8 @@ export interface SnowfolkLook {
   prop?: 'basket' | 'lantern' | 'broom' | 'parcel' | 'mug' | 'telescope' | 'wrench';
 }
 
-export type Gesture = 'wave' | 'nod' | 'talk' | 'cheer' | 'point' | 'think' | 'throw' | 'pickup' | 'work';
+export type Gesture = 'wave' | 'nod' | 'talk' | 'cheer' | 'point' | 'think' | 'throw' | 'pickup' | 'work'
+  | 'sweep' | 'warm';
 export type Mood = 'neutral' | 'happy' | 'sad' | 'surprised' | 'curious';
 
 export interface Motion {

@@ -8,6 +8,7 @@ import { Tail } from './tail';
 
 const duration: Record<Gesture, number> = {
   wave: 1.53, nod: 0.8, talk: 1.7, cheer: 1.48, point: 1.4, think: 2.15, throw: 0.82, pickup: 1.1, work: 1.72,
+  sweep: 1.8, warm: 1.8,
 };
 const pulse = (t: number, start: number, end: number) => soften((t - start) * 2.3) * soften((end - t) * 2.3);
 
@@ -88,7 +89,11 @@ export class Movement {
     const breathe = sin(t * 2.81) * (1 - move);
 
     this.age += dt;
-    const g = this.gesture, age = this.age;
+    // Existing work routines can keep their cadence when carrying a prop.
+    let g = this.gesture;
+    if (g === 'work' && look.prop === 'broom') g = 'sweep';
+    if (g === 'work' && look.prop === 'mug') g = 'warm';
+    const age = this.age;
     const active = soften(age / 0.173) * soften((duration[g] - age) / 0.243);
     const cheer = g === 'cheer' ? active : 0;
     const talk = g === 'talk' ? active * (0.5 + 0.5 * sin(age * 21)) : 0;
@@ -103,7 +108,8 @@ export class Movement {
     crystal.position.set(drift, fall, 0.68 + 0.04 * sin(clock * 2.67));
     crystal.rotation.set(0.35 * sin(clock * 3), clock * 1.65, clock * 2.2);
     crystal.scale.setScalar(Math.max(0.0001, flake));
-    const warm = idle * pulse(clock, 18, 21.3);
+    const warm = idle * pulse(clock, 18, 21.3) + (g === 'warm' ? active : 0);
+    const sweep = g === 'sweep' ? active * sin(7.5 * age) : 0;
     const tilt = 0.11 * turn + roll;
     const scale = 1 + breathe * 0.009 + (step - 0.5) * (walk * 0.052 + run * 0.041)
       - 0.118 * tuck + 0.115 * stretch - 0.232 * land + 0.048 * cheer * sin(age * 14) - bend * 0.22;
@@ -111,7 +117,7 @@ export class Movement {
     base.position.set(0.044 * stride * move, bob + 0.031 * abs(tilt), 0);
     base.rotation.set(0.04 * walk + 0.026 * run, -0.128 * walk * cos(this.phase), -0.48 * tilt);
     chest.rotation.set(0.167 * run + 0.139 * skate + bend + 0.049 * warm + breathe * 0.017,
-      (g === 'throw' ? 0.67 * active * (2 * soften((age - 0.22) / 0.25) - 1) : 0) + 0.073 * stride * move,
+      (g === 'throw' ? 0.67 * active * (2 * soften((age - 0.22) / 0.25) - 1) : 0) + 0.073 * stride * move + 0.14 * sweep,
       -0.58 * tilt + 0.021 * breathe - 0.042 * adjust);
     face.update(r, blend, t, talk, cheer, Math.max(warm, land, tuck));
 
@@ -138,7 +144,7 @@ export class Movement {
       pom[2] - 0.022 - 0.043 * run + 0.024 * breathe);
     for (let i = 0; i < 2; i++) {
       this.arms[i].update(r, dt, t, sin(this.phase - 0.37) * move * (1 - run * 0.81), run, skate, air,
-        turn, adjust, warm, lift, g, active, age, i === 1 && !!look.prop);
+        turn, adjust, warm, lift, g, active, age, look.prop);
     }
     if (look.wrap === 'scarf') this.scarf.update(r, dt, t, speed, turn, m.verticalSpeed, tilt);
   }

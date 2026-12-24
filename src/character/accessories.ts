@@ -40,7 +40,9 @@ const rounded = (x: number) => Math.sign(x) * sqrt(sqrt(abs(x)));
 
 export function carry(g: Sculpt, r: Rig, prop: SnowfolkLook['prop']) {
   if (!prop) return;
-  const x = shoulder + upper + lower, y = 0.527, z = 0.064;
+  // Put the mug handle through the mitten, leaving the other side free
+  // for the second hand to cup the cocoa.
+  const x = shoulder + upper + lower - (prop === 'mug' ? 0.118 : 0), y = 0.527, z = 0.064;
   const at = (u: number, v: number, w = 0): Vec3 => [x + u, y + v, z + w];
   function sweep(dye: string, a: Vec3, b: Vec3, rad: number, end = rad) {
     const start: Vec3 = [a[0], a[1] - 0.001, a[2] - 0.001];
@@ -80,11 +82,11 @@ export function carry(g: Sculpt, r: Rig, prop: SnowfolkLook['prop']) {
       }
     }
   } else if (prop === 'mug') {
-    sweep('#aa2632', at(0, -0.066, 0.118), at(0, 0.081, 0.118), 0.077, 0.086);
-    sweep('#ffeecc', at(0, 0.077, 0.118), at(0, 0.093, 0.118), 0.089);
-    g.pebble(r.prop, '#562b27', Finish.Coal, at(0, 0.093, 0.118), [0.074, 0.005, 0.074], 12);
-    g.tube(r.prop, '#aa2632', Finish.Brass, [at(0.06, 0.065, 0.118), at(0.132, 0.058, 0.118),
-      at(0.131, -0.036, 0.118), at(0.058, -0.042, 0.118)], 0.018);
+    sweep('#aa2632', at(0, -0.066, 0.026), at(0, 0.081, 0.026), 0.077, 0.086);
+    sweep('#ffeecc', at(0, 0.077, 0.026), at(0, 0.093, 0.026), 0.089);
+    g.pebble(r.prop, '#562b27', Finish.Coal, at(0, 0.093, 0.026), [0.074, 0.005, 0.074], 12);
+    g.tube(r.prop, '#aa2632', Finish.Brass, [at(0.06, 0.065, 0.026), at(0.132, 0.058, 0.026),
+      at(0.131, -0.036, 0.026), at(0.058, -0.042, 0.026)], 0.018);
   } else if (prop === 'telescope') {
     sweep(brass, at(0, -0.009, -0.126), at(0, 0.104, 0.384), 0.038, 0.084);
     sweep(iron, at(0, 0.091, 0.315), at(0, 0.109, 0.389), 0.092);

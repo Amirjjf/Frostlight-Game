@@ -2,7 +2,7 @@ import { Bone, Skeleton } from 'three';
 import type { Vec3 } from '../contracts';
 
 export const sides = [-1, 1] as const;
-export const shoulder = 0.278;
+export const shoulder = 0.255;
 export const upper = 0.184;
 export const lower = 0.183;
 export const eyeX = 0.124;

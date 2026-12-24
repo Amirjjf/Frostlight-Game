@@ -99,7 +99,7 @@ export class WinterMaterials implements MaterialLibrary {
     material.name = key;
     patch(material, id, {
       finishTile: new Uniform(texture), tileRate: new Uniform(scale), treeLight: this.treeLight,
-      tracks: new Uniform(this.trail.texture), tracksCentre: new Uniform(this.trail.centre),
+      tracks: new Uniform(this.trail.texture), tracksCentre: new Uniform(this.trail.centre), showTracks: this.trail.visible,
     }, surfaceHeader, surfaceDetail(id), surfaceLight(id));
     this.cache.set(key, material);
     return material;
