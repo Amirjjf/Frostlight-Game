@@ -1,0 +1,113 @@
+import { HalfFloatType, Uniform, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import {
+  BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass,
+  SMAAEffect, SMAAPreset,
+} from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
+import type { Preset } from './presets';
+import { skyGradient } from './sky';
+
+// Reconstruct the end of the sight line once for every opaque surface, including
+// third-party materials. Sky pixels have untouched far depth.
+function mist(camera: PerspectiveCamera) {
+  return new Effect('WinterMist', /* glsl */ `
+    uniform mat4 inverseLens;
+    uniform mat4 eyeToWorld;
+    ${skyGradient}
+    void mainImage(const in vec4 src, const in vec2 uv, const in float depth, out vec4 dst) {
+      dst = src;
+      if (depth >= 1.0) return;
+      vec4 view = inverseLens * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+      vec3 ray = mat3(eyeToWorld) * (view.xyz / view.w);
+      vec3 endPoint = eyeToWorld[3].xyz + ray;
+      float metres = length(ray);
+      vec3 direction = ray / max(metres, 0.001);
+      float lake = 1.0 - smoothstep(25.0, 50.0, length(endPoint.xz - vec2(10.0, -95.0)));
+      float low = exp2(-max(0.0, endPoint.y) * 0.45);
+      float density = 0.009 + low * (0.004 + 0.014 * lake);
+      float optical = max(0.0, metres - 3.0) * density;
+      float veil = 1.0 - exp2(-optical * (0.55 + optical));
+      float distanceFade = 1.0 - smoothstep(85.0, 170.0, metres);
+      vec3 tint = nightSky(direction) + vec3(0.018, 0.038, 0.078) * low * (0.6 + lake) * distanceFade;
+      dst.rgb = mix(src.rgb, tint, veil);
+    }
+  `, {
+    attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
+    uniforms: new Map([
+      ['inverseLens', new Uniform(camera.projectionMatrixInverse)],
+      ['eyeToWorld', new Uniform(camera.matrixWorld)],
+    ]),
+  });
+}
+
+// A single, hue-preserving filmic shoulder. Leave the low end nearly linear
+// so midnight blues survive, roll bright filament cores towards warm white.
+const finish = /* glsl */ `
+  void mainImage(const in vec4 src, const in vec2 uv, out vec4 dst) {
+    vec3 c = max(src.rgb, vec3(0.0));
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c *= mix(vec3(0.966, 0.992, 1.038), vec3(1.055, 1.008, 0.96), smoothstep(0.07, 0.95, luma));
+    c += vec3(0.0015, 0.0025, 0.007) * (1.0 - smoothstep(0.0, 0.08, luma));
+    float peak = max(c.r, max(c.g, c.b));
+    float over = max(0.0, peak - 0.56);
+    float shoulder = 0.56 + 0.44 * over / (0.44 + over);
+    c *= min(1.0, shoulder / max(peak, 0.0001));
+    c = mix(c, vec3(shoulder), 0.64 * over / (over + 5.0));
+    vec2 p = uv - 0.5;
+    c *= 1.0 - 0.14 * smoothstep(0.06, 0.5, dot(p, p));
+    dst = vec4(c, src.a);
+  }
+`;
+
+export function createPost(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, preset: Preset) {
+  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, stencilBuffer: false });
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = preset.aoSamples ? new N8AOPostPass(scene, camera) : null;
+  if (ao) {
+    // The snow points never write depth. Avoid two extra transparency renders.
+    ao.autoDetectTransparency = false;
+    Object.assign(ao.configuration, {
+      transparencyAware: false, gammaCorrection: false, depthMips: false,
+      halfRes: true, aoRadius: 0.62, distanceFalloff: 0.55, intensity: 1.65,
+      aoSamples: preset.aoSamples, denoiseSamples: 6, denoiseRadius: 8, denoiseIterations: 1,
+    });
+    // n8ao 2.1 samples single-level targets inside a divergent blur loop.
+    // Explicit LOD avoids undefined implicit gradients on ANGLE/D3D11.
+    const blur = ao.standardDenoiseMaterial;
+    blur.fragmentShader = blur.fragmentShader
+      .replace('texture2D(tDiffuse, uv + offset)', 'textureLod(tDiffuse, uv + offset, 0.0)')
+      .replace('texture2D(sceneDepth, uv + offset)', 'textureLod(sceneDepth, uv + offset, 0.0)');
+    composer.addPass(ao);
+  }
+  composer.addPass(new EffectPass(camera, mist(camera)));
+
+  const effects: Effect[] = [];
+  if (preset.smaa !== 'off') {
+    const modes = { medium: SMAAPreset.MEDIUM, high: SMAAPreset.HIGH, ultra: SMAAPreset.ULTRA };
+    effects.push(new SMAAEffect({ preset: modes[preset.smaa] }));
+  }
+  if (preset.bloomLevels) {
+    effects.push(new BloomEffect({
+      blendFunction: BlendFunction.ADD, luminanceThreshold: 1.45, luminanceSmoothing: 0.36,
+      mipmapBlur: true, levels: preset.bloomLevels, intensity: 0.42, radius: 0.69,
+    }));
+  }
+  effects.push(new Effect('WinterFilm', finish, { blendFunction: BlendFunction.SRC }));
+  const finalPass = new EffectPass(camera, ...effects);
+  finalPass.dithering = true; // Three applies this after the final sRGB transform.
+  composer.addPass(finalPass);
+  return {
+    render: (dt: number) => composer.render(dt),
+    resize: (width: number, height: number) => composer.setSize(width, height, false),
+    dispose() {
+      // Pass.dispose handles top-level textures, materials and targets, but
+      // n8ao 2.1 also keeps these resources inside fullscreen triangle wrappers.
+      ao?.depthMipAtlas.dispose();
+      ao?.depthDownsampleQuad?.dispose();
+      ao?.effectShaderQuad.dispose();
+      ao?.copyQuad.dispose();
+      ao?.accumulationQuad.dispose();
+      composer.dispose();
+    },
+  };
+}

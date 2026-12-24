@@ -1,60 +1,98 @@
-import { ACESFilmicToneMapping, Color, DirectionalLight, FogExp2, HemisphereLight, MeshStandardMaterial, PCFShadowMap, type PerspectiveCamera, type Scene, WebGLRenderer } from 'three';
-import type { DistrictId, GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
+import {
+  NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer,
+  type PerspectiveCamera, type Scene,
+} from 'three';
+import type { GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
+import { CityLights } from './lights';
+import { mountLookdev } from './lookdev';
+import { WinterMaterials } from './materials';
+import { createMoon } from './moon';
+import { createPost } from './post';
+import { presets } from './presets';
+import { districts } from './restoration';
+import { createSky } from './sky';
+import { createSnowfall } from './snowfall';
 
-// Placeholder rendering, replaced by task R1.
-export function createRenderer(canvas: HTMLCanvasElement, _quality: QualityLevel): WebGLRenderer {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.toneMapping = ACESFilmicToneMapping;
+export function createRenderer(canvas: HTMLCanvasElement, quality: QualityLevel): WebGLRenderer {
+  const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = NoToneMapping;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, presets[quality].pixelRatio));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   return renderer;
 }
 
 export function createMaterials(_renderer: WebGLRenderer, _quality: QualityLevel): MaterialLibrary {
-  const cache = new Map<string, MeshStandardMaterial>();
-  const get = (key: string, make: () => MeshStandardMaterial) => {
-    const found = cache.get(key) ?? make();
-    cache.set(key, found);
-    return found;
-  };
-  return {
-    surface: (id, options) => get(`s${id}${JSON.stringify(options)}`, () =>
-      new MeshStandardMaterial({ color: options?.color ?? '#dfe8f5', roughness: 0.8, vertexColors: options?.vertexColors ?? false })),
-    glow: (color, _district, options) => get(`g${color}${options?.intensity}`, () =>
-      new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: options?.intensity ?? 2 })),
-    window: () => get('w', () => new MeshStandardMaterial({ color: '#ffb65c', emissive: '#ffb65c', emissiveIntensity: 1.2 })),
-  };
+  return new WinterMaterials();
 }
 
-export function createLights(scene: Scene, _camera: PerspectiveCamera, _quality: QualityLevel): LightDirector {
-  const values = new Map<DistrictId, number>();
-  scene.add(new HemisphereLight('#5a5fa8', '#2a3354', 1.4));
-  return {
-    addLamp() {},
-    setRestoration: (district, value) => void values.set(district, value),
-    getRestoration: (district) => values.get(district) ?? 0,
-    update() {},
-    dispose() {},
-  };
+export function createLights(scene: Scene, camera: PerspectiveCamera, _quality: QualityLevel): LightDirector {
+  return new CityLights(scene, camera);
 }
 
-export function createView({ scene, camera, renderer }: GameContext, _world: WorldBuild, player: Player): RenderView {
-  scene.background = new Color('#1a1f4a');
-  scene.fog = new FogExp2('#1a1f4a', 0.012);
-  const moon = new DirectionalLight('#a9c0ff', 2);
-  moon.castShadow = true;
-  scene.add(moon, moon.target);
+export function createView(context: GameContext, world: WorldBuild, player: Player): RenderView {
+  const { scene, camera, renderer, lights, materials } = context;
+  const library = materials instanceof WinterMaterials ? materials : null;
+  const director = lights instanceof CityLights ? lights : null;
+  if (director) {
+    library?.connect(director.waves, director.permanent);
+    director.deferred = true;
+  }
+  const moon = createMoon(scene);
+  const sky = createSky(scene, context.random('night-sky'));
+  const snow = createSnowfall(scene, context.random('snowfall'));
+  const unmount = new URLSearchParams(location.search).has('lookdev') ? mountLookdev(context, world) : null;
+
+  let current = presets[context.quality];
+  const previousAutoClear = renderer.autoClear;
+  let post = createPost(renderer, scene, camera, current);
+  let width = renderer.domElement.clientWidth || 300, height = renderer.domElement.clientHeight || 150;
+  let ratio = window.devicePixelRatio;
+  function resize(w: number, h: number, pixelRatio: number) {
+    width = Math.max(2, w);
+    height = Math.max(2, h);
+    ratio = pixelRatio;
+    renderer.setPixelRatio(Math.min(current.pixelRatio, ratio));
+    post.resize(width, height);
+    sky.resize(renderer.domElement.height);
+    snow.resize(renderer.domElement.height, current.snowCount);
+  }
+  moon.configure(current);
+  moon.follow(player.position, true);
+  resize(width, height, ratio);
+
   return {
-    update() {
-      moon.target.position.copy(player.position);
-      moon.position.copy(player.position).add({ x: -20, y: 40, z: -25 });
+    update(_dt, time) {
+      if (library) library.seconds.value = time;
+      let sum = 0;
+      for (let i = 0; i < districts.length; i++) sum += lights.getRestoration(districts[i]);
+      sky.update(time, sum / districts.length);
+      snow.update(time);
     },
-    render: () => renderer.render(scene, camera),
-    resize(width, height, pixelRatio) {
-      renderer.setPixelRatio(pixelRatio);
-      renderer.setSize(width, height, false);
+    render(dt) {
+      director?.place(dt);
+      moon.follow(player.position, dt > 0);
+      post.render(dt);
     },
-    setQuality() {},
-    dispose() {},
+    resize,
+    setQuality(level) {
+      if (current === presets[level]) return;
+      current = presets[level];
+      post.dispose();
+      post = createPost(renderer, scene, camera, current);
+      moon.configure(current);
+      resize(width, height, ratio);
+    },
+    dispose() {
+      unmount?.();
+      if (director) director.deferred = false;
+      post.dispose();
+      renderer.autoClear = previousAutoClear;
+      snow.dispose();
+      sky.dispose();
+      moon.dispose();
+      library?.dispose();
+    },
   };
 }
