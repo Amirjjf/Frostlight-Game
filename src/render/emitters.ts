@@ -36,7 +36,11 @@ export const bulb = /* glsl */ `
   float keep = texture2D(permanent, (address + 128.5) / 256.0).r;
   float power = max(keep, lit(frostAnchor, seed, 0.35));
   float phase = fract(seed + dot(frostAnchor, vec3(0.271, 0.435, 0.196)));
-  totalEmissiveRadiance = diffuseColor.rgb * strength * power * flicker(phase) * (0.82 + phase * 0.36);
+  float facing = max(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0);
+  float core = pow(facing, 28.0);
+  vec3 glass = diffuseColor.rgb * mix(vec3(0.55), vec3(1.0), diffuseColor.rgb);
+  totalEmissiveRadiance = (glass * (0.19 + facing * 0.45) + (0.88 * glass + 1.12) * core)
+    * strength * power * flicker(phase) * (0.82 + phase * 0.36);
   diffuseColor.rgb *= 0.13;
 `;
 
@@ -59,30 +63,49 @@ export const room = /* glsl */ `
   float power = lit(anchor, seed, 0.16);
   vec3 gaze = transformDirectionByInverseViewMatrix(normalize(vViewPosition), viewMatrix);
   vec3 across = normalize(vec3(wall.z + 0.0001, 0.0, -wall.x));
-  vec2 offset = vec2(dot(gaze, across), gaze.y) * 0.17 / (0.44 + abs(dot(gaze, wall)));
+  vec2 offset = vec2(dot(gaze, across), gaze.y) * 0.46 / (0.55 + abs(dot(gaze, wall)));
   vec2 back = pane - offset;
   float edge = max(abs(pane.x - 0.5), abs(pane.y - 0.5));
   float fern = 0.011 * sin(dot(pane, vec2(37.0, 13.0)) + 2.5 * sin(pane.y * 21.0))
     + 0.009 * sin(71.0 * pane.y + 2.1 * sin(58.0 * pane.x));
   float frost = smoothstep(0.397, 0.51, edge + fern + 0.051 * (1.0 - smoothstep(0.0, 0.18, pane.y)));
   float warmth = fract(seed * 19.0 + variant * 0.4);
-  vec3 light = mix(vec3(1.0, 0.285, 0.072), vec3(1.0, 0.59, 0.226), warmth);
-  float pool = 1.0 - smoothstep(0.08, 0.69, length(back - vec2(0.47, 0.55)));
-  float shade = 0.52 + 0.62 * pool;
-  float trim = abs(back.x - 0.5) - 0.26 - 0.105 * sin(back.y * 3.14);
-  float drape = smoothstep(-0.02, 0.012, trim + 0.07 * mod(variant, 3.0));
-  shade *= mix(1.0, 0.23 + 0.095 * sin(back.x * 73.0), drape);
+  float pendant = 1.0 - mod(variant, 2.0);
+  vec2 lamp = back - vec2(0.34 + 0.32 * warmth, 0.42 + 0.17 * seed + 0.13 * pendant);
+  float pool = exp2(-10.0 * dot(lamp, lamp));
+  float spot = exp2(-122.0 * dot(lamp, lamp));
+  vec3 light = mix(vec3(1.0, 0.174, 0.021), vec3(1.0, 0.39, 0.081), pool);
+  light += vec3(0.0, 0.13, 0.076) * spot;
+  float shade = 0.036 + 0.44 * pool + 1.23 * spot;
+  // A warm pendant behind the curtains. The brass lip occludes the
+  // centre of the hot spot, leaving a cone of light below it.
+  float cowl = max(abs(lamp.x) - 0.096 + 0.53 * lamp.y, abs(lamp.y - 0.066) - 0.04);
+  float cord = max(abs(lamp.x) - 0.006, 0.1 - lamp.y);
+  float fixture = 1.0 - smoothstep(-0.006, 0.006, min(cowl, cord));
+  shade *= 1.0 - 0.94 * pendant * fixture;
+  light.g *= 1.0 - 0.37 * pendant * fixture;
+  vec2 cloth = pane - offset * 0.43;
+  float trim = abs(cloth.x - 0.5) - 0.29 - 0.075 * cos(4.2 * (cloth.y - 0.32));
+  float drape = smoothstep(-0.009, 0.009, trim + 0.057 * mod(variant, 3.0));
+  shade *= mix(1.0, 0.21 + 0.093 * sin(trim * 89.0), drape);
 
-  vec2 sill = pane - 0.32 * offset;
+  vec2 sill = pane - 0.13 * offset;
   float x = sill.x - (0.28 + 0.38 * warmth);
   float pot = max(abs(x) - 0.062 - sill.y * 0.11, sill.y - 0.16);
-  float sprig = length(vec2(x * 1.5, sill.y - 0.19)) - 0.105;
+  float sprig = max(abs(x) - 0.57 * (0.38 - sill.y) + 0.024 * fract(sill.y * 15.0), 0.18 - sill.y);
   float candle = max(abs(x) - 0.036, sill.y - 0.265);
   float shape = mod(variant, 2.0) < 1.0 ? min(pot, sprig) : candle;
   float aa = max(fwidth(shape), 0.004);
-  shade *= mix(0.11, 1.0, smoothstep(-aa, aa, min(shape, sill.y - 0.065)));
-  vec3 roomLight = light * shade * strength * power * (0.59 + 0.61 * seed) * flicker(seed);
-  totalEmissiveRadiance = mix(roomLight, roomLight * 0.53 + vec3(0.083, 0.13, 0.22), frost);
-  diffuseColor.rgb *= 0.25 + 0.55 * frost;
+  shade *= mix(0.045, 1.0, smoothstep(-aa, aa, min(shape, sill.y - 0.048)));
+  vec2 flame = vec2(2.5 * x, sill.y - 0.31);
+  float wick = mod(variant, 2.0) * exp2(-485.0 * dot(flame, flame));
+  light = mix(light, vec3(1.0, 0.72, 0.21), wick);
+  shade += 2.4 * wick;
+  vec3 roomLight = light * shade * strength * power * (0.67 + 0.49 * seed) * flicker(seed);
+  float glint = smoothstep(0.69, 0.72, pane.y) * smoothstep(0.58, 0.61, pane.x)
+    * smoothstep(0.66, 0.94, pane.y + 0.25 * offset.y);
+  totalEmissiveRadiance = mix(roomLight, roomLight * 0.46 + vec3(0.033, 0.061, 0.124), frost)
+    + vec3(0.027, 0.068, 0.156) * glint;
+  diffuseColor.rgb *= 0.08 + 0.44 * frost;
   roughnessFactor += 0.36 * frost;
 `;

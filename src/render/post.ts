@@ -1,4 +1,4 @@
-import { HalfFloatType, Uniform, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { HalfFloatType, Uniform, type PerspectiveCamera, type Scene, type Vector3, type WebGLRenderer } from 'three';
 import {
   BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass,
   SMAAEffect, SMAAPreset,
@@ -9,10 +9,11 @@ import { skyGradient } from './sky';
 
 // Reconstruct the end of the sight line once for every opaque surface, including
 // third-party materials. Sky pixels have untouched far depth.
-function mist(camera: PerspectiveCamera) {
+function mist(camera: PerspectiveCamera, feet: Vector3) {
   return new Effect('WinterMist', /* glsl */ `
     uniform mat4 inverseLens;
     uniform mat4 eyeToWorld;
+    uniform vec3 footPosition;
     ${skyGradient}
     void mainImage(const in vec4 src, const in vec2 uv, const in float depth, out vec4 dst) {
       dst = src;
@@ -29,11 +30,16 @@ function mist(camera: PerspectiveCamera) {
       float veil = 1.0 - exp2(-optical * (0.55 + optical));
       float distanceFade = 1.0 - smoothstep(85.0, 170.0, metres);
       vec3 tint = nightSky(direction) + vec3(0.018, 0.038, 0.078) * low * (0.6 + lake) * distanceFade;
-      dst.rgb = mix(src.rgb, tint, veil);
+      // Contact beneath the player on any opaque receiver, including
+      // uneven cobbles and low presets with screen-space AO disabled.
+      vec3 foot = endPoint - footPosition;
+      float contact = exp2(-dot(foot,foot) * 5.2 - abs(foot.y) * 13.0);
+      dst.rgb = mix(src.rgb * (1.0 - vec3(0.88, 0.8, 0.64) * contact), tint, veil);
     }
   `, {
     attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
-    uniforms: new Map([
+    uniforms: new Map<string, Uniform>([
+      ['footPosition', new Uniform(feet)],
       ['inverseLens', new Uniform(camera.projectionMatrixInverse)],
       ['eyeToWorld', new Uniform(camera.matrixWorld)],
     ]),
@@ -41,7 +47,7 @@ function mist(camera: PerspectiveCamera) {
 }
 
 // A single, hue-preserving filmic shoulder. Leave the low end nearly linear
-// so midnight blues survive, roll bright filament cores towards warm white.
+// so midnight blues survive. Compress the peak and retain RGB ratios.
 const finish = /* glsl */ `
   void mainImage(const in vec4 src, const in vec2 uv, out vec4 dst) {
     vec3 c = max(src.rgb, vec3(0.0));
@@ -52,14 +58,13 @@ const finish = /* glsl */ `
     float over = max(0.0, peak - 0.56);
     float shoulder = 0.56 + 0.44 * over / (0.44 + over);
     c *= min(1.0, shoulder / max(peak, 0.0001));
-    c = mix(c, vec3(shoulder), 0.64 * over / (over + 5.0));
     vec2 p = uv - 0.5;
     c *= 1.0 - 0.14 * smoothstep(0.06, 0.5, dot(p, p));
     dst = vec4(c, src.a);
   }
 `;
 
-export function createPost(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, preset: Preset) {
+export function createPost(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, preset: Preset, feet: Vector3) {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, stencilBuffer: false });
   composer.addPass(new RenderPass(scene, camera));
   const ao = preset.aoSamples ? new N8AOPostPass(scene, camera) : null;
@@ -79,7 +84,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
       .replace('texture2D(sceneDepth, uv + offset)', 'textureLod(sceneDepth, uv + offset, 0.0)');
     composer.addPass(ao);
   }
-  composer.addPass(new EffectPass(camera, mist(camera)));
+  composer.addPass(new EffectPass(camera, mist(camera, feet)));
 
   const effects: Effect[] = [];
   if (preset.smaa !== 'off') {

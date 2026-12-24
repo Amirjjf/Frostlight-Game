@@ -83,7 +83,7 @@ export function surfaceDetail(id: SurfaceId) {
 export function surfaceLight(id: SurfaceId) {
   if (id === 'snow' || id === 'snowPacked') return /* glsl */ `
     float grazing = 1.0 - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0.0, 1.0);
-    outgoingLight += vec3(0.025, 0.05, 0.104) * (0.63 + grazing * grazing)
+    outgoingLight += vec3(0.007, 0.012, 0.032) * (0.55 + grazing * grazing)
       + vec3(0.59, 0.76, 0.93) * glitter;
     // Keep even point-blank lamp reflections below the bloom extraction knee.
     float brightest = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);

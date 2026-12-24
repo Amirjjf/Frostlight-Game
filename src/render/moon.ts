@@ -39,10 +39,12 @@ function panorama() {
 
 export function createMoon(scene: Scene) {
   const previous = scene.environment;
+  const previousIntensity = scene.environmentIntensity;
   const environment = panorama();
   scene.environment = environment;
-  const fill = new HemisphereLight('#acb9f1', '#667bb1', 1.25);
-  const moon = new DirectionalLight('#c5dfff', 2.18);
+  scene.environmentIntensity = 0.16;
+  const fill = new HemisphereLight('#b7a5fa', '#7087d4', 0.21);
+  const moon = new DirectionalLight('#a2baff', 0.32);
   moon.name = 'Winter moon';
   moon.castShadow = true;
   scene.add(moon, moon.target, fill);
@@ -84,6 +86,7 @@ export function createMoon(scene: Scene) {
       moon.dispose();
       fill.dispose();
       scene.environment = previous;
+      scene.environmentIntensity = previousIntensity;
       environment.dispose();
     },
   };
