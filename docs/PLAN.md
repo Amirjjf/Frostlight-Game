@@ -1,0 +1,41 @@
+# Plan
+
+Each phase ends with the lead merging, running all checks, playing in a real browser and reviewing screenshots.
+A phase that fails its gate gets another round before the next one starts.
+
+## Phase 1: foundation (lead)
+Scaffold, pinned dependencies, core loop, debug hook, empty modules that satisfy the contracts, test commands.
+**Gate:** build, typecheck and tests pass in the main directory and in every worktree.
+
+## Phase 2: vertical slice
+| Task | Agent | Needs |
+|---|---|---|
+| R1 renderer, quality presets, post chain, sky, fog, moon, material library | codex1 | phase 1 |
+| W1 modelling kit, first three houses, lamp, street test scene | claude2 | phase 1 |
+| P1 physics, controller, camera, on a grey test course | codex2 | phase 1 |
+| U1 store, save, main menu, HUD, visual style of the interface | claude3 | phase 1 |
+| C1 Pip: model, face, knitwear, animation set | codex1 | R1 |
+| W2 Gingerbread Row and Star Square with the Great Tree | claude2 | W1, R1 |
+| P2 browser test harness, screenshot views, performance capture | codex2 | P1 |
+| R2 snowfall, footprints, lamp glow, snow sparkle | codex1 | C1 |
+| V1, V2 visual reviews from screenshots | claude2, codex1 | all above |
+| F1 fixes from the reviews | by owner | V1, V2 |
+
+**Gate:** both reviewers and the lead agree the slice meets the art bible, 60 FPS is measured on the GTX 1660 Ti, and you approve the look.
+The city does not grow before this gate.
+
+## Phase 3: the city
+Merry Market, Lantern Lane, canal and bridges, Mirror Lake with ice, Observatory Hill (claude2, codex1). NPC construction and variants (codex1), routines (claude3). Skating movement and level of detail (codex2).
+**Gate:** the whole loop is walkable, collisions hold, budgets hold in every district.
+
+## Phase 4: story
+Quest engine, dialogue, five quests (claude3). Snowballs, targets, light puzzle, ice trail, beacons (codex2). Restoration waves (codex1). Quest set dressing and secrets (claude2).
+**Gate:** an automated and a manual playthrough finish the story from a fresh save and from a mid-story save.
+
+## Phase 5: finish
+Settings, journal, cosmetics (claude3). Finale staging (claude2, codex1). Completion screen (claude3). Free play afterwards.
+**Gate:** full playthrough with menus, reload and continue.
+
+## Phase 6: quality
+Cross reviews (Claude reviews Codex, Codex reviews Claude), performance pass, at least two visual polish rounds over all named views, bug fixing.
+**Gate:** no known serious bugs, no console errors, measured 60 FPS target or a stated shortfall, all review questions in the art bible answered well.

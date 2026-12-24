@@ -1,0 +1,54 @@
+# Architecture
+
+## Stack
+Vite, strict TypeScript, three.js, `postprocessing` with `n8ao`, Rapier, React and zustand for UI, Vitest, Playwright.
+Versions are pinned by the lead. `three` stays on 0.187.x: `postprocessing` 6.39 does not support 0.188.
+
+## Shape
+```
+index.html            canvas plus #ui root
+src/contracts.ts      interfaces between modules (lead)
+src/core/             game loop, event bus, seeded random, bootstrap, debug hook (lead)
+src/render/           renderer, quality presets, post chain, sky, fog, lights, materials, snowfall, footprints (codex1)
+src/character/        snowfolk construction, animation, cloth motion (codex1)
+src/world/            layout data, building kit, props, vegetation, districts (claude2)
+src/physics/          Rapier world, colliders from world data, triggers (codex2)
+src/player/           input, controller, third-person camera (codex2)
+src/activities/       snowballs, targets, skating, light puzzle, beacons (codex2)
+src/npc/              schedules, greeting, dialogue triggers (claude3)
+src/quests/           quest data and state machine (claude3)
+src/state/            zustand store and local save (claude3)
+src/ui/               menus, HUD, dialogue, journal, settings, ending (claude3)
+tests/                unit, browser, screenshots, performance (codex2)
+```
+
+## Flow
+- `core` builds a `GameContext`, creates each `System`, and calls `update(dt, time)` in a fixed order: input, player, physics, NPCs, activities, world, camera, render.
+- Physics steps at a fixed 60 Hz and interpolates. Rendering runs at display rate.
+- Modules communicate through the typed event bus and the store, not by importing each other's internals.
+- World code describes collisions as plain `ColliderDesc` data. Physics builds them, so the world needs no Rapier.
+- World code registers lamps with `LightDirector`. The director owns the few real lights and gives them to the most important lamps near the camera; the rest glow through emissive materials and light sprites.
+- Every glowing material belongs to a district. One uniform per district drives its restoration from 0 to 1.
+
+## Geometry quality without external models
+A shared modelling kit (rounded boxes, bevelled extrusions, lathes, swept tubes, displaced snow caps) builds merged meshes.
+Repeated parts are instanced with per-instance variation. Ambient occlusion for static geometry is baked into vertex colours at load or build time.
+
+## Budgets at 1080p, "high", GTX 1660 Ti
+| | Limit |
+|---|---|
+| Frame time | 16.6 ms |
+| Draw calls | 350 |
+| Triangles in view | 1.5 million |
+| Real point or spot lights | 8, without shadows |
+| Shadow map | one, 2048, static casters cached |
+| Load to menu | 5 s from a local build |
+
+Presets: low, medium, high, ultra. This machine also has Intel UHD graphics, so every measurement records the GPU name from
+`WEBGL_debug_renderer_info`. A result without it does not count.
+
+## Testing
+- `window.__frost` (see `DebugApi`) exposes teleport, named views, frozen time, stats and state. URL: `?view=square-south&quality=high&seed=1&freeze=1`.
+- Browser tests use that hook and also drive real keyboard and mouse input.
+- The screenshot set covers every named view. The lead passes images to both visual reviewers.
+- Worktrees share the main directory's `node_modules` through normal parent lookup. Do not install in a worktree.

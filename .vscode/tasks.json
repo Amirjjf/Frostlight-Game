@@ -1,0 +1,185 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Start All Workers",
+      "detail": "Open the four Frostlight worker terminals in parallel",
+      "dependsOn": [
+        "Terminal 2 - Claude Opus 5.6 (High) - Worker",
+        "Terminal 3 - Claude Sonnet 5.6 (High) - Worker",
+        "Terminal 4 - Codex GPT-6.3 Astra (High) - Worker",
+        "Terminal 5 - Codex GPT-6.2 Sol (High) - Worker"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Terminal 2 - Claude Opus 5.6 (High) - Worker",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "${workspaceFolder}/.team/runner.py",
+        "--agent",
+        "claude2",
+        "--supervise"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "frostlight-worker",
+        "pattern": {
+          "regexp": "^FROSTLIGHT-PROBLEM (.+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Starting worker",
+          "endsPattern": "^Waiting for tasks"
+        }
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false,
+        "echo": false,
+        "clear": false,
+        "close": false,
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "Terminal 3 - Claude Sonnet 5.6 (High) - Worker",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "${workspaceFolder}/.team/runner.py",
+        "--agent",
+        "claude3",
+        "--supervise"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "frostlight-worker",
+        "pattern": {
+          "regexp": "^FROSTLIGHT-PROBLEM (.+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Starting worker",
+          "endsPattern": "^Waiting for tasks"
+        }
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false,
+        "echo": false,
+        "clear": false,
+        "close": false,
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "Terminal 4 - Codex GPT-6.3 Astra (High) - Worker",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "${workspaceFolder}/.team/runner.py",
+        "--agent",
+        "codex1",
+        "--supervise"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "frostlight-worker",
+        "pattern": {
+          "regexp": "^FROSTLIGHT-PROBLEM (.+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Starting worker",
+          "endsPattern": "^Waiting for tasks"
+        }
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false,
+        "echo": false,
+        "clear": false,
+        "close": false,
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "Terminal 5 - Codex GPT-6.2 Sol (High) - Worker",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "${workspaceFolder}/.team/runner.py",
+        "--agent",
+        "codex2",
+        "--supervise"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "frostlight-worker",
+        "pattern": {
+          "regexp": "^FROSTLIGHT-PROBLEM (.+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Starting worker",
+          "endsPattern": "^Waiting for tasks"
+        }
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false,
+        "echo": false,
+        "clear": false,
+        "close": false,
+        "showReuseMessage": false
+      }
+    }
+  ]
+}
