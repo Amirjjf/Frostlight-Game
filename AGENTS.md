@@ -8,6 +8,7 @@ A cozy 3D browser game: a small snowman restores the Christmas magic of a snowy 
 - `docs/GAME_DESIGN.md`: city map with coordinates, quests, controls, tone.
 - `docs/ARCHITECTURE.md`: modules, ownership, budgets, how to test.
 - `src/contracts.ts`: the interfaces between modules.
+- `docs/VISUAL_REVIEW.md`: how screenshots are judged. Build visible work to pass it.
 - `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/KNOWN_BUGS.md`: phases, settled choices, open bugs.
 
 ## Team

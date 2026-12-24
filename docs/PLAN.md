@@ -18,10 +18,10 @@ Scaffold, pinned dependencies, core loop, debug hook, empty modules that satisfy
 | W2 Gingerbread Row and Star Square with the Great Tree | claude2 | W1, R1 |
 | P2 browser test harness, screenshot views, performance capture | codex2 | P1 |
 | R2 snowfall, footprints, lamp glow, snow sparkle | codex1 | C1 |
-| V1, V2 visual reviews from screenshots | claude2, codex1 | all above |
+| V1, V2 independent visual reviews, see `VISUAL_REVIEW.md` | claude2, codex1 | all above |
 | F1 fixes from the reviews | by owner | V1, V2 |
 
-**Gate:** both reviewers and the lead agree the slice meets the art bible, 60 FPS is measured on the GTX 1660 Ti, and you approve the look.
+**Gate:** the slice passes `VISUAL_REVIEW.md`, including measured 60 FPS on the GTX 1660 Ti, and then the user approves the look.
 The city does not grow before this gate.
 
 ## Phase 3: the city
@@ -37,5 +37,5 @@ Settings, journal, cosmetics (claude3). Finale staging (claude2, codex1). Comple
 **Gate:** full playthrough with menus, reload and continue.
 
 ## Phase 6: quality
-Cross reviews (Claude reviews Codex, Codex reviews Claude), performance pass, at least two visual polish rounds over all named views, bug fixing.
+Cross reviews (Claude reviews Codex, Codex reviews Claude), performance pass, at least two rounds of `VISUAL_REVIEW.md` over all named views, bug fixing.
 **Gate:** no known serious bugs, no console errors, measured 60 FPS target or a stated shortfall, all review questions in the art bible answered well.
