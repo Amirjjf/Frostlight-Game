@@ -84,7 +84,7 @@ async function staticViews(page) {
     { name: 'pip-side', pip: [-1.2, 0, 84], heading: Math.PI / 2, eye: [0, 0.35, 2.35], fov: 40 },
     { name: 'pip-back', pip: [-1.2, 0, 84], heading: Math.PI, eye: [0, 0.35, 2.35], fov: 40 },
     { name: 'pip-mid', pip: [-1.2, 0, 84], heading: 0.5, eye: [1.2, 0.9, 6.3], fov: 45 },
-    { name: 'pip-40m', pip: [2.1, 0, 51], heading: 0.3, eye: [-2.7, 0.4, 40], fov: 30 },
+    { name: 'pip-40m', pip: [2.1, 0, 51], heading: 0.3, eye: [-2.7, 4.5, 40], fov: 30 },
   ];
   // Show Pip on the fully lit street after taking the paired city views.
   views.push(...pipViews.map((view) => ({ ...view, restoration: 1 })));
