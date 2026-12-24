@@ -121,8 +121,37 @@ it('marks only grounded snow travel and lets the prints fade away', () => {
   player.position.z = 4.4;
   trail.update(0.1, player, snow);
   expect(field.some(x => x < 80)).toBe(true);
+  expect(trail.visible.value).toBe(true);
   for (let i = 0; i < 150; i++) trail.update(0.1, player, snow);
   expect(field.every(x => x === 128)).toBe(true);
+  expect(trail.visible.value).toBe(false);
+  trail.texture.dispose();
+});
+
+it('clears tracks on low and resumes from the current foot position', () => {
+  const trail = new SnowTrail();
+  const player = {
+    position: new Vector3(),
+    motion: { speed: 2, turn: 0, grounded: true, verticalSpeed: 0, skating: false },
+  };
+  const step = () => {
+    player.position.z += 0.4;
+    trail.update(0.1, player, { groundKind: () => 'snow' });
+  };
+  step();
+  step();
+  expect(trail.visible.value).toBe(true);
+  trail.setEnabled(false);
+  const version = trail.texture.version;
+  step();
+  step();
+  expect(trail.texture.version).toBe(version);
+  expect(trail.visible.value).toBe(false);
+  trail.setEnabled(true);
+  step();
+  expect(trail.visible.value).toBe(false);
+  step();
+  expect(trail.visible.value).toBe(true);
   trail.texture.dispose();
 });
 

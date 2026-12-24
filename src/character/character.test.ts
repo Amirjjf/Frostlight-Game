@@ -1,8 +1,10 @@
-import { SkinnedMesh, Vector3 } from 'three';
+import { Group, SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Gesture, Snowfolk, SnowfolkLook } from '../contracts';
 import { WinterMaterials } from '../render/materials';
 import { createSnowfolk, PIP } from './index';
+import { Movement } from './movement';
+import { makeRig } from './rig';
 
 function meshes(snowman: Snowfolk) {
   const result: SkinnedMesh[] = [];
@@ -16,6 +18,48 @@ const props: SnowfolkLook['prop'][] = ['basket', 'mug', 'wrench', 'broom', 'lant
 const gestures: Gesture[] = ['cheer', 'wave', 'point', 'work', 'throw', 'talk', 'think', 'pickup', 'nod'];
 
 describe('Pip and the townsfolk', () => {
+  it('hangs the mittens below the elbows and brings them together around a mug', () => {
+    const r = makeRig(), movement = new Movement(), root = new Group();
+    const pose = (prop?: SnowfolkLook['prop']) => {
+      for (let i = 0; i < 36; i++) movement.update(root, r, { ...PIP, prop }, 1 / 60, i / 60);
+      r.bones[r.base].updateMatrixWorld(true);
+    };
+    const position = (bone: number) => r.bones[bone].getWorldPosition(new Vector3());
+    pose();
+    for (const { arm, elbow, hand } of r.arms) {
+      expect(Math.abs(position(arm).x)).toBeLessThan(0.3);
+      expect(position(hand).y).toBeLessThan(position(elbow).y - 0.1);
+    }
+    movement.play('warm');
+    pose('mug');
+    const left = position(r.arms[0].hand), right = position(r.arms[1].hand);
+    expect(left.distanceTo(right)).toBeCloseTo(0.28, 1);
+    expect(left.z).toBeGreaterThan(0.4);
+    expect(right.z).toBeGreaterThan(0.4);
+    // The mug inherits the breathing motion, but not the extra arm reach.
+    const chestScale = r.bones[r.chest].getWorldScale(new Vector3());
+    expect(r.bones[r.prop].getWorldScale(new Vector3()).y).toBeCloseTo(chestScale.y);
+    r.skeleton.dispose();
+  });
+
+  it('sweeps the broom across the ground in front of the apron', () => {
+    const r = makeRig(), movement = new Movement(), root = new Group();
+    const look = { ...PIP, prop: 'broom' } as const;
+    movement.play('sweep');
+    const tip = () => {
+      r.bones[r.base].updateMatrixWorld(true);
+      return new Vector3(-0.041, -0.544, 0).applyMatrix4(r.bones[r.prop].matrixWorld);
+    };
+    for (let i = 0; i < 38; i++) movement.update(root, r, look, 1 / 60, i / 60);
+    const inward = tip();
+    for (let i = 38; i < 66; i++) movement.update(root, r, look, 1 / 60, i / 60);
+    const outward = tip();
+    expect(inward.z).toBeGreaterThan(0.46);
+    expect(outward.x - inward.x).toBeGreaterThan(0.4);
+    expect(Math.max(Math.abs(inward.y), Math.abs(outward.y))).toBeLessThan(0.09);
+    r.skeleton.dispose();
+  });
+
   for (const detail of ['hero', 'npc'] as const) {
     it('keeps ' + detail + ' within budget including the heaviest wardrobe combination', () => {
       const library = new WinterMaterials();

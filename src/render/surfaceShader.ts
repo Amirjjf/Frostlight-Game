@@ -4,6 +4,7 @@ export const surfaceHeader = /* glsl */ `
   uniform sampler2D finishTile;
   uniform float tileRate, treeLight;
   uniform sampler2D tracks;
+  uniform bool showTracks;
   uniform vec3 tracksCentre;
 `;
 
@@ -115,25 +116,34 @@ export function surfaceDetail(id: SurfaceId) {
 
 export function surfaceLight(id: SurfaceId) {
   if (id === 'snow' || id === 'snowPacked') return /* glsl */ `
-    // Mix in linear light. Bring green up through the crossover between
-    // amber direct light and violet sky, then roll towards golden cream.
+    // Pass through near-neutral ivory before the amber core. The blue
+    // channel rolls off with green so the edges don't turn yellow.
     float grazing = 1.0 - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0.0, 1.0);
     outgoingLight += vec3(0.007, 0.015, 0.032) * (0.55 + grazing * grazing);
     float tree = (1.0 - smoothstep(4.0, 13.0, length(frostPosition.xz))) * smoothstep(0.38, 1.0, treeLight);
     outgoingLight += vec3(0.26, 0.15, 0.045) * tree * diffuseColor.rgb * (0.7 + 0.3 * worldN.y);
     float warmth = max(0.0, outgoingLight.r - outgoingLight.b * 0.49);
     float neutral = smoothstep(0.014, 0.116, warmth);
-    float gold = smoothstep(0.08, 0.45, warmth);
-    vec3 cream = mix(vec3(0.92, 0.97, 1.16), vec3(1.0, 0.716, 0.328), gold);
+    float gold = smoothstep(0.085, 0.49, warmth);
+    vec3 cream = mix(vec3(1.0, 0.969, 0.941), vec3(1.0, 0.638, 0.372), gold);
+    cream.b += 0.13 * smoothstep(0.72, 1.45, warmth);
     float value = max(outgoingLight.r, outgoingLight.b * 0.94);
     outgoingLight = mix(outgoingLight, cream * value, neutral);
     outgoingLight.g = max(outgoingLight.g, min(outgoingLight.b, outgoingLight.r) * 0.99);
+    // Broad snowfield bounce on the sides of small snow sculptures and
+    // drift edges. Leave contact at the base and upward-facing paths alone.
+    float reflectedSky = smoothstep(0.04, 0.27, frostPosition.y) * (1.0 - smoothstep(1.0, 2.4, frostPosition.y));
+    reflectedSky *= (1.0 - 0.75 * worldN.y * worldN.y) * (1.0 - gold);
+    outgoingLight += diffuseColor.rgb * vec3(0.134, 0.158, 0.208) * reflectedSky;
     vec3 local = frostPosition - tracksCentre;
     float range = max(max(abs(local.x), abs(local.z)), 24.0 * abs(local.y));
-    if (range < 8.0) {
-      float depth = 128.0 / 255.0 - textureLod(tracks, local.xz / 16.0 + 0.5, 0.0).r;
-      depth *= (1.0 - smoothstep(6.0, 8.0, range)) * smoothstep(0.55, 0.9, worldN.y);
-      outgoingLight *= 1.0 - vec3(0.86, 0.71, 0.49) * depth;
+    if (showTracks && range < 8.0) {
+      vec2 uvTrack = local.xz / 16.0 + 0.5;
+      float height = textureLod(tracks, uvTrack, 0.0).r;
+      // Shade the inside lip facing the moon and catch light on the far edge.
+      float slopeLight = height - textureLod(tracks, uvTrack - vec2(0.62, 0.78) / 256.0, 0.0).r;
+      float mask = (1.0 - smoothstep(6.0, 8.0, range)) * smoothstep(0.55, 0.9, worldN.y);
+      outgoingLight *= 1.0 + (slopeLight * 0.56 - vec3(0.83, 0.68, 0.46) * (128.0 / 255.0 - height)) * mask;
     }
     glitter *= 1.0 - smoothstep(0.0, 0.037 + 0.10 * neutral, sparkAngle);
     outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.22 + 0.60 * neutral);
@@ -151,8 +161,10 @@ export function surfaceLight(id: SurfaceId) {
     float plaza = 1.0 - smoothstep(36.0, 46.0, length(frostPosition.xz));
     float side = max(0.0, dot(worldN, vec3(-0.77, 0.49, 0.41)));
     float bounce = 1.0 - 0.72 * abs(worldN.y);
-    outgoingLight += diffuseColor.rgb * plaza * (vec3(0.048, 0.086, 0.16) * bounce
-      + vec3(0.116, 0.188, 0.32) * side * side);
+    vec3 reflected = diffuseColor.rgb * (vec3(0.057, 0.084, 0.142) * bounce
+      + vec3(0.134, 0.184, 0.282) * side * side);
+    float grey = dot(reflected, vec3(0.213, 0.715, 0.072));
+    outgoingLight += plaza * mix(reflected, grey * vec3(0.87, 0.98, 1.27), 0.34);
   `;
   if (id === 'paint' || id === 'pine') return /* glsl */ `
     float tree = (1.0 - smoothstep(7.0, 9.0, length(frostPosition.xz))) * smoothstep(0.5, 2.0, frostPosition.y);
