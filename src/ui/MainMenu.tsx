@@ -4,7 +4,8 @@ import { MenuItem } from './MenuItem';
 
 interface MainMenuProps {
   hasSave: boolean;
-  storageOk: boolean;
+  saveOk: boolean;
+  movedOn: boolean;
   /** A card is open over the menu. */
   covered: boolean;
   onContinue(): void;
@@ -13,7 +14,7 @@ interface MainMenuProps {
   onControls(): void;
 }
 
-export function MainMenu({ hasSave, storageOk, covered, onContinue, onNewGame, onSettings, onControls }: MainMenuProps) {
+export function MainMenu({ hasSave, saveOk, movedOn, covered, onContinue, onNewGame, onSettings, onControls }: MainMenuProps) {
   return (
     <div className="fl-menu">
       <div className="fl-vignette" />
@@ -27,7 +28,11 @@ export function MainMenu({ hasSave, storageOk, covered, onContinue, onNewGame, o
           <MenuItem id="settings" label="Settings" onSelect={onSettings} />
           <MenuItem id="controls" label="Controls" onSelect={onControls} />
         </nav>
-        {!storageOk && <p className="fl-note">This browser will not keep your progress after you leave.</p>}
+        {movedOn ? (
+          <p className="fl-note" role="status">Your journey moved on in another window.</p>
+        ) : (
+          !saveOk && <p className="fl-note">This browser will not keep your progress after you leave.</p>
+        )}
       </div>
       <p className={`fl-hint ${covered ? 'is-covered' : ''}`}>
         <kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> select

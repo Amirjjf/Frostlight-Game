@@ -116,7 +116,8 @@ describe('store', () => {
       store.getState().resetSave();
       store.getState().updateSettings({ quality: 'low' });
     }).not.toThrow();
-    expect(store.getState().storageOk).toBe(false);
+    expect(store.getState().saveOk).toBe(false);
+    expect(store.getState().settingsOk).toBe(false);
     expect(store.getState().settings.quality).toBe('low');
     // The session itself can still be continued from the menu.
     expect(store.getState().hasSave).toBe(true);
