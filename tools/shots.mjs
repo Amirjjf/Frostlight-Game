@@ -78,20 +78,21 @@ async function staticViews(page) {
     const state = restoration === 0 ? 'dormant' : 'restored';
     for (const view of names) views.push({ name: `${view}-${state}`, view, restoration });
   }
+  // The camera stays on the open street and Pip turns, so no house can stand between them.
   const pipViews = [
-    { name: 'pip-front', offset: [0, 0.35, -2.35], fov: 40 },
-    { name: 'pip-side', offset: [2.35, 0.35, 0], fov: 40 },
-    { name: 'pip-back', offset: [0, 0.35, 2.35], fov: 40 },
-    { name: 'pip-mid', offset: [3, 1, -6.3], fov: 45 },
-    { name: 'pip-40m', offset: [0, 0, -40], fov: 50 },
+    { name: 'pip-front', pip: [-1.2, 0, 84], heading: 0, eye: [0, 0.35, 2.35], fov: 40 },
+    { name: 'pip-side', pip: [-1.2, 0, 84], heading: Math.PI / 2, eye: [0, 0.35, 2.35], fov: 40 },
+    { name: 'pip-back', pip: [-1.2, 0, 84], heading: Math.PI, eye: [0, 0.35, 2.35], fov: 40 },
+    { name: 'pip-mid', pip: [-1.2, 0, 84], heading: 0.5, eye: [1.2, 0.9, 6.3], fov: 45 },
+    { name: 'pip-40m', pip: [2.1, 0, 51], heading: 0.3, eye: [-2.7, 0.4, 40], fov: 30 },
   ];
   // Show Pip on the fully lit street after taking the paired city views.
   views.push(...pipViews.map((view) => ({ ...view, restoration: 1 })));
   return views;
 }
 
-async function show(page, shot, spawn, freeze) {
-  await page.evaluate(({ shot, spawn, districts, freeze }) => {
+async function show(page, shot, freeze) {
+  await page.evaluate(({ shot, districts, freeze }) => {
     const game = window.__frost;
     game.freeze(freeze);
     if (shot.restoration !== undefined) {
@@ -100,22 +101,21 @@ async function show(page, shot, spawn, freeze) {
     if (shot.view) {
       game.showView(shot.view);
     } else {
-      game.teleport(spawn, Math.PI);
-      const target = [spawn[0], spawn[1] + 0.72, spawn[2]];
-      game.setCamera(target.map((value, i) => value + shot.offset[i]), target, shot.fov);
+      game.teleport(shot.pip, shot.heading);
+      const target = [shot.pip[0], shot.pip[1] + 0.72, shot.pip[2]];
+      game.setCamera(target.map((value, i) => value + shot.eye[i]), target, shot.fov);
     }
     return new Promise((resolve) => {
       // Wait until the game has rendered the new camera and lighting.
       requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-  }, { shot, spawn, districts, freeze });
+  }, { shot, districts, freeze });
 }
 
 async function forEachView(page, visit) {
-  const spawn = await page.evaluate(() => window.__frost.playerPosition());
   const freeze = Number(new URL(page.url()).searchParams.get('freeze'));
   for (const shot of await staticViews(page)) {
-    await show(page, shot, spawn, freeze);
+    await show(page, shot, freeze);
     await visit(shot.name);
   }
 }
