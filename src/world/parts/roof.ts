@@ -1,8 +1,8 @@
 import type { Vec3 } from '../../contracts';
 import { NEAR, type Builder } from '../kit/builder';
-import { clamp, fbm2, lerp, noise2 } from '../kit/math';
+import { clamp, fbm2, lerp, noise2, smoothstep, steps } from '../kit/math';
 import { ball, beam, box, extrude, lathe, pad, surface, type Point2 } from '../kit/shapes';
-import { SNOW, snowDome, snowLines, snowPad } from '../kit/snow';
+import { SNOW, snowDome, snowPad, type SnowLine } from '../kit/snow';
 import { ROOF, STONE, WOOD } from '../palette';
 import type { Site } from '../site';
 import { windowUnit } from './openings';
@@ -36,6 +36,17 @@ export interface RoofSpec {
   seed: number;
   /** Icicles along these eaves: -1 left, 1 right. */
   icicleSides?: readonly number[];
+  /** Chimneys and dormers that hold back the snow. `x` runs across the ridge, `z` along it. Warm ones melt it. */
+  obstacles?: readonly { x: number; z: number; r: number; h: number; warm?: boolean }[];
+  /** Small roof windows, by side and place. */
+  skylights?: number;
+}
+
+/** Roof window: distance from the ridge along the slope, place along the ridge. */
+interface Skylight {
+  side: -1 | 1;
+  d: number;
+  z: number;
 }
 
 export class RoofShape {
@@ -93,6 +104,12 @@ export class RoofShape {
     return Math.min(this.at(this.spec.half - Math.abs(x)), this.hip(z));
   }
 
+  /** Distance down the slope of a point `x` metres beside the ridge. */
+  down(x: number): number {
+    const q = this.spec.half - Math.abs(x);
+    return this.path.find((p) => p.q <= q)?.d ?? this.slope;
+  }
+
   /** Point on the slope at distance `d` from the ridge; side is -1 or 1. */
   on(side: number, d: number, z: number, lift = 0): Vec3 {
     const i = clamp((d / this.slope) * 60, 0, 60);
@@ -110,11 +127,82 @@ export class RoofShape {
   }
 }
 
-/** How far the snow has slid at a place along the eaves: 0 is still in place. */
-const slide = (z: number, side: number, seed: number) => {
+/** How far the snow has slid at a place along the eaves: 0 is still in place. Whole tongues come down at once. */
+const slide = (z: number, side: number, seed: number, slope: number) => {
   const n = noise2(z * 0.42 + seed * 5.1, side * 9 + seed, 21);
-  return Math.max(0, n - 0.5) * 2.1 + (fbm2(z * 1.3, side * 4 + seed, 22) - 0.35) * 0.16;
+  return smoothstep(0.54, 0.68, n) * slope * (0.14 + 0.26 * noise2(z * 0.5, side + seed * 2.3, 23)) + (fbm2(z * 1.3, side * 4 + seed, 22) - 0.3) * 0.2;
 };
+
+/** Where snow lies on a roof and how thick, as a share of the full blanket. */
+class Cover {
+  readonly skylights: Skylight[] = [];
+  /** Bare places in the middle of the slope: melted below chimneys, or broken away. Radii down and along. */
+  private readonly patches: { side: number; d: number; z: number; rd: number; rz: number }[] = [];
+  constructor(private readonly shape: RoofShape) {
+    const { spec, slope, zFront, zBack } = shape;
+    const { seed, obstacles = [] } = spec;
+    for (let i = 0; i < 14 && this.skylights.length < (spec.skylights ?? 0); i++) {
+      const side = noise2(i * 3.7, seed, 24) < 0.5 ? -1 : 1;
+      const d = slope * (0.36 + 0.2 * noise2(i * 5.1, seed, 25)), z = lerp(zBack + 1.3, zFront - 1.5, noise2(i * 7.3, seed, 26));
+      const x = this.across(side, d);
+      const free = obstacles.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + 1) && this.skylights.every((s) => s.side !== side || Math.abs(s.z - z) > 1.7);
+      if (free) this.skylights.push({ side, d, z });
+    }
+    if (spec.detail < 0.9) return;
+    // The melted place starts at the chimney and runs down from it.
+    for (const o of obstacles) if (o.warm) this.patches.push({ side: Math.sign(o.x) || 1, d: shape.down(o.x) + 0.42, z: o.z, rd: 0.95, rz: 0.56 });
+    for (let i = 0; i < 3; i++) {
+      const side = i % 2 ? 1 : -1, d = slope * (0.3 + 0.42 * noise2(i * 4.3, seed, 36)), z = lerp(zBack + 1.2, zFront - 1.4, noise2(i * 6.1, seed, 37));
+      const x = this.across(side, d);
+      if (obstacles.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + 1.1)) this.patches.push({ side, d, z, rd: 0.3 + 0.36 * noise2(i, seed, 38), rz: 0.55 + 0.75 * noise2(i, seed, 39) });
+    }
+  }
+
+  private across(side: number, d: number): number {
+    return this.shape.on(side, d, 0)[0];
+  }
+
+  /** Lower edge of the blanket, measured from the ridge. */
+  edge(z: number, side: number): number {
+    const { slope, snowEdge, spec } = this.shape;
+    return Math.min(snowEdge, slope) - clamp(slide(z, side, spec.seed, slope), -0.06, slope * 0.42);
+  }
+
+  /** 0 on bare tiles, 1 under a full layer. */
+  at(side: number, d: number, z: number): number {
+    let cover = 1;
+    for (const s of this.skylights) {
+      if (s.side !== side) continue;
+      const off = Math.max(Math.abs(z - s.z) - 0.46, Math.abs(d - s.d) - 0.5);
+      cover *= smoothstep(0.02, 0.3, off);
+    }
+    for (const p of this.patches) {
+      if (p.side !== side) continue;
+      const r = Math.hypot((d - p.d) / p.rd, (z - p.z) / p.rz);
+      if (r < 1.9) cover *= smoothstep(0.78, 1.18, r + (noise2(z * 2.3 + p.d, d * 2.3 + p.z, 40) - 0.5) * 0.7);
+    }
+    return cover;
+  }
+
+  /** Where the wind keeps the crest so thin that the ridge tiles look out, 0..1. Reaches down unevenly. */
+  crest(side: number, d: number, z: number): number {
+    const { seed } = this.shape.spec;
+    const open = smoothstep(0.54, 0.74, noise2(z * 0.55 + seed * 1.7, 5, 28));
+    const reach = open * (0.3 + 0.75 * noise2(z * 1.5 + seed, side * 3, 35));
+    return open * smoothstep(reach + 0.22, reach - 0.18, d);
+  }
+
+  /** Extra depth where chimneys and dormers dam the snow, most of it on their upper side. */
+  drift(x: number, z: number): number {
+    let h = 0;
+    for (const o of this.shape.spec.obstacles ?? []) {
+      const up = o.x - Math.sign(o.x) * o.r * 0.55;
+      const d2 = ((x - up) ** 2 + (z - o.z) ** 2 * 0.8) / (o.r * o.r);
+      h += o.h * Math.exp(-d2 * 1.3);
+    }
+    return h;
+  }
+}
 
 export function roof(site: Site, shape: RoofShape): void {
   const { b } = site;
@@ -122,8 +210,8 @@ export function roof(site: Site, shape: RoofShape): void {
   const { detail, seed } = spec;
   const length = zFront - zBack;
   const fine = detail >= 0.9;
-  const thickness = spec.snow ?? 0.26;
-  const edgeAt = (z: number, side: number) => Math.min(shape.snowEdge, slope) - (detail > 0 ? clamp(slide(z, side, seed), -0.05, slope * 0.35) : 0);
+  const thickness = spec.snow ?? 0.3;
+  const cover = new Cover(shape);
 
   // Tiled skin in stepped courses, so the relief reads wherever the snow has slid off.
   const course = fine ? 0.34 : 0.6;
@@ -132,7 +220,6 @@ export function roof(site: Site, shape: RoofShape): void {
   for (const side of [-1, 1]) {
     for (let c = 0; c < courses; c++) {
       const d0 = (slope * c) / courses, d1 = (slope * (c + 1)) / courses;
-      if (fine && c > 1 && d1 < edgeAt(zFront, side) - 2.6 && spec.kind !== 'mansard') continue;
       b.use('roofTile', spec.color, 0.85 + 0.25 * noise2(c * 1.7, side + seed, 4));
       const rows = [d0, d1].map((d, lower) =>
         Array.from({ length: spans + 1 }, (_, i) => {
@@ -159,7 +246,9 @@ export function roof(site: Site, shape: RoofShape): void {
       }
     }
   }
-  if (detail >= 1) b.only(NEAR, () => looseTiles(site, shape, edgeAt));
+  if (detail >= 0.9) b.only(NEAR, () => looseTiles(site, shape, cover));
+  if (detail >= 0.9 || detail === 0) ridgeCaps(site, shape);
+  for (const s of cover.skylights) skylight(site, shape, s);
 
   // Underside, visible below the overhang.
   b.use('planks', WOOD.old, 0.55);
@@ -203,25 +292,74 @@ export function roof(site: Site, shape: RoofShape): void {
     if (fine) gutter(site, [p[0] + side * 0.07, p[1] - 0.01, p[2]], [q[0] + side * 0.07, q[1] - 0.01, q[2]]);
   }
 
-  snowBlanket(site, shape, thickness, edgeAt);
+  snowBlanket(site, shape, thickness, cover);
   for (const side of spec.icicleSides ?? []) {
     const p = shape.on(side, slope, zFront, -0.06), q = shape.on(side, slope, zBack, -0.06);
     site.icicles([p[0] + side * 0.12, p[1] - 0.06, p[2] - 0.2], [q[0] + side * 0.12, q[1] - 0.06, q[2] + 0.2], 3);
   }
 }
 
-/** Individual rounded tiles in the strip where the snow has slid off. */
-function looseTiles(site: Site, shape: RoofShape, edgeAt: (z: number, side: number) => number): void {
+/** Half-round tiles riding on the ridge, each a little askew. */
+function ridgeCaps(site: Site, shape: RoofShape): void {
+  const { b } = site;
+  const { zFront, zBack, spec } = shape;
+  const coarse = spec.detail === 0;
+  const count = Math.round((zFront - zBack) / (coarse ? 1.4 : 0.42));
+  const pitch = (zFront - zBack) / count;
+  for (let i = 0; i < count; i++) {
+    const z = zBack + pitch * (i + 0.5);
+    // Above a half hip the ridge is cut away.
+    if (shape.height(0, z) < shape.rise - 0.02) continue;
+    const n = noise2(i * 1.9, spec.seed, 29);
+    b.use('roofTile', spec.color, 0.85 + n * 0.4);
+    const sides = coarse ? 3 : 6;
+    let last: number[] | null = null;
+    for (const [dz, r] of [[-pitch * 0.54, 0.13], [pitch * 0.4, 0.145], [pitch * 0.52, 0.16]] as const) {
+      const ring = Array.from({ length: sides + 1 }, (_, k) => {
+        const a = (k / sides) * Math.PI * 1.1 - Math.PI * 0.05;
+        return b.v(Math.cos(a) * r, shape.rise + 0.01 + (n - 0.5) * 0.02 + Math.sin(a) * r * 0.95, z + dz, Math.cos(a), Math.sin(a), 0, a * r, dz);
+      });
+      if (last) for (let k = 0; k < sides; k++) b.quad(last[k], ring[k], ring[k + 1], last[k + 1]);
+      last = ring;
+    }
+  }
+}
+
+/** Small window lying in the slope: a raised curb, glazing bars, and a roll of snow above it. */
+function skylight(site: Site, shape: RoofShape, s: Skylight): void {
+  const { b } = site;
+  const p = shape.on(s.side, s.d, s.z), up = shape.on(s.side, s.d - 0.2, s.z);
+  const angle = Math.atan2(up[1] - p[1], Math.abs(up[0] - p[0]));
+  const w = 0.62, h = 0.8;
+  b.at({ x: p[0], y: p[1], z: p[2], ry: (s.side * Math.PI) / 2, rx: angle - Math.PI / 2 }, () => {
+    b.use(shape.spec.seed % 2 ? 'window/1' : 'window/3');
+    b.quad(b.v(-w / 2, -h / 2, 0.1, 0, 0, 1, 0, 0), b.v(w / 2, -h / 2, 0.1, 0, 0, 1, 1, 0), b.v(w / 2, h / 2, 0.1, 0, 0, 1, 1, 1), b.v(-w / 2, h / 2, 0.1, 0, 0, 1, 0, 1));
+    b.use('metal', '#4a4d58');
+    for (const side of [-1, 1]) {
+      box(b, side * (w / 2 + 0.03), 0, 0.06, 0.08, h + 0.12, 0.18, 0.018);
+      box(b, 0, side * (h / 2 + 0.03), 0.06, w + 0.12, 0.08, 0.18, 0.018);
+    }
+    box(b, 0, 0, 0.11, 0.03, h, 0.03, 0.008);
+    box(b, 0, 0.05, 0.11, w, 0.03, 0.03, 0.008);
+    // Snow piles up against the upper frame and hangs over its edge.
+    b.at({ y: h / 2 + 0.15, z: 0.05, rx: Math.PI / 2 }, () => snowPad(b, w + 0.26, 0.3, 0.2, { step: 0.18, seed: s.z, over: 0.06, rough: 0.5 }));
+  });
+}
+
+/** Individual rounded tiles wherever the snow has come off. */
+function looseTiles(site: Site, shape: RoofShape, cover: Cover): void {
   const { b, dice } = site;
   const { slope, zFront, zBack, spec } = shape;
-  const step = 0.3;
-  const wide = 0.24;
-  const from = spec.kind === 'mansard' ? shape.snowEdge : slope - 2.2;
+  // The tall roofs of the square are seen from below and further away; larger tiles read the same there.
+  const size = spec.detail >= 1 ? 1 : 1.5;
+  const step = 0.3 * size, wide = 0.24 * size;
   for (const side of [-1, 1]) {
-    for (let row = 0, d = slope - 0.02; d > from; row++, d -= step) {
+    for (let row = 0, d = slope - 0.02; d > 0.3; row++, d -= step) {
       for (let z = zFront - 0.05 - (row % 2) * wide * 0.5; z > zBack + 0.05; z -= wide) {
-        if (d < edgeAt(z, side) - 0.12) continue;
-        const o = shape.on(side, d, z, 0.075), up = shape.on(side, d - 0.36, z, 0.035);
+        if (d < cover.edge(z, side) - 0.12 && cover.at(side, d, z) > 0.8 && cover.at(side, d - 0.2, z) > 0.8) continue;
+        // Nothing to lie on above a half hip.
+        if (spec.kind === 'halfHip' && shape.height(shape.on(side, d, z)[0], z) < shape.at(spec.half - Math.abs(shape.on(side, d, z)[0])) - 0.05) continue;
+        const o = shape.on(side, d, z, 0.075), up = shape.on(side, d - 0.36 * size, z, 0.035);
         const lift = shape.on(side, d, z, 1.075);
         const n: Vec3 = [lift[0] - o[0], lift[1] - o[1], 0];
         b.use('roofTile', spec.color, dice.range(0.78, 1.22));
@@ -229,7 +367,7 @@ function looseTiles(site: Site, shape: RoofShape, edgeAt: (z: number, side: numb
         const ex = up[0] - o[0], ey = up[1] - o[1];
         // Rounded lower edge: five points, then the hidden upper edge.
         const outlinePoints: Point2[] = [[-w, 0.24], [-w * 0.72, 0.07], [0, 0], [w * 0.72, 0.07], [w, 0.24], [w, 1], [-w, 1]];
-        const top = outlinePoints.map(([dz, t]) => b.v(o[0] + ex * t, o[1] + ey * t, z + dz * -side, n[0], n[1], n[2], dz, t * 0.36));
+        const top = outlinePoints.map(([dz, t]) => b.v(o[0] + ex * t, o[1] + ey * t, z + dz * -side, n[0], n[1], n[2], dz, t * 0.36 * size));
         for (let i = 1; i < 6; i++) b.tri(top[0], top[i], top[i + 1]);
         const lip = outlinePoints.slice(0, 5).map(([dz, t]) => b.v(o[0] + ex * t - n[0] * 0.035, o[1] + ey * t - n[1] * 0.035, z + dz * -side, -ex, -ey, 0, dz, 0, 0.6));
         for (let i = 0; i < 4; i++) b.quad(lip[i], lip[i + 1], top[i + 1], top[i]);
@@ -238,36 +376,63 @@ function looseTiles(site: Site, shape: RoofShape, edgeAt: (z: number, side: numb
   }
 }
 
-function snowBlanket(site: Site, shape: RoofShape, thickness: number, edgeAt: (z: number, side: number) => number): void {
+/** Rounded lip that swells over the edge at `at` and curls back under it. Ordered from the inside outwards. */
+const lip = (at: number, over: number, r: number): SnowLine[] => [
+  { p: at - r, k: 1 }, { p: at - r * 0.3, k: 0.96 }, { p: at + over * 0.35, k: 0.82 }, { p: at + over * 0.88, k: 0.55 },
+  { p: at + over * 1.05, k: 0.24 }, { p: at + over * 0.8, k: -0.02 }, { p: at + over * 0.2, k: -0.18 },
+];
+
+/** The same lip for dormers and backdrop houses, in four lines. */
+const plainLip = (at: number, over: number, r: number): SnowLine[] => [
+  { p: at - r * 0.8, k: 1 }, { p: at + over * 0.45, k: 0.8 }, { p: at + over * 1.05, k: 0.3 }, { p: at + over * 0.3, k: -0.18 },
+];
+
+function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cover): void {
   const { b } = site;
   const { spec, zFront, zBack } = shape;
   const S = shape.snowEdge;
-  const coarse = spec.detail < 1;
-  const across = snowLines(-S, S, thickness, 0.1, coarse ? 1.5 : 0.5);
+  const { detail, seed } = spec;
+  const step = detail >= 1 ? 0.27 : detail >= 0.9 ? 0.36 : detail > 0 ? 0.6 : 1.1;
+  // Half of the grid lines from the ridge down, mirrored for the other slope. The ridge itself must stay
+  // on an even line, because the distant version keeps every second one and would otherwise cut it off.
+  const edge = detail >= 0.9 ? lip : plainLip;
+  const down = [...steps(0, S - 0.3, step).slice(0, -1).map((p) => ({ p, k: 1 })), ...edge(S, detail >= 0.9 ? 0.15 : 0.1, 0.24)];
+  if ((down.length - 1) % 2) down.splice(1, 0, { p: step * 0.5, k: 1 });
+  const ps = [...down.slice(1).reverse().map(({ p, k }) => ({ p: -p, k })), ...down];
   // The blanket covers the top of the barge boards and curls over them.
-  const zs = snowLines(zBack - 0.05, zFront + (spec.kind === 'stepped' ? -0.36 : 0.05), thickness, 0.07, coarse ? 2.5 : 0.55);
-  // The crest needs its own grid lines, otherwise the ridge would cut through between two samples.
-  // The four lines of each lip curl back under and must keep their order; only the ones between are sorted.
-  const crest = [-0.4, 0, 0.4];
-  const inner = across.slice(4, -4).filter((l) => crest.every((p) => Math.abs(l.p - p) >= 0.12));
-  const ps = [...across.slice(0, 4), ...[...inner, ...crest.map((p) => ({ p, k: 1 }))].sort((p, q) => p.p - q.p), ...across.slice(-4)];
+  const front = zFront + (spec.kind === 'stepped' ? -0.36 : 0.05), back = zBack - 0.05, mid = (front + back) / 2;
+  const half = (front - back) / 2;
+  const out1 = edge(half, 0.1, 0.22);
+  const zs = [...out1.map(({ p, k }) => ({ p: mid - p, k })).reverse(), ...steps(-half + 0.42, half - 0.42, step * 1.15).map((p) => ({ p: mid + p, k: 1 })), ...out1.map(({ p, k }) => ({ p: mid + p, k }))];
   b.use('snow', SNOW);
   surface(b, ps.length, zs.length, (i, j, out) => {
     const row = zs[zs.length - 1 - j], col = ps[i];
     const side = col.p < 0 ? -1 : 1;
-    const reach = edgeAt(row.p, side) / S;
-    const d = Math.abs(col.p) * reach;
+    const d = (Math.abs(col.p) * cover.edge(row.p, side)) / S;
     const k = Math.min(col.k, row.k) < 0 ? Math.min(col.k, row.k) : col.k * row.k;
-    // Thin where the wind scours the upper slope, thick where it settles above the eaves.
-    const settle = 0.72 + 0.4 * (d / S) + 0.5 * (fbm2(row.p * 0.7 + spec.seed, col.p * 0.7, 31) - 0.4);
-    const lift = thickness * k * settle;
+    // Thin where the wind scours the upper slope, thick where it settles, with slow folds from creeping.
+    const slow = fbm2(row.p * 0.4 + seed, col.p * 0.4, 31) - 0.42, small = noise2(row.p * 1.3 + seed, col.p * 1.1, 33) - 0.5;
+    // The layer creeps downhill in rolls: each swells slowly and breaks off in a round step.
+    const phase = d * 0.62 + noise2(row.p * 0.38, side * 5 + seed, 32) * 2.6, u = phase - Math.floor(phase);
+    const roll = (u < 0.74 ? smoothstep(0, 0.74, u) : smoothstep(1, 0.74, u)) - 0.5;
+    const strength = smoothstep(0.35, 0.6, noise2(row.p * 0.3 + seed * 2.1, d * 0.3 + side * 7, 42));
+    // On the ridge both slopes have to agree, so the rolls start a little below it.
+    const settle = 0.8 + 0.5 * (d / S) + 1.5 * slow + 0.6 * small + roll * (0.22 + 0.62 * strength) * smoothstep(0, 0.8, d);
+    const share = k > 0.9 ? cover.at(side, d, row.p) : 1;
+    const x = side * d * 0.7;
+    // Only roofs with modelled ridge tiles lose snow there. It ends well below them, so no sliver looks out.
+    const bare = detail >= 0.9 || detail === 0 ? cover.crest(side, d, row.p) : 0;
+    let lift = thickness * k * Math.max(0.35, settle) * (1 - bare) - 0.08 * bare + (k > 0.9 ? cover.drift(shape.on(side, d, row.p)[0], row.p) : 0);
+    // Worn places fall off with a round shoulder and end below the tiles.
+    lift = share < 1 ? lift * share ** 0.6 - 0.07 * (1 - share) : lift;
     const p = shape.on(side, d, row.p, lift);
     // Both slopes meet in a soft crest instead of a crease.
-    const near = Math.max(0, 1 - d / 0.7);
-    out[0] = lerp(p[0], side * d * 0.72, near * 0.45);
+    const near = Math.max(0, 1 - d / 0.7) * share * (1 - bare);
+    out[0] = lerp(p[0], x, near * 0.45);
     out[1] = p[1] + near * near * (lift * 0.75 - 0.02);
-    out[2] = p[2];
-  });
+    // The lip over the gable wanders in and out.
+    out[2] = p[2] + (row.k < 0.99 ? Math.sign(row.p - mid) * (noise2(d * 0.9 + seed, row.p > mid ? 3 : 8, 34) - 0.4) * 0.14 : 0);
+  }, { coarse: detail >= 0.9 });
 }
 
 function scallops(b: Builder, shape: RoofShape, side: number, z: number): void {
@@ -351,6 +516,7 @@ export function chimney(site: Site, x: number, y: number, z: number, height: num
       b.use('brick', '#9a5c48', dice.range(0.9, 1.1));
       b.at({ x: px, y: height + 0.02 }, () => lathe(b, [[0.13, 0], [0.1, 0.12], [0.095, 0.36], [0.125, 0.4], [0.125, 0.46], [0.09, 0.47], [0.08, 0.36]], { segments: 10 }));
     }
+    if (dice.chance(0.62)) site.data.smoke.push({ position: b.toWorld(pots === 1 ? 0 : 0.13, height + 0.5, 0), district: site.district });
   });
 }
 

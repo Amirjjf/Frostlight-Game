@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Matrix4, type Mesh } from 'three';
 import type { SurfaceId } from '../../contracts';
 
 /** What a triangle is made of. Surfaces carry vertex colours, glows and windows do not. */
@@ -67,18 +67,37 @@ export class MeshBuffer {
     return geometry;
   }
 
-  toGeometry(withColor: boolean): BufferGeometry {
+  /** Appends the coarse index behind the fine one, for `castCoarseShadow`. */
+  private joinedIndex(): Uint32Array {
+    const joined = new Uint32Array(this.indices + this.farIndices);
+    joined.set(this.idx.subarray(0, this.indices));
+    joined.set(this.far.subarray(0, this.farIndices), this.indices);
+    return joined;
+  }
+
+  toGeometry(withColor: boolean, withCoarse = false): BufferGeometry {
     const geometry = new BufferGeometry();
     const n = this.vertices;
     geometry.setAttribute('position', new BufferAttribute(this.pos.slice(0, n * 3), 3));
     geometry.setAttribute('normal', new BufferAttribute(this.nor.slice(0, n * 3), 3));
     geometry.setAttribute('uv', new BufferAttribute(this.uv.slice(0, n * 2), 2));
     if (withColor) geometry.setAttribute('color', new BufferAttribute(this.col.slice(0, n * 3), 3));
-    const index = this.idx.subarray(0, this.indices);
+    const index = withCoarse ? this.joinedIndex() : this.idx.subarray(0, this.indices);
     geometry.setIndex(new BufferAttribute(n < 65536 ? Uint16Array.from(index) : index.slice(), 1));
+    if (withCoarse) geometry.setDrawRange(0, this.indices);
     geometry.computeBoundingSphere();
     return geometry;
   }
+}
+
+/**
+ * Lets a mesh cast the shadow of its coarse version. A shadow map cannot show bevels and needles anyway, and
+ * the shadow pass would otherwise draw every fine triangle a second time. Needs `toGeometry(…, true)`.
+ */
+export function castCoarseShadow(mesh: Mesh, buffer: MeshBuffer): void {
+  const { indices, farIndices } = buffer;
+  mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(indices, farIndices);
+  mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, indices);
 }
 
 /** Row-major 3x4 affine transform. */
@@ -220,6 +239,18 @@ export class Builder {
       w[4]! * p.x + w[5]! * p.y + w[6]! * p.z + w[7]!,
       w[8]! * p.x + w[9]! * p.y + w[10]! * p.z + w[11]!,
     ];
+  }
+
+  /** World matrix of a child place, including lean and sag, for instanced parts on a warped house. */
+  toMatrix(place: Place): Matrix4 {
+    const h = 0.05;
+    const matrix = new Matrix4();
+    this.at(place, () => {
+      const o = this.toWorld(0, 0, 0), x = this.toWorld(h, 0, 0), y = this.toWorld(0, h, 0), z = this.toWorld(0, 0, h);
+      const d = (p: readonly number[], i: number) => (p[i]! - o[i]!) / h;
+      matrix.set(d(x, 0), d(y, 0), d(z, 0), o[0], d(x, 1), d(y, 1), d(z, 1), o[1], d(x, 2), d(y, 2), d(z, 2), o[2], 0, 0, 0, 1);
+    });
+    return matrix;
   }
 
   /** Adds a vertex and returns its index. `shade` darkens this vertex only. */

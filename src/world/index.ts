@@ -6,6 +6,7 @@ import { Dice, steps } from './kit/math';
 import { Assembly } from './kit/scene';
 import { ALLEY, districtAt, groundHeight, groundKind, houseColliders, STREET, streetX } from './layout';
 import { outerGround } from './parts/ground';
+import { createSmoke } from './parts/smoke';
 import { DETAIL, Site, WorldData } from './site';
 
 export async function buildWorld({ materials, lights, quality, random }: WorldInput): Promise<WorldBuild> {
@@ -24,6 +25,8 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   walks(data);
   cameras(data);
 
+  story(data);
+
   // NPCs and collectibles stand on the visible snow, not on the flat collider.
   for (const [id, spot] of data.spots) {
     const [x, , z] = spot.position;
@@ -32,8 +35,27 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   const root = assembly.finish(materials, { min: [-46, -0.6, -44], max: [46, 30, 101] });
   root.name = 'world';
   for (const lamp of data.lamps) lights.addLamp(lamp);
+  const smoke = createSmoke(data.smoke, random('world:smoke'), lights);
+  root.add(smoke.mesh);
 
-  return { root, colliders: data.colliders, spots: data.spots, paths: data.paths, views: data.views, groundHeight, groundKind, districtAt, update() {} };
+  return { root, colliders: data.colliders, spots: data.spots, paths: data.paths, views: data.views, groundHeight, groundKind, districtAt, update: (_dt, time) => smoke.update(time) };
+}
+
+/** Places the story asks for in the Row and on the square, see docs/STORY_IDS.md. */
+function story(data: WorldData): void {
+  // The mayor stands just inside the fence and looks up at the dark tree. The star is set right at its foot.
+  data.spot('npc.mayor', 1.9, 6.7, Math.atan2(-1.9, -6.7), 'square');
+  data.spot('tree.star', 0, 5.5, Math.PI, 'square');
+  // Here the children build their snowman.
+  data.spot('square-play', -5.5, 13.8, 0, 'square');
+  data.spot('wave.row', 0, 31, 0, 'row');
+  data.spot('wave.square', 0, 5.6, 0, 'square');
+  const places: [string, number, number, 'row' | 'square'][] = [
+    ['present.01', 22.9, 71.0, 'row'], ['present.02', -3.4, 77.9, 'row'], ['present.03', 12.6, 76.2, 'row'], ['present.04', -13.2, 25.2, 'square'], ['present.05', 21.6, -14.8, 'square'],
+    ['candy.01', 1.9, 86.8, 'row'], ['candy.02', -2.6, 80.2, 'row'], ['candy.03', 16.0, 78.3, 'row'], ['candy.04', 3.6, 64.0, 'row'], ['candy.05', -0.6, 55.6, 'row'], ['candy.06', 1.8, 42.6, 'row'],
+    ['candy.07', 8.8, 18.0, 'square'], ['candy.08', -20.4, 11.2, 'square'], ['candy.09', 18.6, -4.4, 'square'], ['candy.10', -15.6, -14.2, 'square'], ['candy.11', 7.8, -22.6, 'square'], ['candy.12', -12.6, 5.8, 'square'],
+  ];
+  for (const [id, x, z, district] of places) data.spot(id, x, z, 0, district);
 }
 
 /** Garden walls that close the gaps beside the gate and between the Row and the plaza. */
@@ -60,7 +82,7 @@ function walks(data: WorldData): void {
 function cameras(data: WorldData): void {
   const view = (name: string, position: Vec3, target: Vec3, fov?: number) => data.views.set(name, fov === undefined ? { position, target } : { position, target, fov });
   view('menu', [2.0, 1.55, 93.0], [-0.9, 3.5, 70], 46);
-  view('row-start', [0.3, 2.3, 92.4], [-0.4, 3.9, 60], 50);
+  view('row-start', [0.35, 1.95, 94.0], [-0.4, 4.3, 62], 50);
   view('row-mid', [1.6, 1.9, 69.5], [0.4, 4.4, 40], 50);
   view('row-shopfront', [-3.1, 1.6, 90.6], [-5.6, 1.45, 90.0], 58);
   view('row-back', [1.2, 2.1, 60], [-0.6, 4.6, 92], 50);

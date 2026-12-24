@@ -1,15 +1,15 @@
 import type { Vec3 } from '../../contracts';
-import { InstanceSet } from '../kit/scene';
-import { snowMound, snowPad } from '../kit/snow';
+import { steps } from '../kit/math';
+import { snowPad } from '../kit/snow';
 import { box } from '../kit/shapes';
 import { ALLEY, COURT, LOTS, lotPoint, streetX, type Lot } from '../layout';
 import { PAINT, STONE, TIMBER, WOOD, type BulbColor } from '../palette';
-import { bow, wreath } from '../parts/greenery';
-import { courtGround, rowGround } from '../parts/ground';
+import { bow, ivy, wreath } from '../parts/greenery';
+import { clods, courtGround, footprints, rowGround, sledTracks } from '../parts/ground';
 import { anchorsOf, house } from '../parts/house';
-import { lanternBody, windowUnit } from '../parts/openings';
-import { barrel, bench, broom, cat, crate, festoon, gardenFir, handcart, pottedFir, robin, shovel, sledge, stoneWall, streetLamp, well, woodpile } from '../parts/props';
-import { gift, streetTable } from '../parts/shop';
+import { lanternBody, wallLantern, windowUnit } from '../parts/openings';
+import { barrel, bench, broom, cat, crate, festoon, gardenFir, gardenShrub, handcart, pottedFir, robin, shovel, sledge, stoneWall, streetLamp, well, woodpile } from '../parts/props';
+import { cocoaCart, gift, streetTable } from '../parts/shop';
 import { stud } from '../parts/timber';
 import type { Site } from '../site';
 
@@ -53,6 +53,8 @@ export function buildRow(site: Site): void {
     const x = streetX(z) + side * 3.72;
     s.b.at({ x, z, ry: side * -Math.PI / 2 }, () => streetLamp(s, { wreath: i % 2 === 0, alwaysOn: i % 3 === 0 }));
     data.colliders.push({ shape: 'cylinder', position: [x, 1.5, z], radius: 0.17, halfHeight: 1.5 });
+    // Where the lamplighter stands, on the street side and facing the post.
+    data.spot(`row-lamp-${i + 1}`, x - side * 1.05, z, (side * Math.PI) / 2, 'row');
   });
 
   // ---- furniture at doors and corners; quiet snow between
@@ -82,6 +84,10 @@ export function buildRow(site: Site): void {
   put(85.7, -1, 4.1, 0.05, (s) => { streetTable(s, 1.5, 'bread'); }, 0.55);
   put(84.4, -1, 4.0, 0, (s) => barrel(s), 0.32);
   put(83.6, -1, 4.15, 0.4, (s) => barrel(s), 0.32);
+  // The cocoa cart stands behind Mrs. Nutmeg, between her door and her window.
+  south.b.at({ x: 1.86, z: 79.75, ry: -Math.PI / 2 }, () => cocoaCart(south));
+  data.colliders.push({ shape: 'box', position: [1.86, 0.6, 79.75], halfSize: [0.64, 0.6, 0.34], rotationY: -Math.PI / 2 });
+  data.spot('row-cocoa-stall', 0.85, 79.7, Math.atan2(-2.85, 0.3), 'row');
   put(79.4, -1, 3.95, 0, (s) => pottedFir(s, 1.35, 'amber'), 0.3);
   put(77.4, 1, 3.7, 0.5, (s) => { s.b.at({ rx: -1.12, y: 0.62, z: -0.3 }, () => sledge(s, PAINT.red)); }, 0.35);
   put(75.8, -1, 3.9, 0.15, (s) => sledge(s, PAINT.green, true), 0);
@@ -126,6 +132,18 @@ export function buildRow(site: Site): void {
 
   strings(site, part);
   alley(site, mid, court);
+
+  // People went from door to window today, and somebody pulled a sled up to the square.
+  const line = (z0: number, z1: number, off: (t: number) => number): [number, number][] => steps(0, 1, 1 / Math.max(6, Math.abs(z1 - z0) / 1.4)).map((t) => {
+    const z = z0 + (z1 - z0) * t;
+    return [streetX(z) + off(t), z];
+  });
+  for (const [z0, z1, from, to] of [[93, 84, 0.4, -2.9], [86, 70, 2.9, 3.0], [83, 74.6, -2.9, -3.0], [72, 60, -2.8, -3.2], [66, 52, 3.1, 2.8], [58, 44, -3.1, -2.9], [50, 34, 3.0, 1.2]] as const) {
+    footprints(mid, site.dice, line(z0, z1, (t) => from + (to - from) * t + Math.sin(t * 7) * 0.22));
+  }
+  sledTracks(mid, line(75, 58, (t) => -2.9 + t * 0.5 + Math.sin(t * 6) * 0.35));
+  sledTracks(north, line(45, 32, (t) => 3.0 - t * 1.6 + Math.sin(t * 5) * 0.2));
+  for (const side of [-1, 1]) clods(mid, line(93, 32, () => side * 3.5), 0.35, 1.5);
 }
 
 function leaning(site: Site, id: string, offset: number, draw: (s: Site) => void): void {
@@ -211,7 +229,8 @@ function alley(site: Site, street: Site, court: Site): void {
   // The gaps between the walls and the back corners of the two houses.
   for (const s of [-1, 1]) data.colliders.push({ shape: 'box', position: [13.8, 2, z + s * (ALLEY.half + 0.45)], halfSize: [1.1, 2, 0.3] });
 
-  b.at({ x: 20.6, z: 75.6, ry: -Math.PI / 2 + 0.25 }, () => well(court));
+  b.at({ x: 20.6, z: 75.6, ry: -Math.PI / 2 + 0.25 }, () => { well(court); court.lamp(0, 1.3, 1.5, 12, 8); });
+  court.lamp(24.0, 1.7, 74.5, 9, 6);
   data.colliders.push({ shape: 'cylinder', position: [20.6, 1.2, 75.6], radius: 1.0, halfHeight: 1.2 });
   data.spot('row-court-well', 19.1, 75.6, Math.PI / 2, 'row');
 
@@ -225,20 +244,30 @@ function alley(site: Site, street: Site, court: Site): void {
   b.at({ x: 18.2, z: 69.6, ry: 0.2 }, () => { barrel(court); b.at({ y: 1.0, ry: 0.8 }, () => robin(b)); });
   data.colliders.push({ shape: 'cylinder', position: [18.2, 0.5, 69.6], radius: 0.32, halfHeight: 0.5 });
 
-  const firs = site.assembly.set('garden-fir', () => new InstanceSet('garden-fir', gardenFir(dice.next), 'row', { shadow: true, farFrom: 40, center: [23.6, 2, 76] }));
   for (const [x, fz, h] of [[23.3, 80.4, 4.6], [24.0, 77.9, 3.0], [23.8, 69.8, 3.8]] as const) {
-    firs.add([x, 0.1, fz], h, x * 3);
-    b.at({ x, z: fz }, () => snowMound(b, 1.1, 1.1, 0.34, x));
+    gardenFir(court, x, fz, h);
     data.colliders.push({ shape: 'cylinder', position: [x, 1, fz], radius: 0.45, halfHeight: 1 });
   }
+  for (const [x, fz, size] of [[24.1, 73.4, 0.5], [21.6, 81.2, 0.55], [21.3, 69.4, 0.45], [15.3, 72.4, 0.42]] as const) {
+    gardenShrub(court, x, fz, size);
+    data.colliders.push({ shape: 'cylinder', position: [x, 0.4, fz], radius: size * 0.95, halfHeight: 0.4 });
+  }
+  // Ivy and lanterns warm the bare stone.
+  for (const [x, wz, ry, w, h] of [[24.72, 76.9, -Math.PI / 2, 1.9, 2.3], [24.72, 71.4, -Math.PI / 2, 1.6, 2.1], [19.7, 68.86, 0, 2.2, 2.0], [23.1, 68.86, 0, 1.3, 1.7], [16.9, 81.94, Math.PI, 1.6, 1.9], [20.4, 81.94, Math.PI, 1.8, 2.0]] as const) {
+    b.at({ x, y: 0.08, z: wz, ry }, () => ivy(b, dice, w, h, 1.1));
+  }
+  for (const [x, wz, ry] of [[24.7, 74.5, -Math.PI / 2], [18.6, 68.9, 0]] as const) b.at({ x, z: wz, ry }, () => wallLantern(court, 0, 1.72, 0.04));
+  footprints(court, dice, [[12.4, 75.2], [15.6, 75.5], [18.2, 73.6], [21, 72.4], [22.9, 70.9]]);
+  footprints(court, dice, [[22.7, 71], [22.6, 74], [21.4, 78.2], [18.8, 79.9]]);
   for (let i = 0; i < 46; i++) {
     const t = i / 46, a = t * Math.PI * 13, r = 4.6 * 0.3 * (1 - t) * 0.92 + 0.05;
     court.bulb(23.3 + Math.sin(a) * r, 0.7 + t * 4.0, 80.4 + Math.cos(a) * r, i % 4 ? 'gold' : 'red', 0.045);
   }
   b.at({ x: 16.2, z: 80.6, ry: 2.2 }, () => streetLamp(court, { wreath: true }));
   data.colliders.push({ shape: 'cylinder', position: [16.2, 1.5, 80.6], radius: 0.17, halfHeight: 1.5 });
-  festoon(court, [15.2, 3.1, 78.8], [24.9, 2.9, 73.2], 0.7, ['amber', 'red', 'gold']);
-  festoon(court, [15.2, 3.1, 72.2], [24.9, 2.9, 78.4], 0.6, ['amber']);
+  // Both strings clear the roof of the well (2.95 m with its snow).
+  festoon(court, [14.7, 4.3, 78.8], [24.9, 3.9, 73.2], 0.7, ['amber', 'red', 'gold']);
+  festoon(court, [14.7, 4.5, 72.2], [24.9, 3.7, 78.4], 0.6, ['amber']);
 
   // Crates and a hidden present at the elbow of the alley.
   b.at({ x: 12.2, z: 73.95, ry: 0.15 }, () => {

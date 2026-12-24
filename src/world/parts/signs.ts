@@ -1,6 +1,5 @@
 import type { Vec3 } from '../../contracts';
-import type { Builder } from '../kit/builder';
-import { arc, ball, beam, box, curve, extrude, lathe, tube, type Point2 } from '../kit/shapes';
+import { arc, ball, beam, box, curve, disc, extrude, lathe, tube, type Point2 } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
 import { IRON, PAINT } from '../palette';
 import type { Site } from '../site';
@@ -35,7 +34,7 @@ export function pictogram(site: Site, kind: Pictogram, color: string = PAINT.gol
   b.use('paint', color);
   switch (kind) {
     case 'pretzel':
-      tube(b, PRETZEL, (t) => 0.1 + 0.07 * Math.sin(t * Math.PI), 8);
+      tube(b, PRETZEL, (t) => 0.1 + 0.07 * Math.sin(t * Math.PI), 11);
       b.use('paint', PAINT.white);
       for (let i = 4; i < PRETZEL.length - 4; i += 5) {
         for (const z of [0.14, -0.14]) ball(b, PRETZEL[i][0], PRETZEL[i][1], PRETZEL[i][2] + z, 0.032, 5, 3);
@@ -66,8 +65,8 @@ export function pictogram(site: Site, kind: Pictogram, color: string = PAINT.gol
       for (const z of [0.1, -0.1]) ball(b, 0.6, 0.4, z, 0.04, 6, 4);
       break;
     case 'clock':
-      clockFace(b, 0.86, 0.14, 10, 8);
-      b.at({ ry: Math.PI }, () => clockFace(b, 0.86, 0.14, 10, 8));
+      clockFace(site, 0.86, 0.14, 10, 8);
+      b.at({ ry: Math.PI }, () => clockFace(site, 0.86, 0.14, 10, 8));
       b.use('paint', color);
       b.at({ rx: Math.PI / 2 }, () => lathe(b, [[0.8, -0.14], [0.95, -0.14], [0.99, 0], [0.95, 0.14], [0.8, 0.14]], { segments: 24 }));
       break;
@@ -82,7 +81,7 @@ export function pictogram(site: Site, kind: Pictogram, color: string = PAINT.gol
       }
       break;
     case 'mug':
-      lathe(b, [[0, -0.6], [0.44, -0.6], [0.5, -0.5], [0.52, 0.3], [0.56, 0.34], [0.5, 0.38], [0.44, 0.3], [0, 0.28]], { segments: 16 });
+      lathe(b, [[0, -0.6], [0.44, -0.6], [0.5, -0.5], [0.52, 0.3], [0.56, 0.34], [0.5, 0.38], [0.44, 0.3], [0, 0.28]], { segments: 28 });
       tube(b, curve([[0.48, 0.18, 0], [0.86, 0.12, 0], [0.84, -0.3, 0], [0.46, -0.38, 0]], 5), 0.075, 7);
       b.use('paint', PAINT.white);
       ball(b, 0.08, 0.36, 0, 0.3, 9, 5, 0.6);
@@ -98,19 +97,18 @@ export function pictogram(site: Site, kind: Pictogram, color: string = PAINT.gol
 }
 
 /** Round clock face towards +Z with ticks and hands. */
-export function clockFace(b: Builder, r: number, z: number, hour: number, minute: number, glow = false): void {
-  b.use(glow ? 'glow/#ffe2b0' : 'paint', PAINT.cream);
-  const center = b.v(0, 0, z, 0, 0, 1, 0, 0);
-  const rim = Array.from({ length: 28 }, (_, i) => {
-    const a = (i / 28) * Math.PI * 2;
-    return b.v(Math.cos(a) * r, Math.sin(a) * r, z, 0, 0, 1, Math.cos(a) * r, Math.sin(a) * r);
-  });
-  rim.forEach((id, i) => b.tri(center, id, rim[(i + 1) % rim.length]));
+export function clockFace(site: Site, r: number, z: number, hour: number, minute: number, glow = false): void {
+  const { b } = site;
+  if (glow) site.dial(z, r);
+  else {
+    b.use('paint', PAINT.cream);
+    disc(b, r, z);
+  }
   b.use('paint', IRON);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const big = i % 3 === 0;
-    beam(b, [Math.sin(a) * r * (big ? 0.7 : 0.78), Math.cos(a) * r * (big ? 0.7 : 0.78), z + 0.01], [Math.sin(a) * r * 0.9, Math.cos(a) * r * 0.9, z + 0.01], r * (big ? 0.09 : 0.05), 0.03, { bevel: 0.006, up: [0, 0, 1] });
+    beam(b, [Math.sin(a) * r * (big ? 0.7 : 0.78), Math.cos(a) * r * (big ? 0.7 : 0.78), z + 0.01], [Math.sin(a) * r * 0.9, Math.cos(a) * r * 0.9, z + 0.01], r * (big ? 0.09 : 0.05), 0.03, { bevel: 0, ends: 'none', up: [0, 0, 1] });
   }
   const hand = (turn: number, length: number, width: number) =>
     beam(b, [-Math.sin(turn) * r * 0.12, -Math.cos(turn) * r * 0.12, z + 0.035], [Math.sin(turn) * length, Math.cos(turn) * length, z + 0.035], width, 0.025, { bevel: 0.006, up: [0, 0, 1], taper: 0.45 });
@@ -147,7 +145,7 @@ export function hangingSign(site: Site, kind: Pictogram, board: string, size = 0
     // An open hoop, so that the gilded shape stands clear against the lights of the street.
     const hoop = (r: number) => arc(0, 0, r, 0, Math.PI * 2, 24).slice(0, 24).map(([x, y]) => [x, y, 0] as const);
     b.use('paint', board, 1.15);
-    b.at({ rx: Math.PI / 2 }, () => lathe(b, [[size * 0.88, -0.055], [size * 0.98, -0.065], [size * 1.02, -0.045], [size * 1.02, 0.045], [size * 0.98, 0.065], [size * 0.88, 0.055], [size * 0.86, 0.03], [size * 0.86, -0.03], [size * 0.88, -0.055]], { segments: 26, crease: 0.9 }));
+    b.at({ rx: Math.PI / 2 }, () => lathe(b, [[size * 0.88, -0.055], [size * 0.98, -0.065], [size * 1.02, -0.045], [size * 1.02, 0.045], [size * 0.98, 0.065], [size * 0.88, 0.055], [size * 0.86, 0.03], [size * 0.86, -0.03], [size * 0.88, -0.055]], { segments: 40, crease: 0.9 }));
     b.use('paint', PAINT.gold);
     tube(b, hoop(size * 0.86), 0.016, 4, true);
     b.at({ s: size * 0.8 }, () => pictogram(site, kind));
