@@ -1,4 +1,4 @@
-import { Group, SkinnedMesh, Vector3 } from 'three';
+import { Box3, Group, InstancedBufferGeometry, Mesh, SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Gesture, Snowfolk, SnowfolkLook } from '../contracts';
 import { WinterMaterials } from '../render/materials';
@@ -18,6 +18,67 @@ const props: SnowfolkLook['prop'][] = ['basket', 'mug', 'wrench', 'broom', 'lant
 const gestures: Gesture[] = ['cheer', 'wave', 'point', 'work', 'throw', 'talk', 'think', 'pickup', 'nod'];
 
 describe('Pip and the townsfolk', () => {
+  it('settles toward the sole and recovers without changing the other snowfolk', () => {
+    const lib = new WinterMaterials();
+    const pip = createSnowfolk(lib, PIP), baker = createSnowfolk(lib, PIP, 'npc');
+    const bounds = (folk: typeof pip, heat: number) => {
+      folk.setMelt(heat);
+      // Sample after the idle flake has fallen below the pompom. Its
+      // tiny hidden vertices would otherwise define the top of the box.
+      folk.update(0, 16);
+      folk.root.updateMatrixWorld(true);
+      const box = new Box3();
+      for (const mesh of meshes(folk)) {
+        mesh.computeBoundingBox();
+        box.union(mesh.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
+      }
+      return box;
+    };
+    const cold = bounds(pip, 0), half = bounds(pip, 0.5), wet = bounds(pip, 1);
+    expect(Math.abs(wet.max.y / cold.max.y - 0.88)).toBeLessThan(0.015);
+    expect(half.max.y).toBeLessThan(cold.max.y);
+    expect(half.max.y).toBeGreaterThan(wet.max.y);
+    expect(wet.min.y).toBeCloseTo(cold.min.y, 2);
+    expect(wet.max.x - wet.min.x).toBeGreaterThan(cold.max.x - cold.min.x);
+    expect(bounds(pip, 0)).toEqual(cold);
+    expect(bounds(baker, 1)).toEqual(bounds(baker, 0));
+    expect(baker.root.getObjectByName('Meltwater')).toBeUndefined();
+    pip.dispose();
+    baker.dispose();
+    lib.dispose();
+  });
+
+  it('leaves a shrinking pool behind, sparkles on cooling, and releases the batch', () => {
+    const lib = new WinterMaterials(), pip = createSnowfolk(lib, PIP);
+    const water = pip.root.getObjectByName('Meltwater') as Mesh<InstancedBufferGeometry>;
+    const { shape, centre } = water.geometry.attributes;
+    expect(water.visible).toBe(false);
+    pip.root.position.set(400, 0, 1);
+    pip.setMelt(1);
+    pip.update(0, 1);
+    const radius = shape.getX(0);
+    expect(shape.getZ(0)).toBe(0);
+    expect(shape.getZ(1)).toBe(1);
+    pip.setMotion({ speed: 2, turn: 0, grounded: true, verticalSpeed: 0, skating: false });
+    pip.root.position.x += 2;
+    pip.root.rotation.y = Math.PI;
+    pip.setMelt(0);
+    pip.update(1 / 60, 1);
+    expect(shape.getZ(1)).toBe(2);
+    for (let i = 1; i < 60; i++) pip.update(0.1, 1 + i / 10);
+    expect(centre.getX(0)).toBe(400);
+    expect(centre.getZ(0)).toBe(1);
+    expect(shape.getX(0)).toBeLessThan(radius);
+    expect(water.geometry.instanceCount).toBe(1);
+    for (let i = 60; i < 140; i++) pip.update(0.1, 1 + i / 10);
+    expect(water.visible).toBe(false);
+    let freed = false;
+    water.geometry.addEventListener('dispose', () => { freed = true; });
+    pip.dispose();
+    expect(freed).toBe(true);
+    lib.dispose();
+  });
+
   it('hangs the mittens below the elbows and brings them together around a mug', () => {
     const r = makeRig(), movement = new Movement(), root = new Group();
     const pose = (prop?: SnowfolkLook['prop']) => {
@@ -103,12 +164,13 @@ describe('Pip and the townsfolk', () => {
     lib.dispose();
   });
 
-  it('keeps a finite pose through jump, ice, gestures, targeting and a costume change', () => {
+  it.each(['hero', 'npc'] as const)('keeps %s finite through melt, jump, ice, gestures and a costume change', detail => {
     const lib = new WinterMaterials();
-    const p = createSnowfolk(lib, PIP, 'npc');
+    const p = createSnowfolk(lib, PIP, detail);
     const target = new Vector3(1, 2, 1);
     p.lookAt(target);
     for (let i = 0; i < 360; i++) {
+      p.setMelt(1 - Math.abs(i - 180) / 180);
       if (i % 40 === 0) p.play(gestures[i / 40]);
       if (i === 180) p.setLook({ ...PIP, wrap: 'apron', hat: 'baker', prop: 'basket' });
       if (i === 260) p.lookAt(null);
@@ -118,6 +180,12 @@ describe('Pip and the townsfolk', () => {
       const skeleton = meshes(p)[0].skeleton;
       skeleton.update();
       expect(skeleton.boneMatrices!.every(Number.isFinite)).toBe(true);
+      if (detail === 'hero') {
+        const water = p.root.getObjectByName('Meltwater') as Mesh<InstancedBufferGeometry>;
+        const { shape, centre } = water.geometry.attributes;
+        expect(water.geometry.instanceCount).toBeLessThanOrEqual(shape.count);
+        expect(shape.array.every(Number.isFinite) && centre.array.every(Number.isFinite)).toBe(true);
+      }
     }
     expect(target.toArray()).toEqual([1, 2, 1]);
     p.dispose();

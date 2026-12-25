@@ -15,8 +15,9 @@ export class Tail {
   private speed = 0;
   private vertical = 0;
 
-  update(r: Rig, dt: number, time: number, speed: number, turn: number, vertical: number, sway: number) {
+  update(r: Rig, dt: number, time: number, speed: number, turn: number, vertical: number, sway: number, heat: number) {
     const points = this.nodes, diff = this.delta;
+    points[0].y = anchor[1] + 0.02 * heat;
     const h = 1 / 90;
     this.remainder += dt;
     while (this.remainder >= h) {
@@ -43,7 +44,8 @@ export class Tail {
           diff.multiplyScalar((1 - link / Math.max(diff.length(), 1e-5)) * (i === 1 ? 1 : 0.5));
           p.sub(diff);
           if (i > 1) before.add(diff);
-          const rad = 0.452 - 0.31 * Math.max(0, p.y - 0.234) - 0.42 * Math.max(0, 0.15 - p.y);
+          const rad = 0.452 + 0.04 * heat * clamp((0.5 - p.y) * 4)
+            - 0.31 * Math.max(0, p.y - 0.234) - 0.42 * Math.max(0, 0.15 - p.y);
           const push = Math.max(1, rad / Math.max(0.01, Math.hypot(p.x, p.z)));
           p.x *= push;
           p.z *= push;
