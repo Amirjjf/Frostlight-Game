@@ -37,18 +37,28 @@ export const bulb = /* glsl */ `
   float power = max(keep, lit(frostAnchor, seed, 0.35));
   float phase = fract(seed + dot(frostAnchor, vec3(0.271, 0.435, 0.196)));
   float facing = max(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0);
-  float core = pow(facing, 28.0);
-  vec3 glass = diffuseColor.rgb * mix(vec3(0.55), vec3(1.0), diffuseColor.rgb);
-  totalEmissiveRadiance = (glass * (0.19 + facing * 0.45) + (0.88 * glass + 1.12) * core)
-    * strength * power * flicker(phase) * (0.82 + phase * 0.36);
+  vec3 glass = diffuseColor.rgb;
+  float drive = strength * power * flicker(phase) * (0.82 + phase * 0.36);
+  float tree = 1.0 - step(70.0, dot(frostAnchor.xz, frostAnchor.xz));
+  if (isFixture < 0.5 && strength > 1.0) {
+    // Let the coloured glass itself clear the bloom threshold. A white
+    // filament smaller than a pixel otherwise turns distant reds pink.
+    float far = smoothstep(7.0, 19.0, length(vViewPosition));
+    float core = pow(facing, 72.0) * (1.0 - far);
+    float luma = dot(glass, vec3(0.213, 0.715, 0.072));
+    float gain = clamp(0.61 / max(0.12, luma), 0.86, 2.45);
+    float lens = 0.052 + 0.31 * facing + 1.57 * pow(facing, 5.0);
+    float flux = mix(lens, 1.18, far) * gain;
+    flux *= mix(1.0, 0.36 + 1.74 * smoothstep(0.32, 1.0, treeLight), tree);
+    totalEmissiveRadiance = drive * (glass * flux + core * 1.65);
+  } else {
+    totalEmissiveRadiance = glass * drive * (0.23 + 0.55 * facing + 0.94 * pow(facing, 28.0));
+  }
   // Bloom the visible panes of lanterns, never the positions of point
   // lights. The street's strings use instanced bulbs in the same colour.
   #ifdef AMBER_GLASS
     totalEmissiveRadiance += vec3(3.2, 1.62, 0.42) * power * isFixture;
   #endif
-  if (dot(frostAnchor.xz, frostAnchor.xz) < 70.0) {
-    totalEmissiveRadiance *= 0.8 + 3.9 * smoothstep(0.32, 1.0, treeLight);
-  }
   diffuseColor.rgb *= 0.13;
 `;
 
@@ -74,20 +84,28 @@ export const room = paneGeometry + /* glsl */ `
   float power = lit(anchor, seed, 0.16);
   vec3 gaze = transformDirectionByInverseViewMatrix(normalize(vViewPosition), viewMatrix);
   vec3 across = normalize(vec3(wall.z + 0.0001, 0.0, -wall.x));
-  vec2 offset = vec2(dot(gaze, across), gaze.y) * 0.46 / (0.55 + abs(dot(gaze, wall)));
+  // Neighbours share a wallpaper colour, and a few pairs of windows
+  // belong to the same sleepy, nearly curtained room.
+  float house = fract(floor(dot(anchor, wall) * 4.0 + 0.5) * 0.381);
+  float suite = fract(house + floor(dot(anchor, across) * 0.21) * 0.647 + floor(anchor.y * 0.42) * 0.319);
+  float quiet = 1.0 - smoothstep(0.13, 0.23, suite);
+  float opening = fract(seed * 13.7 + house);
+  float depth = 0.21 + 0.42 * fract(seed * 7.3);
+  vec2 offset = vec2(dot(gaze, across), gaze.y) * depth / (0.55 + abs(dot(gaze, wall)));
   vec2 back = pane - offset;
   float edge = max(abs(pane.x - 0.5), abs(pane.y - 0.5));
   float fern = 0.011 * sin(dot(pane, vec2(37.0, 13.0)) + 2.5 * sin(pane.y * 21.0))
     + 0.009 * sin(71.0 * pane.y + 2.1 * sin(58.0 * pane.x));
   float frost = smoothstep(0.397, 0.51, edge + fern + 0.051 * (1.0 - smoothstep(0.0, 0.18, pane.y)));
-  float warmth = fract(seed * 19.0 + variant * 0.4);
-  float pendant = 1.0 - mod(variant, 2.0);
-  vec2 lamp = back - vec2(0.34 + 0.32 * warmth, 0.42 + 0.17 * seed + 0.13 * pendant);
-  float pool = exp2(-10.0 * dot(lamp, lamp));
+  float warmth = 0.54 * house + 0.46 * fract(seed * 19.0 + variant * 0.4);
+  float pendant = step(0.62, opening);
+  vec2 lamp = back - vec2(0.22 + 0.56 * fract(seed * 3.8), 0.32 + 0.23 * seed + 0.2 * pendant);
+  float pool = exp2(-(5.0 + 8.0 * opening) * dot(lamp, lamp));
   float spot = exp2(-122.0 * dot(lamp, lamp));
-  vec3 light = mix(vec3(1.0, 0.174, 0.021), vec3(1.0, 0.39, 0.081), pool);
-  light += vec3(0.0, 0.13, 0.076) * spot;
-  float shade = 0.036 + 0.44 * pool + 1.23 * spot;
+  vec3 light = mix(vec3(1.0, 0.26, 0.052), vec3(1.0, 0.63, 0.24), warmth);
+  light.gb *= 0.69 + 0.31 * pool;
+  light += vec3(0.0, 0.12, 0.11) * spot;
+  float shade = 0.051 + 0.38 * pool + (0.14 + 0.95 * opening) * spot;
   // A warm pendant behind the curtains. The brass lip occludes the
   // centre of the hot spot, leaving a cone of light below it.
   float cowl = max(abs(lamp.x) - 0.096 + 0.53 * lamp.y, abs(lamp.y - 0.066) - 0.04);
@@ -96,27 +114,34 @@ export const room = paneGeometry + /* glsl */ `
   shade *= 1.0 - 0.94 * pendant * fixture;
   light.g *= 1.0 - 0.37 * pendant * fixture;
   vec2 cloth = pane - offset * 0.43;
-  float trim = abs(cloth.x - 0.5) - 0.29 - 0.075 * cos(4.2 * (cloth.y - 0.32));
-  float drape = smoothstep(-0.009, 0.009, trim + 0.057 * mod(variant, 3.0));
-  shade *= mix(1.0, 0.21 + 0.093 * sin(trim * 89.0), drape);
+  float trim = abs(cloth.x - 0.45 - 0.1 * seed) - 0.11 - 0.32 * opening
+    - 0.082 * cos(4.2 * (cloth.y - 0.32)) + 0.39 * quiet;
+  float drape = smoothstep(-0.012, 0.012, trim);
+  shade *= mix(1.0, 0.22 + 0.082 * sin(trim * 89.0), drape);
+  light *= mix(vec3(1.0), mix(vec3(0.66, 0.82, 1.0), vec3(1.0, 0.53, 0.64), house), drape);
 
   vec2 sill = pane - 0.13 * offset;
   float x = sill.x - (0.28 + 0.38 * warmth);
   float pot = max(abs(x) - 0.062 - sill.y * 0.11, sill.y - 0.16);
   float sprig = max(abs(x) - 0.57 * (0.38 - sill.y) + 0.024 * fract(sill.y * 15.0), 0.18 - sill.y);
   float candle = max(abs(x) - 0.036, sill.y - 0.265);
-  float shape = mod(variant, 2.0) < 1.0 ? min(pot, sprig) : candle;
+  float books = max(abs(x) - 0.114, sill.y - 0.18 - 0.055 * sin(floor(x * 16.0) * 4.0));
+  float globe = min(length(vec2(x, sill.y - 0.12)) - 0.089, length(vec2(x, sill.y - 0.249)) - 0.062);
+  float prop = floor(fract(seed * 11.4 + variant * 0.31) * 5.0);
+  float shape = prop == 0.0 ? min(pot, sprig) : prop == 1.0 ? candle :
+    prop == 2.0 ? books : prop == 3.0 ? globe : 1.0;
   float aa = max(fwidth(shape), 0.004);
   shade *= mix(0.045, 1.0, smoothstep(-aa, aa, min(shape, sill.y - 0.048)));
   vec2 flame = vec2(2.5 * x, sill.y - 0.31);
-  float wick = mod(variant, 2.0) * exp2(-485.0 * dot(flame, flame));
+  float wick = prop == 1.0 ? exp2(-485.0 * dot(flame, flame)) : 0.0;
   light = mix(light, vec3(1.0, 0.72, 0.21), wick);
   shade += 2.4 * wick;
-  vec3 roomLight = light * shade * strength * power * (0.67 + 0.49 * seed) * flicker(seed);
+  float level = mix(0.35, 1.2, fract(5.3 * seed + suite)) * (1.0 - 0.59 * quiet);
+  vec3 roomLight = light * shade * strength * power * level * flicker(seed);
   float glint = smoothstep(0.69, 0.72, pane.y) * smoothstep(0.58, 0.61, pane.x)
     * smoothstep(0.66, 0.94, pane.y + 0.25 * offset.y);
   totalEmissiveRadiance = mix(roomLight, roomLight * 0.46 + vec3(0.033, 0.061, 0.124), frost)
-    + vec3(0.027, 0.068, 0.156) * glint;
+    + vec3(0.027, 0.068, 0.156) * (glint + 0.19 * abs(dot(gaze, across)));
   diffuseColor.rgb *= 0.08 + 0.44 * frost;
   roughnessFactor += 0.36 * frost;
 `;
@@ -129,29 +154,33 @@ export const shop = paneGeometry + /* glsl */ `
   vec2 shift = vec2(dot(gaze, along), gaze.y) / (0.66 + abs(dot(gaze, wall)));
   float bay = dot(frostPosition, along) * 0.58;
   vec2 back = vec2(bay, pane.y) - shift * 0.52;
-  float aa = max(0.009, max(fwidth(back.x), fwidth(back.y)));
+  float aa = max(0.0035, max(fwidth(back.x), fwidth(back.y)));
   vec2 lamp = vec2(fract(back.x * 0.88) - 0.5, back.y - 0.71);
   float pool = exp2(-9.0 * dot(lamp, lamp));
   float shade = max(abs(lamp.x) + 0.54 * lamp.y - 0.106, abs(lamp.y - 0.047) - 0.045);
   float cord = max(abs(lamp.x) - 0.007, 0.085 - lamp.y);
   float fixture = 1.0 - smoothstep(-aa, aa, min(shade, cord));
-  vec3 light = vec3(0.105, 0.027, 0.006) + vec3(0.32, 0.118, 0.021) * pool;
+  vec3 light = vec3(0.119, 0.044, 0.013) + vec3(0.29, 0.141, 0.042) * pool;
   light *= 1.0 - 0.85 * fixture;
 
   // Two rows of preserves, with rounded shoulders, lids and paper labels.
   vec2 shelf = vec2(bay, pane.y) - shift * 0.36;
   float row = step(0.36, shelf.y);
   float y = shelf.y - 0.137 - 0.258 * row;
-  float x = shelf.x * 7.5 + 0.38 * row;
+  float x = shelf.x * 8.5 + 0.38 * row;
   float pick = fract(floor(x) * 0.618 + 0.19 * row);
-  float u = (fract(x) - 0.5) / 7.5;
-  float height = 0.071 + pick * 0.083;
-  float jar = max(length(vec2(u, max(0.0, y - height + 0.016))) - 0.045, -y);
-  float lid = max(abs(u) - 0.038, abs(y - height - 0.033) - 0.01);
-  float glass = (1.0 - smoothstep(-aa, aa, min(jar, lid))) * smoothstep(0.08, 0.15, pick);
-  float label = 1.0 - smoothstep(0.011, 0.011 + aa, abs(y - height * 0.54));
-  light *= 1.0 - glass * (vec3(0.55, 0.72, 0.79) + 0.16 * pick - label * 0.34);
-  light *= 1.0 - 0.8 * (1.0 - smoothstep(0.009, 0.009 + aa, abs(y + 0.012)));
+  float u = (fract(x) - 0.5) / 8.5;
+  float height = 0.066 + pick * 0.117;
+  float jar = length(max(vec2(abs(u) - 0.024, abs(y - height * 0.5) - height * 0.5 + 0.015), 0.0)) - 0.015;
+  float lid = max(abs(u) - 0.033, abs(y - height - 0.003) - 0.008);
+  float glass = (1.0 - smoothstep(-aa, aa, jar)) * smoothstep(0.1, 0.18, pick);
+  float seal = length(vec2(u, y - height * 0.5));
+  float label = smoothstep(0.004, 0.004 + aa, seal) * (1.0 - smoothstep(0.018, 0.018 + aa, seal));
+  vec3 preserve = mix(vec3(0.27, 0.13, 0.31), vec3(0.12, 0.39, 0.39), step(0.6, pick));
+  preserve += vec3(0.69, 0.78, 0.91) * label + 0.38 * (1.0 - smoothstep(0.002, aa, abs(u + 0.028)));
+  light *= mix(vec3(1.0), preserve, glass);
+  light *= 1.0 - 0.74 * (1.0 - smoothstep(-aa, aa, lid)) * step(0.18, pick);
+  light *= 1.0 - 0.83 * (1.0 - smoothstep(0.011, 0.011 + aa, abs(y + 0.012)));
   light += vec3(0.94, 0.56, 0.19) * exp2(-164.0 * dot(lamp, lamp)) * (1.0 - fixture);
 
   vec2 corner = min(pane, 1.0 - pane);
@@ -159,8 +188,9 @@ export const shop = paneGeometry + /* glsl */ `
   // One light state for panes on the same facade.
   float seed = fract(floor(dot(anchor, wall) * 4.0 + 0.5) * 0.381);
   float power = lit(anchor, seed, 0.28);
+  float reflection = 0.07 + 0.36 * abs(shift.x) + 0.21 * smoothstep(0.88, 1.0, cos(5.0 * bay + 3.0 * shift.x - pane.y));
   totalEmissiveRadiance = light * strength * power * flicker(seed) * (1.0 - 0.56 * frost)
-    + vec3(0.027, 0.066, 0.15) * frost;
+    + vec3(0.027, 0.066, 0.15) * (frost + reflection);
   diffuseColor.rgb *= 0.084 + 0.48 * frost;
   roughnessFactor += 0.15 + 0.35 * frost;
 `;

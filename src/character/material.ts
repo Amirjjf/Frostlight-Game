@@ -11,7 +11,10 @@ const townLight = ShaderChunk.lights_fragment_begin.replace(
   /* glsl */ `$&
     {
       vec3 delta = pointLight.position - geometryPosition;
-      float weight = pointLight.color.r / (5.0 + dot(delta, delta));
+      float distance2 = dot(delta, delta);
+      float weight = max(0.0, pointLight.color.r - pointLight.color.b)
+        * (1.0 - smoothstep(0.24, 1.16, distance2 / max(0.01, pointLight.distance * pointLight.distance)))
+        / (5.0 + distance2);
       windowKey += vec4(directLight.direction, 1.0) * weight * weight;
     }
   `,
@@ -77,18 +80,24 @@ export function makeMaterial(library: MaterialLibrary) {
         outgoingLight += vec3(1.0, 0.75, 0.31) * min(0.17, warmth * 0.36) * dye;
         // Wrap the key over the cheeks, with a little reflected light
         // from the snow on the opposite side. Let direct light take over.
-        vec3 key = windowKey.xyz / (windowKey.w + 0.0001);
-        float wrap = clamp(0.53 + 0.56 * dot(nonPerturbedNormal, key), 0.0, 1.0);
-        float softKey = 0.21 + 0.79 * wrap * wrap;
-        if (powder) softKey += cheekLight * (0.25 + 0.48 * wrap + 0.28 * rim);
-        outgoingLight += vec3(0.32, 0.202, 0.079) * dye * softKey / (1.0 + 5.0 * warmth);
+        float nearby = smoothstep(0.025, 0.94, windowKey.w);
+        vec3 key = windowKey.xyz / max(length(windowKey.xyz), 0.12 * windowKey.w + 0.0001);
+        float wrap = clamp(0.48 + 0.66 * dot(nonPerturbedNormal, key), 0.0, 1.0);
+        float softKey = 0.05 + 0.95 * wrap * wrap;
+        if (powder) softKey += cheekLight * (0.13 + 0.56 * wrap + 0.12 * rim);
+        outgoingLight += vec3(0.36, 0.217, 0.074) * dye * softKey * nearby / (1.0 + 5.0 * warmth);
         if (powder) {
-          outgoingLight += dye * (vec3(0.078, 0.104, 0.164) + vec3(0.18, 0.31, 0.46) * rim * rim);
-          outgoingLight.r += max(0.0, dye.r - dye.g) * 0.32;
+          float sole = smoothstep(0.0, 0.15, clothUv.y);
+          vec3 bounce = vec3(0.044, 0.067, 0.125) * (0.72 + 0.51 * nearby + 0.42 * cheekLight);
+          bounce += vec3(0.13, 0.25, 0.42) * rim * rim * rim;
+          outgoingLight += dye * bounce;
+          outgoingLight.r += max(0.0, dye.r - dye.g) * (0.18 + 0.19 * nearby);
+          outgoingLight *= mix(vec3(0.55, 0.63, 0.74), vec3(1.0), sole);
           float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
           outgoingLight *= min(1.0, 1.3 / max(peak, 0.001));
         } else if (velvet || puff || felt) {
-          outgoingLight += dye * (puff ? 0.38 : 0.157) + (0.038 + dye * 0.52) * rim * rim;
+          outgoingLight += (dye * (puff ? 0.38 : 0.157) + (0.038 + dye * 0.52) * rim * rim)
+            * (0.39 + 0.61 * nearby);
         } else if (grainType == ${Finish.Glint} || grainType == ${Finish.Glow}) {
           outgoingLight += dye * (grainType == ${Finish.Glow} ? 3.4 : 1.35);
         } else if (grainType == ${Finish.Glass}) {

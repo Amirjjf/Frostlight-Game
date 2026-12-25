@@ -98,6 +98,43 @@ describe('real light budget', () => {
     director.dispose();
     expect(scene.children).toHaveLength(0);
   });
+
+  it('keeps the ground key on a near tie, then follows the strongest lamp', () => {
+    const scene = new Scene(), camera = new PerspectiveCamera();
+    const director = new CityLights(scene, camera);
+    director.addLamp(lamp(0).desc);
+    director.addLamp(lamp(8).desc);
+    director.update(0);
+    expect(director.key).toBe(director.sources[0]);
+    camera.position.x = 4.1;
+    director.update(0.1);
+    expect(director.key).toBe(director.sources[0]);
+    camera.position.x = 8;
+    director.update(0.1);
+    expect(director.key).toBe(director.sources[1]);
+    camera.position.x = 55;
+    director.update(0);
+    expect(director.key).toBeNull();
+    director.dispose();
+  });
+
+  it('crossfades each lamp between real and projected spill', () => {
+    const scene = new Scene(), camera = new PerspectiveCamera();
+    const director = new CityLights(scene, camera);
+    director.addLamp(lamp(0).desc);
+    const source = director.sources[0];
+    const point = scene.children[0] as PointLight;
+    director.update(0.16);
+    expect(source.real).toBeCloseTo(0.5);
+    expect(point.intensity + 30 * (1 - source.real)).toBeCloseTo(30);
+    director.update(0.16);
+    expect(source.real).toBe(1);
+    camera.position.x = 40;
+    director.update(0.32);
+    expect(source.real).toBe(0);
+    expect(point.intensity).toBe(0);
+    director.dispose();
+  });
 });
 
 it('marks only grounded snow travel and lets the prints fade away', () => {
