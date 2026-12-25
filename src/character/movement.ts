@@ -31,6 +31,8 @@ export class Movement {
   readonly expression = new Expression();
   motion: Motion = { speed: 0, turn: 0, verticalSpeed: 0, skating: false, grounded: true };
   target: Vector3 | null = null;
+  throwWeight = 0;
+  throwStroke = 0;
   private gaze = new Vector3();
   private yaw = 0;
   private pitch = 0;
@@ -52,6 +54,8 @@ export class Movement {
   private bounce = new Spring();
 
   play(gesture: Gesture) {
+    // The activity already drives the corresponding physical throw pose.
+    if (gesture === 'throw' && this.throwWeight > 0) return;
     this.gesture = gesture;
     this.age = 0;
   }
@@ -111,13 +115,15 @@ export class Movement {
     const warm = idle * pulse(clock, 18, 21.3) + (g === 'warm' ? active : 0);
     const sweep = g === 'sweep' ? active * sin(7.5 * age) : 0;
     const tilt = 0.11 * turn + roll;
+    const throwTurn = this.throwWeight * (-0.35 + 0.87 * this.throwStroke);
     const scale = 1 + breathe * 0.009 + (step - 0.5) * (walk * 0.052 + run * 0.041)
       - 0.118 * tuck + 0.115 * stretch - 0.232 * land + 0.048 * cheer * sin(age * 14) - bend * 0.22;
     base.scale.set(1.48 - scale * 0.48, scale, 1.48 - scale * 0.48);
     base.position.set(0.044 * stride * move, bob + 0.031 * abs(tilt), 0);
-    base.rotation.set(0.04 * walk + 0.026 * run, -0.128 * walk * cos(this.phase), -0.48 * tilt);
-    chest.rotation.set(0.167 * run + 0.139 * skate + bend + 0.049 * warm + breathe * 0.017,
-      (g === 'throw' ? 0.67 * active * (2 * soften((age - 0.22) / 0.25) - 1) : 0) + 0.073 * stride * move + 0.14 * sweep,
+    base.rotation.set(0.04 * walk + 0.026 * run + 0.09 * throwTurn,
+      -0.128 * walk * cos(this.phase) + 0.32 * throwTurn, -0.48 * tilt);
+    chest.rotation.set(0.167 * run + 0.139 * skate + bend + 0.049 * warm + breathe * 0.017 + 0.18 * throwTurn,
+      (g === 'throw' ? 0.67 * active * (2 * soften((age - 0.22) / 0.25) - 1) : 0) + 0.073 * stride * move + 0.14 * sweep + throwTurn,
       -0.58 * tilt + 0.021 * breathe - 0.042 * adjust);
     face.update(r, blend, t, talk, cheer, Math.max(warm, land, tuck));
 
@@ -136,6 +142,7 @@ export class Movement {
     head.rotation.set(this.pitch - 0.123 * run + nod + 0.081 * talk + 0.113 * face.sad
       - 0.127 * face.surprise - 0.092 * cheer - 0.076 * lift, this.yaw + 0.109 * walk * cos(this.phase),
       0.041 * sin(1.97 * t) + 0.151 * face.curious + tilt * 0.62 - (g === 'think' ? active * 0.14 : 0), 'YXZ');
+    head.rotation.y -= 0.92 * throwTurn;
     const drag = this.hat.step(dt, tilt - 0.31 * head.rotation.z, 15);
     const flick = this.fluff.step(dt, drag + 0.104 * stride * walk, 20);
     const bounce = this.bounce.step(dt, scale - 1 + 0.094 * lift, 22);
@@ -144,7 +151,7 @@ export class Movement {
       pom[2] - 0.022 - 0.043 * run + 0.024 * breathe);
     for (let i = 0; i < 2; i++) {
       this.arms[i].update(r, dt, t, sin(this.phase - 0.37) * move * (1 - run * 0.81), run, skate, air,
-        turn, adjust, warm, lift, g, active, age, look.prop);
+        turn, adjust, warm, lift, g, active, age, look.prop, this.throwWeight, this.throwStroke);
     }
     if (look.wrap === 'scarf') this.scarf.update(r, dt, t, speed, turn, m.verticalSpeed, tilt);
   }

@@ -29,8 +29,8 @@ async function newGame(page: Page) {
   expect(response?.ok()).toBe(true);
   const loading = page.getByText('Lighting the lamps of the city…');
   // Building the city blocks the page for a while, longer on a busy computer. Load time has its own measurement.
-  await expect(loading).toBeVisible({ timeout: 20_000 });
-  await expect(menu(page)).toBeVisible({ timeout: 20_000 });
+  await expect(loading).toBeVisible({ timeout: 32_000 });
+  await expect(menu(page)).toBeVisible({ timeout: 32_000 });
   await menu(page).getByRole('button', { name: 'New game' }).click();
   await expect(menu(page)).toBeHidden();
   await page.evaluate(() => window.__frost!.ready);

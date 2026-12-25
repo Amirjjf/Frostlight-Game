@@ -113,7 +113,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     body.setMotion(brain.motion);
     const detail = simplify(body.root);
     roots.add(body.root);
-    const whereabouts: Whereabouts = { name: member.name, x: AWAY, z: AWAY, activity: brain.activity };
+    const whereabouts: Whereabouts = { name: member.name, x: AWAY, z: AWAY, activity: brain.activity, body: body.root };
     roster.set(member.id, whereabouts);
     const item: Interactable = {
       id: `npc.${member.id}`,

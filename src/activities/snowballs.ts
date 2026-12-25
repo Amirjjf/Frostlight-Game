@@ -1,16 +1,25 @@
-import { DodecahedronGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector2, Vector3 } from 'three';
-import type { Camera, Mesh as MeshType } from 'three';
-import type { GameEvents, Player, System } from '../contracts';
+import { MeshBasicMaterial, Quaternion, Raycaster, SphereGeometry, Vector2, Vector3 } from 'three';
+import type { Camera } from 'three';
+import type { GameEvents, Player, System, WorldBuild } from '../contracts';
+import { createRandom } from '../core/random';
 import type { ActivityContext } from './activity';
 import {
-  flightPoint, SNOWBALL_GRAVITY, SNOWBALL_RADIUS, SnowballFlight,
+  flightPoint, SNOWBALL_GRAVITY, SNOWBALL_RADIUS, SnowballFlight, snowballImpact,
   type SnowballCast, type SnowballImpact, type SnowballTarget,
 } from './ballistics';
 import { ActivityProps } from './props';
+import { SnowballEffects } from './snowballEffects';
+import { packedBall, SnowBatch } from './snowballMeshes';
 
 const POOL_SIZE = 12;
-const SPEED = 16;
-const UP = new Vector3(0, 1, 0);
+const GUIDE_SIZE = 22;
+const SPEED = 14.5;
+const WIND_UP = 0.167;
+const RELEASE = 0.073;
+const STROKE = 0.146;
+const RECOVER = 0.33;
+const IDENTITY = new Quaternion();
+const smooth = (t: number) => t * t * (3 - 2 * t);
 
 export interface SnowballThrowing extends System {
   start(): void;
@@ -23,74 +32,20 @@ export interface SnowballThrowing extends System {
 
 export type { SnowballCast, SnowballTarget };
 
-export interface SnowballOptions {
+export interface SnowballOptions extends Partial<Pick<WorldBuild, 'groundHeight' | 'groundKind'>> {
   canvas: HTMLCanvasElement;
   camera: Camera;
-  player: Pick<Player, 'position' | 'heading'>;
+  player: Pick<Player, 'position' | 'heading'> & {
+    poseSnowball?(heading: number, weight: number, stroke: number, dt: number): void;
+    snowballHand?(out: Vector3, predictRelease?: boolean): boolean;
+    snowballContact?: SnowballCast;
+  };
   /** If supplied, share the live player's stationary hold gesture outside pointer lock. */
   aimingFreely?(): boolean;
   castStatic: SnowballCast;
-  groundHeight?(x: number, z: number): number;
+  random?(): number;
   onThrow?(): void;
   onHit?(hit: GameEvents['snowball:hit']): void;
-}
-
-function snowEffects(context: ActivityContext, props: ActivityProps) {
-  const snow = context.materials.surface('snow');
-  const flake = props.geometry(new DodecahedronGeometry(1, 0));
-  const oval = props.geometry(new SphereGeometry(1, 14, 8));
-  const cloud = Array.from({ length: 8 }, () => {
-    const root = new Group();
-    const splat = new Group();
-    const tint = props.material(new MeshBasicMaterial({
-      color: '#b8cde7', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
-    }));
-    root.add(splat);
-    for (let i = 0; i < 4; i++) {
-      const patch = new Mesh(oval, tint);
-      const angle = i * 2.4;
-      patch.position.set(Math.sin(angle) * 0.051, 0, Math.cos(angle) * 0.051);
-      patch.scale.set(0.083 - i * 0.012, 0.009, 0.071 - i * 0.009);
-      splat.add(patch);
-    }
-    const chips = Array.from({ length: 7 }, (_, i) => {
-      const mesh = new Mesh(flake, snow);
-      root.add(mesh);
-      const angle = i * 2.4;
-      return { mesh, x: Math.cos(angle) * (0.32 + i * 0.09), z: Math.sin(angle) * (0.32 + i * 0.09),
-        y: 1.08 + i * 0.09, size: 0.025 + (i % 3) * 0.009 };
-    });
-    props.root.add(root);
-    root.visible = false;
-    return { root, splat, tint, chips, age: 0 };
-  });
-  let cursor = 0;
-  return {
-    hit(centre: Vector3, normal: Vector3) {
-      const item = cloud[cursor++ % cloud.length];
-      item.age = 0;
-      item.root.visible = true;
-      item.root.position.copy(centre).addScaledVector(normal, -SNOWBALL_RADIUS + 0.014);
-      item.root.quaternion.setFromUnitVectors(UP, normal);
-      item.tint.opacity = 0.92;
-    },
-    update(dt: number) {
-      const reduced = context.reducedMotion?.() ?? false;
-      for (const item of cloud) {
-        if (!item.root.visible) continue;
-        const age = item.age += dt;
-        item.root.visible = age < 1.9;
-        item.tint.opacity = 0.92 * Math.min(1, (1.9 - age) / 0.9);
-        for (const { mesh, x, y, z, size } of item.chips) {
-          mesh.visible = !reduced && age < 0.37;
-          if (!mesh.visible) continue;
-          mesh.position.set(x * age, 0.05 + y * age - 2.8 * age * age, z * age);
-          mesh.scale.setScalar(size * (1 - age / 0.42));
-        }
-      }
-    },
-    clear() { for (const item of cloud) item.root.visible = false; },
-  };
 }
 
 /** Update after the player, camera and moving range targets. Static sweeps should ignore Pip. */
@@ -100,30 +55,29 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   const window = document.defaultView!;
   const props = new ActivityProps(context.scene);
   props.root.name = 'Pip snowballs';
-  const effects = snowEffects(context, props);
+  const random = options.random ?? createRandom(1224)('snowball-impact');
+  const tumbleRandom = createRandom(random() * 0x100000000)('snowball tumble');
+  const effects = new SnowballEffects(context, props, random, options);
   const targets: SnowballTarget[] = [];
-  const normal = new Vector3();
-  const flight = new SnowballFlight(POOL_SIZE, targets, options.castStatic, impact);
-  const shape = props.geometry(new SphereGeometry(SNOWBALL_RADIUS, 16, 10));
-  const snow = context.materials.surface('snow');
-  const balls = flight.balls.map(() => {
-    const mesh = new Mesh(shape, snow);
-    mesh.scale.set(1, 0.91, 1.04);
-    mesh.visible = false;
-    props.root.add(mesh);
-    return mesh;
-  });
-  const dot = props.geometry(new SphereGeometry(1, 8, 6));
-  const guide = props.material(new MeshBasicMaterial({
-    color: '#ffe9bb', transparent: true, opacity: 0.55, depthWrite: false,
+  const cast: SnowballCast = (from, direction, distance, radius, normal, point) => {
+    const contact = options.castStatic(from, direction, distance, radius, normal, point);
+    // Older callers supply a distance-only sweep. Recover its detail on
+    // contact from the same world the live player moves in.
+    if (contact < distance && normal && normal.lengthSq() === 0) {
+      player.snowballContact?.(from, direction, distance, radius, normal, point);
+    }
+    return contact;
+  };
+  const flight = new SnowballFlight(POOL_SIZE, targets, cast, impact);
+  const balls = new SnowBatch(props, 'Packed snowballs', POOL_SIZE * 2 + 1, props.geometry(packedBall(SNOWBALL_RADIUS)),
+    effects.packed);
+  balls.mesh.receiveShadow = true;
+  const arc = new SnowBatch(props, 'Throw preview', GUIDE_SIZE, props.geometry(new SphereGeometry(1, 7, 5)),
+    props.material(new MeshBasicMaterial({ color: '#e8dabe', transparent: true, opacity: 0.36, depthWrite: false })));
+  const roll = flight.balls.map(() => ({
+    axis: new Vector3(), rotation: new Quaternion(), speed: 0, nextFlake: 0,
   }));
-  const arc: MeshType[] = Array.from({ length: 24 }, (_, i) => {
-    const mesh = new Mesh(dot, guide);
-    mesh.scale.setScalar(0.039 - i * 0.0007);
-    mesh.visible = false;
-    props.root.add(mesh);
-    return mesh;
-  });
+  const rotation = new Quaternion();
   const origin = new Vector3();
   const ray = new Raycaster();
   const cursor = new Vector2();
@@ -132,36 +86,41 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   const velocity = new Vector3();
   const previous = new Vector3();
   const next = new Vector3();
+  const dot = new Vector3();
   let paused = false;
   let enabled = false;
   let disposed = false;
   let pointer: number | null = null;
   let free = false;
-  let released = false;
+  let pending: SnowballImpact | null = null;
+  let lockAim = false;
+  let charge = 0;
+  let strokeTime = -1;
+  let heading = 0;
+  let reduced = false;
 
-  function impact(hit: SnowballImpact, from: Vector3, centre: Vector3) {
-    normal.subVectors(from, centre).normalize();
-    if (normal.lengthSq() === 0 || (hit.target === null
-      && Math.abs(centre.y - (options.groundHeight?.(centre.x, centre.z) ?? Infinity)) <= SNOWBALL_RADIUS + 0.06)) {
-      normal.copy(UP);
-    }
-    effects.hit(centre, normal);
+  function impact(hit: SnowballImpact, point: Vector3, normal: Vector3, incoming: Vector3, struck: SnowballTarget | null) {
+    effects.hit(point, normal, incoming, struck, reduced);
+    normal.toArray(hit.normal);
     context.events.emit('snowball:hit', hit);
     options.onHit?.(hit);
   }
 
   function permitted() { return enabled && !paused && (context.canPlay?.() ?? true); }
 
-  function hideArc() { for (const mesh of arc) mesh.visible = false; }
-
   function cancel() {
     pointer = null;
-    released = false;
-    hideArc();
+    pending = null;
+    lockAim = false;
+    charge = 0;
+    strokeTime = -1;
+    player.poseSnowball?.(heading, 0, 0, 0);
+    arc.clear();
   }
 
   function down(event: PointerEvent) {
-    if (event.button !== 0 || event.pointerType !== 'mouse' || !permitted() || pointer !== null || released) return;
+    if (event.button !== 0 || event.pointerType !== 'mouse' || !permitted() || pointer !== null || pending) return;
+    if (strokeTime >= 0) cancel();
     pointer = event.pointerId;
     free = options.aimingFreely !== undefined && document.pointerLockElement !== canvas;
     if (free) {
@@ -174,7 +133,8 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   function up(event: PointerEvent) {
     if (pointer !== event.pointerId || event.button !== 0) return;
     pointer = null;
-    released = permitted() && (!free || options.aimingFreely!());
+    if (permitted() && (!free || options.aimingFreely!())) pending = snowballImpact();
+    else cancel();
   }
 
   function lostLock() {
@@ -189,45 +149,100 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
   document.addEventListener('pointerlockchange', lostLock);
   const offPause = context.events.on('pause', (event) => {
     paused = event.paused;
-    if (paused) cancel();
+    if (paused) clear();
   });
+  const offDialogue = context.events.on('dialogue:open', clear);
 
-  function aim() {
+  function releaseEstimate() {
+    const sin = Math.sin(heading), cos = Math.cos(heading);
+    origin.copy(player.position);
+    origin.x += -0.37 * cos + 0.23 * sin;
+    origin.z += 0.37 * sin + 0.23 * cos;
+    origin.y += 0.78;
+  }
+
+  function readAim() {
     if (free) {
       camera.updateWorldMatrix(true, false);
       ray.setFromCamera(cursor, camera);
       direction.copy(ray.ray.direction);
     } else camera.getWorldDirection(direction);
-    origin.copy(player.position);
-    const heading = Math.hypot(direction.x, direction.z) < 0.0001
-      ? player.heading : Math.atan2(direction.x, direction.z);
-    origin.x += 0.30 * Math.cos(heading) + 0.13 * Math.sin(heading);
-    origin.z += -0.30 * Math.sin(heading) + 0.13 * Math.cos(heading);
-    origin.y += 0.95;
-    flight.aimPoint(target, camera.position, direction, camera.position.distanceTo(origin) + 12);
+    const reach = camera.position.distanceTo(player.position) + 12;
+    flight.aimPoint(target, camera.position, direction, reach);
+  }
+
+  function faceAim() {
+    const horizontal = Math.hypot(direction.x, direction.z);
+    next.subVectors(target, player.position);
+    // A close obstruction behind Pip should not cause a 180-degree windup.
+    heading = Math.hypot(next.x, next.z) > 0.25 && next.x * direction.x + next.z * direction.z > 0
+      ? Math.atan2(next.x, next.z) : horizontal > 0.0001 ? Math.atan2(direction.x, direction.z) : player.heading;
+  }
+
+  function aimVelocity() {
     velocity.subVectors(target, origin);
     const horizontal = Math.hypot(velocity.x, velocity.z);
-    if (horizontal < 0.25 || velocity.x * direction.x + velocity.z * direction.z < 0) {
+    if (velocity.lengthSq() < 0.0025 || velocity.x * direction.x + velocity.z * direction.z < -0.18) {
       velocity.copy(direction).multiplyScalar(SPEED);
       return;
     }
-    const travel = horizontal / SPEED;
+    // Drop horizontal speed on steep shots so a close target stays on the
+    // parabola instead of clipping the vertical component off the launch.
+    const travel = Math.hypot(horizontal, velocity.y * 0.84) / SPEED;
     velocity.multiplyScalar(1 / travel);
-    velocity.y = Math.max(-12, Math.min(12, velocity.y + 0.5 * SNOWBALL_GRAVITY * travel));
+    velocity.y += 0.5 * SNOWBALL_GRAVITY * travel;
   }
 
   function drawArc() {
-    const reduced = context.reducedMotion?.() ?? false;
+    releaseEstimate();
+    player.snowballHand?.(origin, true);
+    aimVelocity();
     previous.copy(origin);
-    let ended = false;
-    for (let i = 0; i < arc.length; i++) {
-      const mesh = arc[i];
-      mesh.visible = !ended && (!reduced || i % 2 === 0);
-      if (ended) continue;
-      flightPoint(next, origin, velocity, (i + 1) * 0.046);
-      const fraction = flight.preview(mesh.position, previous, next);
+    for (let i = 0; i < GUIDE_SIZE; i++) {
+      flightPoint(next, origin, velocity, (i + 1) * 0.047);
+      const fraction = flight.preview(dot, previous, next);
+      const radius = 0.023 - i * 0.00042;
+      if (!reduced || i % 2 === 0) arc.add(dot, IDENTITY, radius, radius, radius);
+      if (fraction < 1) break;
       previous.copy(next);
-      ended = fraction < 1;
+    }
+  }
+
+  function throwBall() {
+    releaseEstimate();
+    player.snowballHand?.(origin);
+    aimVelocity();
+    if (pending && flight.launch(origin, velocity, pending)) options.onThrow?.();
+    pending = null;
+  }
+
+  function pose(dt: number) {
+    const holding = pointer !== null && (!free || options.aimingFreely!());
+    if (holding || (pending && !lockAim)) readAim();
+    if (holding || pending) faceAim();
+    if (pending) lockAim = true;
+    if (!(holding || pending || strokeTime >= 0)) return;
+    if (strokeTime < 0) {
+      const remaining = WIND_UP - charge;
+      charge = Math.min(WIND_UP, charge + dt);
+      if (pending && dt >= remaining) strokeTime = dt - remaining;
+    } else strokeTime += dt;
+    if (strokeTime >= RECOVER) {
+      cancel();
+      return;
+    }
+    const releasing = pending !== null && strokeTime >= RELEASE;
+    const time = releasing ? RELEASE : Math.max(0, strokeTime);
+    const push = smooth(Math.min(1, time / STROKE));
+    const weight = smooth(charge / WIND_UP) * (1 - smooth(Math.max(0, time - STROKE) / (RECOVER - STROKE)));
+    player.poseSnowball?.(heading, weight, push, dt);
+    if (releasing) throwBall();
+    if (holding) drawArc();
+    if (holding || pending) {
+      releaseEstimate();
+      player.snowballHand?.(origin);
+      const size = 0.65 + 0.35 * smooth(charge / WIND_UP);
+      balls.add(origin, IDENTITY, size, size, size);
     }
   }
 
@@ -235,7 +250,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
     cancel();
     flight.clear();
     effects.clear();
-    for (const mesh of balls) mesh.visible = false;
+    balls.clear();
   }
 
   function start() {
@@ -265,34 +280,49 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
       if (!enabled) return;
       if (!permitted()) { clear(); return; }
       if (dt <= 0) return;
+      reduced = context.reducedMotion?.() ?? false;
+      effects.update(dt);
       // Old shots use the full preceding frame's target motion. A release launches at the new pose.
       flight.update(dt);
-      const aiming = pointer !== null && (!free || options.aimingFreely!());
-      if (aiming || released) aim();
-      if (aiming) drawArc();
-      else hideArc();
-      if (released) {
-        released = false;
-        if (flight.launch(origin, velocity)) options.onThrow?.();
+      arc.clear();
+      balls.clear();
+      pose(dt);
+      for (let i = 0; i < flight.balls.length; i++) {
+        const ball = flight.balls[i], tumble = roll[i];
+        if (!ball.active) continue;
+        if (ball.age === 0) {
+          tumble.axis.set(tumbleRandom() - 0.5, (tumbleRandom() - 0.5) * 0.7, tumbleRandom() - 0.5).normalize();
+          tumble.rotation.identity();
+          tumble.speed = 8 + tumbleRandom() * 6;
+          tumble.nextFlake = 0.045;
+        } else {
+          tumble.rotation.multiply(rotation.setFromAxisAngle(tumble.axis, tumble.speed * dt));
+          if (!reduced && ball.age >= tumble.nextFlake) {
+            effects.shed(ball.position, ball.velocity);
+            tumble.nextFlake = ball.age + 0.049;
+          }
+        }
+        balls.add(ball.position, tumble.rotation, 1, 1, 1);
       }
-      for (let i = 0; i < balls.length; i++) {
-        const ball = flight.balls[i];
-        balls[i].visible = ball.active;
-        if (ball.active) balls[i].position.copy(ball.position);
-      }
-      effects.update(dt);
+      effects.draw(reduced, balls);
+      balls.upload();
+      arc.upload();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       stop();
       offPause();
+      offDialogue();
       targets.length = 0;
       canvas.removeEventListener('pointerdown', down);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', cancel);
       document.removeEventListener('pointerlockchange', lostLock);
+      arc.dispose();
+      balls.dispose();
+      effects.dispose();
       props.dispose();
     },
   };
