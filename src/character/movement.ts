@@ -33,6 +33,7 @@ export class Movement {
   target: Vector3 | null = null;
   throwWeight = 0;
   throwStroke = 0;
+  melt = 0;
   private gaze = new Vector3();
   private yaw = 0;
   private pitch = 0;
@@ -118,14 +119,21 @@ export class Movement {
     const throwTurn = this.throwWeight * (-0.35 + 0.87 * this.throwStroke);
     const scale = 1 + breathe * 0.009 + (step - 0.5) * (walk * 0.052 + run * 0.041)
       - 0.118 * tuck + 0.115 * stretch - 0.232 * land + 0.048 * cheer * sin(age * 14) - bend * 0.22;
-    base.scale.set(1.48 - scale * 0.48, scale, 1.48 - scale * 0.48);
+    // Let the skirt spread against the floor. Undo most of the widening at
+    // the shoulders and most of the squash at the chin to keep the face round.
+    const heat = this.melt;
+    const width = (1.48 - scale * 0.48) * (1 + 0.15 * heat);
+    base.scale.set(width, scale * (1 - 0.155 * heat), width);
+    chest.scale.set(1 - 0.08 * heat, 1, 1 - 0.08 * heat);
+    head.scale.y = 1 + 0.136 * heat;
+    r.bones[r.collar].rotation.x = 0.103 * heat;
     base.position.set(0.044 * stride * move, bob + 0.031 * abs(tilt), 0);
     base.rotation.set(0.04 * walk + 0.026 * run + 0.09 * throwTurn,
       -0.128 * walk * cos(this.phase) + 0.32 * throwTurn, -0.48 * tilt);
     chest.rotation.set(0.167 * run + 0.139 * skate + bend + 0.049 * warm + breathe * 0.017 + 0.18 * throwTurn,
       (g === 'throw' ? 0.67 * active * (2 * soften((age - 0.22) / 0.25) - 1) : 0) + 0.073 * stride * move + 0.14 * sweep + throwTurn,
       -0.58 * tilt + 0.021 * breathe - 0.042 * adjust);
-    face.update(r, blend, t, talk, cheer, Math.max(warm, land, tuck));
+    face.update(r, blend, t, talk, cheer, Math.max(warm, land, tuck), heat);
 
     let yaw = idle * (0.128 * sin(1.18 * t) + 0.216 * sin(0.55 * t - 0.8)) * (1 - flake) + 1.36 * flake * drift
       + 0.249 * adjust + turn * 0.224;
@@ -146,13 +154,15 @@ export class Movement {
     const drag = this.hat.step(dt, tilt - 0.31 * head.rotation.z, 15);
     const flick = this.fluff.step(dt, drag + 0.104 * stride * walk, 20);
     const bounce = this.bounce.step(dt, scale - 1 + 0.094 * lift, 22);
-    r.bones[r.hat].rotation.set(-0.085 * bounce, -0.084 * turn, 0.45 * (drag - tilt));
+    r.bones[r.hat].position.y = 0.33 + 0.003 * heat;
+    r.bones[r.hat].rotation.set(-0.085 * bounce, -0.084 * turn, 0.45 * (drag - tilt) + 0.071 * heat);
+    r.bones[r.hat].scale.y = 1 - 0.046 * heat;
     r.bones[r.puff].position.set(pom[0] + 0.136 * (flick - tilt), pom[1] - 1.065 + 0.159 * (bounce - scale + 1),
       pom[2] - 0.022 - 0.043 * run + 0.024 * breathe);
     for (let i = 0; i < 2; i++) {
       this.arms[i].update(r, dt, t, sin(this.phase - 0.37) * move * (1 - run * 0.81), run, skate, air,
         turn, adjust, warm, lift, g, active, age, look.prop, this.throwWeight, this.throwStroke);
     }
-    if (look.wrap === 'scarf') this.scarf.update(r, dt, t, speed, turn, m.verticalSpeed, tilt);
+    if (look.wrap === 'scarf') this.scarf.update(r, dt, t, speed, turn, m.verticalSpeed, tilt, heat);
   }
 }
