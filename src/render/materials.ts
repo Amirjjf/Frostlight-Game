@@ -2,7 +2,7 @@ import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, type Te
 import type { DistrictId, MaterialLibrary, SurfaceId, SurfaceOptions } from '../contracts';
 import { bulb, emitterHeader, room, shop } from './emitters';
 import { createDistricts, districts } from './restoration';
-import { surfaceDetail, surfaceHeader, surfaceLight } from './surfaceShader';
+import { surfaceDetail, surfaceHeader, surfaceLight, surfaceProgram } from './surfaceShader';
 import { createTile, finishes } from './tiles';
 import { SnowTrail } from './trail';
 
@@ -67,6 +67,15 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = varyings + shader.vertexShader.replace('#include <project_vertex>', `
+      ${key === 'cobble' ? `
+        #ifdef USE_INSTANCING
+          // Once a gap is subpixel, let the continuous slush sheet take
+          // over. Keep the whole stone together, including on the last LOD.
+          float distanceToStone = length((modelViewMatrix * instanceMatrix[3]).xyz);
+          transformed.y -= 0.065 * smoothstep(11.0, 18.0, distanceToStone);
+          if (distanceToStone > 18.0) transformed = vec3(0.0, -0.065, 0.0);
+        #endif
+      ` : ''}
       #include <project_vertex>
       frostUv = uv;
       frostPosition = cameraPosition + (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;
@@ -90,8 +99,10 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
 const treeCentre = [0, 7, 0] as const;
 
 export class WinterMaterials implements MaterialLibrary {
+  environment?: Texture;
   readonly trail = new SnowTrail();
   readonly ground = new Uniform<Texture | null>(null);
+  readonly bulbReflections = new Uniform<Texture | null>(null);
   readonly groundCentre = new Uniform(new Vector2());
   readonly treeLight = new Uniform(0);
   readonly seconds = new Uniform(0);
@@ -132,12 +143,14 @@ export class WinterMaterials implements MaterialLibrary {
       material.defines = { ...material.defines, SNOW_LIGHT: 1 };
     }
     if (id === 'cloth') material.defines = { ...material.defines, CLOTH_WEAVE: 1 };
+    if (id === 'cobble') material.defines = { ...material.defines, SNOW_LIGHT: 1 };
     material.name = key;
-    patch(material, id, {
+    const program = surfaceProgram(id);
+    patch(material, program, {
       finishTile: new Uniform(texture), tileRate: new Uniform(scale), treeLight: this.treeLight,
-      groundField: this.ground, groundCentre: this.groundCentre,
+      groundField: this.ground, groundCentre: this.groundCentre, bulbReflections: this.bulbReflections,
       tracks: new Uniform(this.trail.texture), tracksCentre: new Uniform(this.trail.centre), showTracks: this.trail.visible,
-    }, surfaceHeader, surfaceDetail(id), surfaceLight(id));
+    }, surfaceHeader, surfaceDetail(program), surfaceLight(program));
     this.cache.set(key, material);
     return material;
   }
@@ -174,6 +187,7 @@ export class WinterMaterials implements MaterialLibrary {
   }
 
   dispose() {
+    this.environment?.dispose();
     this.trail.texture.dispose();
     for (const texture of this.tiles.values()) texture.dispose();
     for (const material of this.cache.values()) material.dispose();

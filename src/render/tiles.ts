@@ -8,7 +8,7 @@ import { smooth } from './restoration';
 export const finishes: Record<SurfaceId, readonly [string, number, number, number, number]> = {
   snow:       ['#e9f0fa', 0.84, 0,    1.8, 0.35],
   snowPacked: ['#c5d5ea', 0.57, 0,    1.3, 0.53],
-  cobble:     ['#79737a', 0.46, 0,    0.8, 1.1],
+  cobble:     ['#79737a', 0.25, 0,    0.8, 0.62],
   plaster:    ['#d9c7a3', 0.87, 0,    0.83, 0.72],
   timber:     ['#4a2f22', 0.66, 0,    0.82, 0.65],
   planks:     ['#936041', 0.61, 0,    0.86, 0.81],
@@ -102,11 +102,12 @@ export function createTile(id: SurfaceId) {
         const sx = u * cols + Math.floor(sy) * 0.5 + fleck * warp;
         const dx = edge(sx), dy = edge(sy);
         const bevel = Math.max(dx, dy) + Math.max(0, dx + dy - 0.73) * 0.39;
-        const joint = smooth((bevel - (paving ? 0.34 : 0.405)) / (paving ? 0.15 : 0.075));
+        const joint = smooth((bevel - (paving ? 0.315 : 0.405)) / (paving ? 0.15 : 0.075));
         const block = noise(Math.floor(sx) / cols, Math.floor(sy) / rows, cols, rows);
-        tone += (block - 0.5) * 0.34 + joint * (paving ? 0.62 : id === 'brick' ? 0.21 : -0.36);
+        tone += (block - 0.5) * 0.34 + joint * (paving ? 0 : id === 'brick' ? 0.21 : -0.36);
         h += (tile ? fract(sy) * 0.64 : 0) - 0.74 * joint - 0.24 * bevel;
-        gloss += joint * 0.24;
+        // A separate coverage channel keeps pale stones out of the snow mask.
+        gloss = paving ? joint : gloss + joint * 0.24;
         break;
       }
       case 'ice': {
@@ -152,7 +153,7 @@ export function createTile(id: SurfaceId) {
     }
     relief[index] = h;
     bytes[index * 4 + 2] = tone * 150;
-    bytes[index * 4 + 3] = 192 + 164 * gloss;
+    bytes[index * 4 + 3] = id === 'cobble' ? 255 * gloss : 192 + 164 * gloss;
   }
 
   // Pack two normal slopes, albedo multiplier and roughness offset in one

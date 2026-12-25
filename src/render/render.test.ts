@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera, PointLight, Scene, Vector3 } from 'three';
+import { Color, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
 import { CityLights, Lamp, selectLamps } from './lights';
 import { presets } from './presets';
+import { reflections } from './reflections';
 import { lampPower, lampSeed, Restoration } from './restoration';
 import { SnowTrail } from './trail';
 
@@ -41,6 +42,51 @@ describe('district light waves', () => {
     }
     expect(count / 251).toBeCloseTo(0.35, 1);
   });
+});
+
+it('reflects each bulb once and invalidates the map on motion and restoration', () => {
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  const lights = new CityLights(scene, camera);
+  const glass = new MeshStandardMaterial(), shape = new PlaneGeometry();
+  const bulb = new InstancedMesh(shape, glass, 1);
+  bulb.name = 'bulb-row-festive:glow/#ffffff';
+  bulb.setMatrixAt(0, new Matrix4().makeTranslation(3, 5, 7));
+  bulb.setColorAt(0, new Color('#ff3b4e'));
+  const socket = bulb.clone(), distant = bulb.clone();
+  socket.name = 'bulb-row-festive:metal';
+  scene.add(bulb, socket, distant);
+  const map = reflections(scene, lights);
+  let draws = 0;
+  const draw = () => map.draw({
+    autoClear: true, clear() {}, setRenderTarget() {},
+    render(batch) {
+      draws++;
+      expect(batch.children).toHaveLength(1);
+      const mesh = batch.children[0] as Mesh;
+      const source = mesh.geometry.getAttribute('source'), colour = mesh.geometry.getAttribute('glass');
+      expect(source.count).toBe(1);
+      expect(source.getZ(0)).toBe(7);
+      expect(colour.getX(0)).toBeGreaterThan(colour.getY(0));
+    },
+  }, camera);
+  draw();
+  camera.rotateY(0.5);
+  draw();
+  expect(draws).toBe(1);
+  camera.position.x++;
+  draw();
+  lights.setRestoration('row', 1, 2);
+  lights.update(1);
+  draw();
+  lights.update(1);
+  draw();
+  draw();
+  expect(draws).toBe(4);
+  map.dispose();
+  lights.dispose();
+  for (const mesh of [bulb, socket, distant]) mesh.dispose();
+  shape.dispose();
+  glass.dispose();
 });
 
 describe('real light budget', () => {
