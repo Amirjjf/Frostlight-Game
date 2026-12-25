@@ -65,6 +65,8 @@ export interface Actor {
 
 export interface Scenery {
   readonly root: Group;
+  /** The things that stand in one place, so that those out of sight can be left out. */
+  readonly stands: readonly Object3D[];
   /** Steam rises here this frame. */
   steam(at: Vector3): void;
   update(time: number): void;
@@ -101,10 +103,12 @@ export function createScenery(
     parent.add(mesh);
     return mesh;
   };
+  const stands: Group[] = [];
   const stand = (x: number, z: number) => {
     const group = new Group();
     group.position.set(x, ground(x, z), z);
     root.add(group);
+    stands.push(group);
     return group;
   };
 
@@ -424,6 +428,7 @@ export function createScenery(
 
   return {
     root,
+    stands,
     steam(at) {
       if (steaming < STEAM_SOURCES - 2) sources[steaming++]!.copy(at);
     },

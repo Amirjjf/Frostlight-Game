@@ -4,13 +4,15 @@
  * dance. Each routine reads from top to bottom as what a passer-by sees.
  */
 import type { Speech } from '../quests/lines';
+import type { Task } from './folk';
 import { type Board, BAUBLES, PATH_STEPS } from './board';
 import type { CastMember } from './cast';
 import type { Hut } from './neighbours';
 import {
-  at, AURORA, BAUBLE_BOX, BREAD_STAND, busy, carry, DANCE_FLOOR, eye, FIGHTERS, FIR, gestures, go, PARCEL_DOOR, PARCEL_POST,
-  PARCEL_STEP, PATH, SLEDGE_SEAT, stay, toward,
+  at, AURORA, BAUBLE_BOX, BREAD_STAND, busy, carry, DANCE_FLOOR, eye, FIGHTERS, FIR, gestures, go, LOOKING, PARCEL_DOOR,
+  PARCEL_POST, PARCEL_STEP, PATH, PEEKING, SLEDGE_SEAT, stay, toward, WARMING,
 } from './places';
+import { browse, ROSA, SECOND, type Stall, THIMBLE, THIRD } from './market';
 import type { Point } from './steering';
 import { streetX } from '../world/layout';
 
@@ -49,7 +51,7 @@ function plum(board: Board): CastMember {
       home: wait,
       heading: look,
       routine: [
-        stay(1.5, 2, { hold: null, heading: look, look: eye(BREAD_STAND, 0.85), gestures: gestures('wave', 'talk'), until: () => board.bread > 0 }),
+        stay(1.5, 2, { hold: null, heading: look, look: eye(BREAD_STAND, 0.85), until: () => board.bread > 0, fidget: WARMING }),
         stay(1.4, 1.6, { heading: look, look: eye(BREAD_STAND, 0.85), pose: 'offer', gestures: gestures('nod'), end: () => void (board.bread = Math.max(0, board.bread - 1)) }),
         stay(2.6, 3, { hold: 'loaf', heading: toward(wait, at(-2.75, 85.75)), look: [-2.75, 1.25, 85.75], gestures: gestures('cheer', 'nod') }),
         go(at(-2.6, 84.6), at(-3.9, 83.7), door),
@@ -77,7 +79,7 @@ function cocoaGuest(board: Board, who: Who, place: Point, friend: Point, startAt
     heading: startAt === 0 ? Math.PI / 2 : facing,
     startAt,
     routine: [
-      stay(0.5, 1, { hold: null, heading: Math.PI / 2, look: eye(COCOA_SELLER, 1), gestures: gestures('think'), until: () => board.claim('cocoa', who.id), patience: 20 }),
+      stay(0.5, 1, { hold: null, heading: Math.PI / 2, look: eye(COCOA_SELLER, 1), until: () => board.claim('cocoa', who.id), patience: 20, fidget: WARMING }),
       go(COCOA_COUNTER),
       stay(2.8, 3.4, { heading: Math.PI / 2, look: eye(COCOA_SELLER, 1), gestures: gestures('talk', 'nod') }),
       carry({ hold: 'mug', start: () => board.release('cocoa', who.id) }, at(-0.9, 81.6), place),
@@ -110,32 +112,69 @@ function cocoaGuests(board: Board): CastMember[] {
 
 // ---------------------------------------------------------------- chestnuts, eaten by the choir
 
-const EAT_SPOTS = [at(-3.0, 21.3), at(-3.95, 22.35)] as const;
+const EAT_SPOT = at(-3.0, 21.3);
 const CHOIR = at(-6.2, 18.4);
 
-/** Queue at the hut, take a cone over to the singing, clap, and go back for more. */
-function chestnutGuest(board: Board, who: Who, { counter }: Hut, spot: Point, startAt: number): CastMember {
-  const front = at(counter.x, counter.z);
-  const queue = at(counter.x - Math.sin(counter.facing) * 1.05, counter.z - Math.cos(counter.facing) * 1.05);
+/** A look in at a stall of the market, and the way there and back to the queue. */
+interface Outing {
+  me: number;
+  stall: Stall;
+  place: Point;
+  there: readonly Point[];
+  back: readonly Point[];
+}
+
+/** Where the hut's queue stands, and its counter. */
+const hutSpots = ({ counter }: Hut) => ({
+  front: at(counter.x, counter.z),
+  queue: at(counter.x - Math.sin(counter.facing) * 1.05, counter.z - Math.cos(counter.facing) * 1.05),
+});
+
+/** Queue at the hut and buy a cone. */
+function buyNuts(board: Board, id: string, hut: Hut): Task[] {
+  const { facing } = hut.counter;
+  return [
+    stay(0.5, 1, { hold: null, heading: facing, until: () => board.claim('nuts', id), patience: 20, fidget: WARMING }),
+    go(hutSpots(hut).front),
+    stay(3, 3.6, { heading: facing, gestures: gestures('talk', 'nod') }),
+  ];
+}
+
+/** Queue at the hut, take a cone over to the singing, clap, look in at a stall, and go back for more. */
+function chestnutGuest(board: Board, who: Who, hut: Hut, spot: Point, outing: Outing): CastMember {
   const facing = toward(spot, CHOIR);
   return member(who, {
     speed: 0.9,
-    home: startAt === 0 ? queue : spot,
-    heading: startAt === 0 ? counter.facing : facing,
-    startAt,
+    home: hutSpots(hut).queue,
+    heading: hut.counter.facing,
     routine: [
-      stay(0.5, 1, { hold: null, heading: counter.facing, gestures: gestures('think'), until: () => board.claim('nuts', who.id), patience: 20 }),
-      go(front),
-      stay(3, 3.6, { heading: counter.facing, gestures: gestures('talk', 'nod') }),
+      ...buyNuts(board, who.id, hut),
       carry({ hold: 'cone', start: () => board.release('nuts', who.id) }, at(-6.6, 21.6), spot),
       stay(9, 11, { heading: facing, look: eye(CHOIR, 1.2), gestures: gestures('nod', 'think') }),
       stay(3, 3.5, { hold: null, pose: 'clap', heading: facing, look: eye(CHOIR, 1.2), gestures: gestures('nod') }),
-      go(at(-6.6, 21.6), queue),
+      go(...outing.there, outing.place),
+      ...browse(board, outing.me, outing.stall, outing.place, 8),
+      carry({ start: () => void (board.at[outing.me] = -1) }, ...outing.back, hutSpots(hut).queue),
     ],
   });
 }
 
-function chestnutGuests(board: Board, hut: Hut): CastMember[] {
+/** The window shopper: a cone from the hut, and a long, happy look at the sweets while it lasts. */
+function windowShopper(board: Board, who: Who, hut: Hut, outing: Outing): CastMember {
+  const { me, stall, place, there, back } = outing;
+  const routine = [
+    ...buyNuts(board, who.id, hut),
+    carry({ hold: 'cone', start: () => board.release('nuts', who.id) }, ...there, place),
+    ...browse(board, me, stall, place, 17),
+    carry({ hold: null, start: () => void (board.at[me] = -1) }, ...back, hutSpots(hut).queue),
+  ];
+  // He is there already when the evening starts.
+  return member(who, { speed: 1, home: place, heading: toward(place, stall.home), startAt: 4, routine });
+}
+
+function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastMember[] {
+  const baubles = market[0]!;
+  const sweets = market[3]!;
   return [
     chestnutGuest(board, {
       id: 'rosa',
@@ -143,14 +182,20 @@ function chestnutGuests(board: Board, hut: Hut): CastMember[] {
       greeting: 'Rosa',
       look: { height: 1.3, roundness: 0.5, hat: 'bonnet', hatColor: '#3F7C76', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
       lines: lines('Chestnuts and carols. I clap with my mouth full.', 'I come for the music. The chestnuts are a coincidence.'),
-    }, hut, EAT_SPOTS[0], 0),
-    chestnutGuest(board, {
+    }, hut, EAT_SPOT, {
+      me: ROSA, stall: baubles, place: baubles.spot(...SECOND),
+      there: [at(1.2, 20.6), at(6.5, 19.4)], back: [at(6.5, 19.4), at(1.2, 20.6), at(-6.6, 21.6)],
+    }),
+    windowShopper(board, {
       // The window shopper has found something he may taste.
       id: 'stroller',
       name: 'Mr. Thimble',
       greeting: 'Thimble',
       look: { height: 1.42, roundness: 0.45, hat: 'beret', hatColor: '#6A3E6E', wrap: 'scarf', wrapColor: '#3F7C76', wrapAccent: '#D9C7A3', mittenColor: '#3F7C76' },
-    }, hut, EAT_SPOTS[1], 4),
+    }, hut, {
+      me: THIMBLE, stall: sweets, place: sweets.spot(...THIRD),
+      there: [at(-9.8, 17.6)], back: [at(-9.8, 17.6)],
+    }),
   ];
 }
 
@@ -175,7 +220,7 @@ function marjoram(board: Board): CastMember {
         stay(0.5, 1, { hidden: true, hold: null, until: () => board.take('knock'), patience: 60 }),
         go(PARCEL_STEP),
         stay(0.4, 0.5, { heading: facing, look: eye(PARCEL_POST, 1), gestures: gestures('cheer'), end: () => board.raise('answered') }),
-        stay(0.5, 0.6, { heading: facing, look: eye(PARCEL_POST, 1), pose: 'offer', until: () => board.take('given'), patience: 8 }),
+        stay(0.5, 0.6, { heading: facing, look: eye(PARCEL_POST, 1), pose: 'offer', until: () => board.take('given'), patience: 8, fidget: LOOKING }),
         stay(3, 3.6, { hold: 'parcel', heading: facing, look: eye(PARCEL_POST, 1), gestures: gestures('nod', 'talk') }),
         go(PARCEL_DOOR),
       ],
@@ -302,7 +347,7 @@ function decorators(board: Board): CastMember[] {
       routine: [
         // A shallow dip with both mittens down: the full stoop reads as a fall on somebody this round.
         stay(1.5, 1.9, { hold: null, pose: 'push', lift: -0.1, heading: toward(HELPER, BAUBLE_BOX), look: eye(BAUBLE_BOX, 0.3) }),
-        stay(0.8, 1, { hold: 'bauble', heading: toward(HELPER, HANDOVER), look: eye(HANDOVER, 1), start: () => board.raise('offer'), until: () => board.take('taken'), patience: 9 }),
+        stay(0.8, 1, { hold: 'bauble', heading: toward(HELPER, HANDOVER), look: eye(HANDOVER, 1), start: () => board.raise('offer'), until: () => board.take('taken'), patience: 9, fidget: LOOKING }),
         stay(1.2, 1.6, { hold: null, heading: toward(HELPER, FIR), look: top, gestures: gestures('cheer', 'point') }),
       ],
     },
@@ -321,7 +366,7 @@ function decorators(board: Board): CastMember[] {
       heading: toward(HANDOVER, HELPER),
       group: 'fir',
       routine: [
-        stay(0.5, 0.7, { hold: null, heading: toward(HANDOVER, HELPER), look: eye(HELPER, 0.8), pose: 'offer', until: () => board.take('offer'), patience: 9, end: () => board.raise('taken') }),
+        stay(0.5, 0.7, { hold: null, heading: toward(HANDOVER, HELPER), look: eye(HELPER, 0.8), pose: 'offer', until: () => board.take('offer'), patience: 9, fidget: LOOKING, end: () => board.raise('taken') }),
         carry({ hold: 'bauble' }, HANGING),
         stay(1.8, 2.1, { pose: 'reach', heading: toward(HANGING, FIR), look: top, end: () => void (board.baubles = board.baubles >= BAUBLES ? 1 : board.baubles + 1) }),
         carry({ hold: null }, ADMIRING),
@@ -349,7 +394,7 @@ function fighter(board: Board, who: Who, side: 0 | 1): CastMember {
     group: `fight${side}`,
     routine: [
       // Down behind the wall, patting the next one together until it is their turn.
-      stay(1, 1.4, { hold: null, lift: -0.1, pose: 'push', heading: facing, until: () => board.turn === side, patience: 8 }),
+      stay(1, 1.4, { hold: null, lift: -0.1, pose: 'push', heading: facing, until: () => board.turn === side, patience: 8, fidget: PEEKING }),
       stay(0.7, 0.9, { hold: 'snowball', lift: -0.1, heading: facing, look }),
       stay(0.34, 0.34, { heading: facing, look, pose: 'free', gesture: 'throw', end: () => {
         board.fling('snowball', 0.62, hand, [there.x, 0.55, there.z]);
@@ -421,9 +466,9 @@ function dancers(board: Board): CastMember[] {
   ];
 }
 
-export function errands(board: Board, hut: Hut): CastMember[] {
+export function errands(board: Board, hut: Hut, market: readonly Stall[]): CastMember[] {
   return [
-    plum(board), ...cocoaGuests(board), ...chestnutGuests(board, hut), marjoram(board), barnaby(board),
+    plum(board), ...cocoaGuests(board), ...chestnutGuests(board, hut, market), marjoram(board), barnaby(board),
     ...sledgers(board), ...decorators(board), ...fighters(board), ...dancers(board),
   ];
 }

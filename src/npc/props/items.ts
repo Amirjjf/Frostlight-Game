@@ -89,6 +89,50 @@ const DRAW: Record<Item, (shape: Shape) => void> = {
   },
   snowball: (s) => void s.add(new IcosahedronGeometry(0.075, 2), '#eef4ff'),
   hat: (s) => hat(s, 1),
+  pretzel(s) {
+    // One rope of dough: up round a lobe, across to the other side and back, facing whoever looks at it.
+    s.tube(
+      [[0.05, -0.085, 0.02], [-0.04, -0.02, 0], [-0.075, 0.055, 0], [-0.135, 0.02, 0], [-0.11, -0.065, 0], [0, -0.1, 0],
+        [0.11, -0.065, 0], [0.135, 0.02, 0], [0.075, 0.055, 0], [0.04, -0.02, 0], [-0.05, -0.085, 0.025]],
+      0.028, '#b0641f', 40,
+    );
+    for (const [x, y] of [[-0.1, 0.03], [0.1, 0.03], [-0.07, -0.085], [0.06, -0.09], [0, -0.1], [-0.12, -0.03], [0.12, -0.03]] as const) {
+      s.add(new IcosahedronGeometry(0.009, 0), CREAM, { at: [x, y, 0.028] });
+    }
+  },
+  horse(s) {
+    for (const x of [-0.045, 0.045]) {
+      s.tube([[x, -0.07, -0.14], [x, -0.105, 0], [x, -0.07, 0.14]], 0.014, RED, 10);
+      for (const z of [-0.065, 0.065]) s.tube([[x, -0.095, z], [x * 0.7, -0.01, z * 0.8]], 0.015, WOOD, 2);
+    }
+    s.add(new CapsuleGeometry(0.052, 0.1, 4, 10), '#c98f4e', { turn: [Math.PI / 2, 0, 0] });
+    s.add(new RoundedBoxGeometry(0.11, 0.025, 0.07, 1, 0.01), RED, { at: [0, 0.052, -0.01] });
+    s.tube([[0, 0.02, 0.07], [0, 0.11, 0.115]], 0.032, '#c98f4e', 3);
+    s.add(new RoundedBoxGeometry(0.062, 0.062, 0.11, 2, 0.022), '#c98f4e', { at: [0, 0.125, 0.14], turn: [0.35, 0, 0] });
+    for (const x of [-0.022, 0.022]) s.add(new ConeGeometry(0.015, 0.045, 6), '#c98f4e', { at: [x, 0.17, 0.115] });
+    s.tube([[0, 0.17, 0.1], [0, 0.11, 0.075], [0, 0.055, 0.045]], 0.016, DARK_WOOD, 6);
+    s.tube([[0, 0.02, -0.095], [0, 0.0, -0.15], [0, -0.05, -0.165]], 0.018, DARK_WOOD, 6);
+  },
+  cane(s) {
+    const bend: [number, number, number][] = [
+      [0, -0.12, 0], [0, -0.06, 0], [0, 0, 0], [0, 0.06, 0], [0, 0.115, 0], [0.022, 0.15, 0], [0.06, 0.155, 0], [0.092, 0.13, 0], [0.096, 0.095, 0],
+    ];
+    for (let i = 1; i < bend.length; i++) s.tube([bend[i - 1]!, bend[i]!], 0.022, i % 2 ? '#d5172f' : '#fff4e8', 3);
+    s.add(new TorusGeometry(0.024, 0.009, 6, 12), '#1f5b43', { at: [0, 0.01, 0], turn: [Math.PI / 2, 0, 0] });
+  },
+  scarf(s) {
+    // Folded over three times, striped, with the fringe hanging out.
+    for (let i = 0; i < 7; i++) {
+      s.add(new RoundedBoxGeometry(0.046, 0.11, 0.17, 1, 0.014), i % 2 ? CREAM : '#1f8a70', { at: [-0.138 + i * 0.046, 0, 0] });
+    }
+    for (let i = 0; i < 6; i++) s.tube([[0.16, 0.02, -0.065 + i * 0.026], [0.185, -0.07, -0.065 + i * 0.026]], 0.006, RED, 2);
+  },
+  candle(s) {
+    s.add(new CylinderGeometry(0.075, 0.062, 0.022, 14), BRASS, { at: [0, -0.07, 0] });
+    s.add(new TorusGeometry(0.03, 0.009, 6, 12), BRASS, { at: [0.085, -0.068, 0], turn: [Math.PI / 2, 0, 0] });
+    s.add(new CylinderGeometry(0.03, 0.033, 0.15, 10), CREAM, { at: [0, 0.015, 0] });
+    s.add(new CylinderGeometry(0.004, 0.004, 0.022, 4), DARK_WOOD, { at: [0, 0.1, 0] });
+  },
 };
 
 export interface Held {
@@ -154,6 +198,10 @@ export function createItems(materials: MaterialLibrary) {
         break;
       case 'snowball':
         break;
+      case 'scarf':
+        position.addVectors(left.at, right.at).multiplyScalar(0.5).setZ(right.at.z + 0.07);
+        position.y += 0.05;
+        break;
       default:
         position.copy(right.at);
         position.x -= 0.02;
@@ -179,6 +227,12 @@ export function createItems(materials: MaterialLibrary) {
           const light = new Mesh(spark, flame);
           light.position.y = 1.8;
           light.scale.set(0.8, 1.35, 0.8);
+          mesh.add(light);
+        }
+        if (item === 'candle') {
+          const light = new Mesh(spark, flame);
+          light.position.y = 0.14;
+          light.scale.set(0.45, 0.8, 0.45);
           mesh.add(light);
         }
         meshes.set(item, mesh);

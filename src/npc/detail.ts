@@ -18,6 +18,19 @@ export const DETAIL_AT = [7, 15, 29] as const;
 const HYSTERESIS = 1;
 /** Further off than this they are lost in the dark between houses, and are not drawn at all. */
 const UNDRAWN = 66;
+/** The Row meets the square here, through a gap this far to either side of the street's middle. */
+const MOUTH_Z = 31;
+const MOUTH_HALF = 6.5;
+/** A camera lower than this cannot see over the houses of the Row. */
+const EAVES = 6;
+
+/** False for what is too far to make out, or on the square behind the Row's houses as seen from down the street. */
+export function inSight(x: number, z: number, eye: { x: number; y: number; z: number }): boolean {
+  if (Math.hypot(x - eye.x, z - eye.z) >= UNDRAWN) return false;
+  if (eye.z <= MOUTH_Z + 3 || eye.y > EAVES || z >= MOUTH_Z - 3) return true;
+  // Where the line of sight passes the end of the Row.
+  return Math.abs(eye.x + ((x - eye.x) * (eye.z - MOUTH_Z)) / (eye.z - z)) < MOUTH_HALF;
+}
 
 export interface Detail {
   /** 0 is the whole model; each level after it has fewer triangles. */
@@ -25,6 +38,8 @@ export interface Detail {
   /** The shape at each level. */
   readonly shapes: readonly BufferGeometry[];
   setDistance(metres: number): void;
+  /** Leaves out everything of theirs that is drawn, what they carry included. */
+  setSeen(seen: boolean): void;
   dispose(): void;
 }
 
@@ -73,7 +88,7 @@ export function coarsen(source: BufferGeometry, cell: number): BufferGeometry {
 }
 
 /** The body as it is, should it not be built the way this expects. */
-const AS_BUILT: Detail = { level: 0, shapes: [], setDistance() {}, dispose() {} };
+const AS_BUILT: Detail = { level: 0, shapes: [], setDistance() {}, setSeen() {}, dispose() {} };
 
 export function simplify(root: Object3D): Detail {
   const parts: SkinnedMesh[] = [];
@@ -91,7 +106,9 @@ export function simplify(root: Object3D): Detail {
   mesh.receiveShadow = one.receiveShadow;
   mesh.bind(one.skeleton, new Matrix4());
   mesh.boundingSphere = one.boundingSphere?.clone() ?? new Sphere(new Vector3(0, 0.7, 0), 1.53);
-  one.parent!.add(mesh);
+  // The model's own group, one below the root: the root's visibility belongs to going indoors.
+  const model = one.parent!;
+  model.add(mesh);
   for (const part of parts) part.removeFromParent();
 
   let level = 0;
@@ -109,6 +126,9 @@ export function simplify(root: Object3D): Detail {
       if (next === level) return;
       level = next;
       mesh.geometry = shapes[level]!;
+    },
+    setSeen(seen) {
+      model.visible = seen;
     },
     dispose() {
       mesh.removeFromParent();

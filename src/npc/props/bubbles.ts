@@ -1,6 +1,6 @@
 /**
- * Neighbours greet each other by name: a small warm card over the head of whoever says it. The cards are painted
- * once, when the street is made.
+ * Neighbours greet each other by name, and stallholders call out what they sell: a small warm card over the head of
+ * whoever says it. The cards are painted once, when the street is made.
  */
 import { CanvasTexture, Group, type Object3D, Sprite, SpriteMaterial, SRGBColorSpace } from 'three';
 
@@ -35,23 +35,26 @@ export interface Bubbles {
   readonly root: Object3D;
   /** Every greeting card there is, so that they can be loaded before the first is shown. */
   readonly cards: readonly SpriteMaterial[];
-  /** `speaker` says hello to `name` from here. */
-  say(name: string, speaker: Object3D, height: number, distance: number): void;
+  /**
+   * `speaker` says hello to `name` from here, or calls out, if `name` is one of the calls. The card hangs `x`, `z`
+   * metres to the side of them, for those who stand under a roof.
+   */
+  say(name: string, speaker: Object3D, height: number, distance: number, x?: number, z?: number): void;
   update(dt: number): void;
   dispose(): void;
 }
 
-export function createBubbles(names: readonly string[]): Bubbles {
+export function createBubbles(names: readonly string[], calls: readonly string[] = []): Bubbles {
   const root = new Group();
   root.name = 'greetings';
   const cards = new Map<string, SpriteMaterial>();
   // Without a page, as in tests, there is nothing to paint on.
   if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-    const painted = names.map((name, i) => {
+    const words = names.map((name, i) => [name, `${WORDS[i % WORDS.length]}, ${name}!`] as const);
+    const painted = [...words, ...calls.map((call) => [call, call] as const)].map(([name, text]) => {
       const canvas = document.createElement('canvas');
       canvas.width = 384;
       canvas.height = 80;
-      const text = `${WORDS[i % WORDS.length]}, ${name}!`;
       card(text, canvas);
       const map = new CanvasTexture(canvas);
       map.colorSpace = SRGBColorSpace;
@@ -71,13 +74,13 @@ export function createBubbles(names: readonly string[]): Bubbles {
     sprite.visible = false;
     sprite.scale.set(1.25, 0.26, 1);
     root.add(sprite);
-    return { sprite, speaker: null as Object3D | null, height: 0, left: 0 };
+    return { sprite, speaker: null as Object3D | null, height: 0, left: 0, x: 0, z: 0 };
   });
 
   return {
     root,
     cards: [...cards.values()],
-    say(name, speaker, height, distance) {
+    say(name, speaker, height, distance, x = 0, z = 0) {
       const material = cards.get(name);
       if (!material || distance > EARSHOT) return;
       const free = pool.find((each) => each.left <= 0);
@@ -85,6 +88,8 @@ export function createBubbles(names: readonly string[]): Bubbles {
       free.sprite.material = material;
       free.speaker = speaker;
       free.height = height;
+      free.x = x;
+      free.z = z;
       free.left = SECONDS;
       free.sprite.visible = true;
     },
@@ -98,7 +103,7 @@ export function createBubbles(names: readonly string[]): Bubbles {
           continue;
         }
         const { x, y, z } = each.speaker!.position;
-        each.sprite.position.set(x, y + each.height + 0.3 + Math.min(0.1, (SECONDS - each.left) * 0.4), z);
+        each.sprite.position.set(x + each.x, y + each.height + 0.3 + Math.min(0.1, (SECONDS - each.left) * 0.4), z + each.z);
       }
     },
     dispose() {

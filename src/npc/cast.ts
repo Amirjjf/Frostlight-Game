@@ -8,8 +8,9 @@ import type { Speech } from '../quests/lines';
 import { type Board, createBoard, LOAVES } from './board';
 import { errands } from './errands';
 import type { FolkConfig, Task } from './folk';
+import { market, stalls } from './market';
 import { hut, neighbours } from './neighbours';
-import { at, BREAD_STAND, busy, carry, eye, gestures, go, SNOWMAN, SNOWPAL, stay, toward } from './places';
+import { at, BREAD_STAND, busy, carry, CHILD, eye, gestures, go, SNOWMAN, SNOWPAL, stay, toward } from './places';
 import type { Obstacles, Point } from './steering';
 
 export { SNOWPAL };
@@ -24,6 +25,8 @@ export interface CastMember extends FolkConfig {
    * place, or, for those who sit, the spot they sit down from.
    */
   arrives?: readonly Point[];
+  /** Where their greeting and call cards hang, from where they stand: stallholders' clear the awning. */
+  card?: Point;
 }
 
 type Places = Pick<WorldBuild, 'spots' | 'paths'>;
@@ -199,13 +202,13 @@ function pim(board: Board): CastMember {
     busy: true,
     child: true,
     height: 0.92,
-    speed: 0.75,
+    speed: 0.95,
     home: start,
     heading: toward(start, SNOWMAN_SIDE),
     mood: 'happy',
     look: { height: 0.92, roundness: 0.55, hat: 'earmuffs', hatColor: '#5E7391', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#1F5B43', mittenColor: '#B3262E' },
     routine: [
-      busy(1.4, 1.8, {
+      busy(1.1, 1.3, {
         heading: toward(start, SNOWMAN_SIDE),
         gestures: gestures('pickup'),
         start: () => {
@@ -216,7 +219,7 @@ function pim(board: Board): CastMember {
       }),
       carry({ pose: 'push' }, at(-2.35, 14.3), SNOWMAN_SIDE),
       busy(2, 2.4, { pose: 'push', heading: facing, look: eye(SNOWMAN, 0.5), end: () => void (board.stack = Math.min(3, board.stack + 1)) }),
-      stay(2.4, 3, { heading: facing, look: eye(SNOWMAN, 0.9), gestures: gestures('cheer', 'talk') }),
+      stay(1.2, 1.4, { heading: facing, look: eye(SNOWMAN, 0.9), gestures: gestures('cheer') }),
       go(at(-2.35, 14.3), start),
     ],
   };
@@ -247,7 +250,7 @@ function dot(board: Board): CastMember {
       busy(3, 4, { heading: toward(pal, SNOWPAL), look: eye(SNOWPAL, 0.6), gestures: gestures('work') }),
       go(at(-4.8, 12.75), beside),
       // Waiting with the hat ready, cheering Pim on: the hat says what Dot is waiting for.
-      stay(1, 1.2, { hold: 'hat', heading: facing, look, gestures: gestures('cheer', 'point', 'think'), every: 2.5, until: () => board.stack >= 3, patience: 30 }),
+      stay(1, 1.2, { hold: 'hat', heading: facing, look, until: () => board.stack >= 3, patience: 30, fidget: CHILD }),
       stay(1.6, 1.8, { hold: 'hat', heading: facing, look: eye(SNOWMAN, 1.1), end: () => void (board.hatted = board.stack >= 3) }),
       stay(3, 4, { hold: null, heading: facing, look, gestures: gestures('cheer', 'wave'), mood: 'happy' }),
     ],
@@ -279,6 +282,6 @@ function cocoa(): CastMember {
 export function cast(places: Places, colliders: WorldBuild['colliders'], obstacles: Obstacles, board: Board = createBoard()): CastMember[] {
   return [
     baker(board), lamplighter(places, colliders, obstacles, board), mayor(), pim(board), dot(board), cocoa(),
-    ...neighbours(places.spots, board), ...errands(board, hut(places.spots)),
+    ...neighbours(places.spots, board), ...errands(board, hut(places.spots), stalls(places.spots)), ...market(places.spots, board),
   ];
 }

@@ -5,14 +5,16 @@
 import type { Point } from './steering';
 
 /** Something carried. Each has a model in `props/items.ts`. */
-export type Item = 'tray' | 'loaf' | 'mug' | 'cone' | 'parcel' | 'bauble' | 'shovel' | 'pole' | 'snowball' | 'hat';
+export type Item =
+  | 'tray' | 'loaf' | 'mug' | 'cone' | 'parcel' | 'bauble' | 'shovel' | 'pole' | 'snowball' | 'hat'
+  | 'pretzel' | 'horse' | 'cane' | 'scarf' | 'candle';
 
 /** How the arms are held. Null leaves them to the character's own gestures. */
 export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free';
 
 export const POSE_FOR: Record<Item, Pose> = {
   tray: 'carry', loaf: 'cradle', mug: 'cup', cone: 'cup', parcel: 'carry', bauble: 'offer', shovel: 'shovel', pole: 'pole',
-  snowball: 'hold', hat: 'offer',
+  snowball: 'hold', hat: 'offer', pretzel: 'cradle', horse: 'cradle', cane: 'cup', scarf: 'carry', candle: 'rest',
 };
 
 export type FlingKind = 'snowball' | 'clod';
@@ -29,6 +31,11 @@ export interface Fling {
 export const BAUBLES = 14;
 export const PATH_STEPS = 4;
 export const LOAVES = 4;
+export const STALLS = 6;
+/** Those who count as somebody in front of a stall; a parent and child count once. */
+export const SHOPPERS = 7;
+/** Stalls that should have somebody in front of them before anybody else walks away. */
+export const BUSY_STALLS = 4;
 
 export function createBoard() {
   const claims = new Map<string, string>();
@@ -52,6 +59,46 @@ export function createBoard() {
     tended: [] as number[],
     sledge: { x: 0, z: 0, heading: 0 },
     flings,
+
+    // The market. Stalls and shoppers are numbered from 0.
+    /** The stall each shopper is in front of, or -1 on the way. */
+    at: new Int8Array(SHOPPERS).fill(-1),
+    /** Who each seller is serving: the shopper's number plus 1, or 0 for nobody. */
+    till: new Int8Array(STALLS),
+    /** True while a seller holds something out. */
+    offered: new Array<boolean>(STALLS).fill(false),
+    /** 1 for a shopper with something just bought in their hands. */
+    bought: new Uint8Array(SHOPPERS),
+
+    /** Asks at the counter, waiting a turn if need be. True once something is held out for this shopper. */
+    order(stall: number, shopper: number): boolean {
+      if (board.till[stall] === 0) board.till[stall] = shopper + 1;
+      return board.served(stall, shopper);
+    },
+    served(stall: number, shopper: number): boolean {
+      return board.till[stall] === shopper + 1 && board.offered[stall]!;
+    },
+    /** Leaves the counter, served or not. */
+    done(stall: number, shopper: number): void {
+      if (board.till[stall] !== shopper + 1) return;
+      board.till[stall] = 0;
+      board.offered[stall] = false;
+    },
+    /** True when going costs nothing, somebody else being at the same stall, or enough stalls stay busy without them. */
+    mayLeave(shopper: number): boolean {
+      const mine = board.at[shopper]!;
+      let covered = 0;
+      let count = 0;
+      for (let i = 0; i < SHOPPERS; i++) {
+        const stall = board.at[i]!;
+        if (i === shopper || stall < 0) continue;
+        if (stall === mine) return true;
+        if (covered & (1 << stall)) continue;
+        covered |= 1 << stall;
+        count++;
+      }
+      return count >= BUSY_STALLS;
+    },
 
     /** True when `who` has the place, taking it if nobody does. */
     claim(key: string, who: string): boolean {
