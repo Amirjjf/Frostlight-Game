@@ -329,9 +329,9 @@ export function cocoaCart(site: Site): void {
 }
 
 /** Wrapped present with ribbon and bow. Origin at its bottom centre. */
-export function gift(site: Site, x: number, y: number, z: number, size: number): void {
+export function gift(site: Pick<Site, 'b' | 'dice'>, x: number, y: number, z: number, size: number, wrap?: readonly [paper: string, ribbon: string]): void {
   const { b, dice } = site;
-  const [paper, ribbon] = dice.pick([[PAINT.red, PAINT.cream], [PAINT.green, PAINT.gold], [PAINT.cream, PAINT.red], [PAINT.blue, PAINT.cream], [PAINT.mustard, PAINT.wine]] as const);
+  const [paper, ribbon] = wrap ?? dice.pick([[PAINT.red, PAINT.cream], [PAINT.green, PAINT.gold], [PAINT.cream, PAINT.red], [PAINT.blue, PAINT.cream], [PAINT.mustard, PAINT.wine]] as const);
   const h = size * dice.range(0.6, 1);
   b.at({ x, y, z, ry: dice.range(0, 3) }, () => {
     b.use('paint', paper);

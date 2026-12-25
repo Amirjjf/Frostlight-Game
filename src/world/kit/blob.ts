@@ -15,7 +15,8 @@ export const rod = (a: Vec3, c: Vec3, r: number): Field => {
   const [dx, dy, dz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], l = dx * dx + dy * dy + dz * dz;
   return (x, y, z) => {
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / l));
-    return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - r;
+    const px = x - a[0] - dx * t, py = y - a[1] - dy * t, pz = z - a[2] - dz * t;
+    return Math.sqrt(px * px + py * py + pz * pz) - r;
   };
 };
 
@@ -34,11 +35,23 @@ export function blob(b: Builder, field: Field, min: Vec3, max: Vec3, cell: numbe
   const n = [0, 1, 2].map((k) => Math.ceil((max[k] - min[k]) / cell) + 1) as [number, number, number];
   const at = (i: number, j: number, k: number) => i + n[0] * (j + n[1] * k);
   const values = new Float32Array(n[0] * n[1] * n[2]);
-  for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) values[at(i, j, k)] = field(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
+  for (let k = 0; k < n[2]; k++) {
+    for (let j = 0; j < n[1]; j++) {
+      for (let i = 0; i < n[0];) {
+        const d = field(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
+        // A distance says how far the surface is at least, so the points before it only need its sign.
+        for (let skip = Math.max(1, Math.floor(Math.abs(d) / cell)); skip > 0 && i < n[0]; skip--) values[at(i++, j, k)] = d;
+      }
+    }
+  }
   const ids = new Int32Array(values.length).fill(-1);
   for (let k = 0; k < n[2] - 1; k++) {
     for (let j = 0; j < n[1] - 1; j++) {
       for (let i = 0; i < n[0] - 1; i++) {
+        // Most cells lie wholly inside or outside.
+        const o = at(i, j, k), up = o + n[0], back = o + n[0] * n[1], both = back + n[0], inside = values[o] < 0;
+        if (values[o + 1] < 0 === inside && values[up] < 0 === inside && values[up + 1] < 0 === inside && values[back] < 0 === inside
+          && values[back + 1] < 0 === inside && values[both] < 0 === inside && values[both + 1] < 0 === inside) continue;
         // Mean of the crossings on the twelve edges of the cell.
         let count = 0, sx = 0, sy = 0, sz = 0;
         for (let axis = 0; axis < 3; axis++) {

@@ -107,7 +107,7 @@ function rope(b: Builder, path: readonly Vec3[], sides: number, radius: (t: numb
 }
 
 /** Croissant lying on y = 0: a rolled crescent whose layers step down towards the horns. */
-function croissant(b: Builder, dice: Dice, size: number): void {
+export function croissant(b: Builder, dice: Dice, size: number): void {
   const bake = dice.range(0.35, 0.65), n = 25;
   const path = Array.from({ length: n }, (_, i): Vec3 => {
     const a = lerp(-1.25, 1.25, i / (n - 1));
@@ -143,7 +143,7 @@ export function pretzel(b: Builder, dice: Dice): void {
 }
 
 /** Cupcake about 0.3 m tall, so that it reads from the street: a pleated cup under one piped, twisting rope of icing. */
-function cupcake(b: Builder, dice: Dice, icing: string): void {
+export function cupcake(b: Builder, dice: Dice, icing: string): void {
   b.use('paint', dice.pick(['#8a4a2c', '#7a2f33', '#d9c4a0']));
   lathe(b, [[0, 0], [0.086, 0], [0.122, 0.115], [0.118, 0.122]], { segments: 36, crease: 0.9, shape: (a) => 1 + 0.04 * Math.cos(a * 18) });
   b.use('plaster');
@@ -181,7 +181,7 @@ function cupcake(b: Builder, dice: Dice, icing: string): void {
 }
 
 /** Fluted ring cake under powdered sugar. */
-function gugelhupf(b: Builder, dice: Dice, r: number): void {
+export function gugelhupf(b: Builder, dice: Dice, r: number): void {
   const bake = dice.range(0.55, 0.75), segments = 48, rows = [[0.92, 0], [1, 0.1], [0.98, 0.36], [0.86, 0.62], [0.64, 0.78], [0.42, 0.78], [0.26, 0.66], [0.2, 0.4]] as const;
   b.use('plaster');
   surface(b, segments + 1, rows.length, (i, j, out) => {
@@ -200,7 +200,7 @@ function gugelhupf(b: Builder, dice: Dice, r: number): void {
 }
 
 /** Shallow baking tray with a rolled rim. */
-function tray(b: Builder, w: number, d: number): void {
+export function tray(b: Builder, w: number, d: number): void {
   b.use('metal', '#5a5560');
   box(b, 0, 0.008, 0, w, 0.014, d, 0.005);
   for (const s of [-1, 1]) {
@@ -210,7 +210,7 @@ function tray(b: Builder, w: number, d: number): void {
 }
 
 /** Woven basket with long loaves standing in it. */
-function basket(b: Builder, dice: Dice): void {
+export function basket(b: Builder, dice: Dice): void {
   const r = 0.125, h = 0.21;
   for (let k = 0; k < 6; k++) {
     b.use('timber', k % 2 ? '#a9774a' : '#8f6238', dice.range(0.9, 1.1));
@@ -225,7 +225,7 @@ function basket(b: Builder, dice: Dice): void {
 }
 
 /** Price card with a few strokes of writing. */
-function card(b: Builder, x: number, y: number, z: number): void {
+export function card(b: Builder, x: number, y: number, z: number): void {
   b.at({ x, y, z, rx: -0.22 }, () => {
     b.use('paint', PAINT.cream);
     box(b, 0, 0.032, 0, 0.1, 0.06, 0.006, 0.002);
@@ -335,7 +335,7 @@ export function frostCorner(b: Builder, dice: Dice, x: number, y: number, z: num
 }
 
 /** Cutting board with a handle. */
-function breadBoard(b: Builder, w: number): void {
+export function breadBoard(b: Builder, w: number): void {
   b.use('planks', WOOD.pale);
   box(b, 0, 0.012, 0, w, 0.024, 0.24, 0.008);
   beam(b, [w / 2, 0.012, 0], [w / 2 + 0.09, 0.012, 0], 0.05, 0.022, { bevel: 0.006 });
