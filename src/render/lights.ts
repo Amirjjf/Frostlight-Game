@@ -2,7 +2,7 @@ import { Color, DataTexture, PerspectiveCamera, PointLight, RedFormat, Scene, Ve
 import type { DistrictId, LampDesc, LightDirector, Vec3 } from '../contracts';
 import { createDistricts, districts, lampPower, lampSeed, smooth } from './restoration';
 
-const limit = 8;
+export const limit = 8;
 
 export class Lamp {
   readonly seed: number;

@@ -163,24 +163,50 @@ export const shop = paneGeometry + /* glsl */ `
   vec3 light = vec3(0.119, 0.044, 0.013) + vec3(0.29, 0.141, 0.042) * pool;
   light *= 1.0 - 0.85 * fixture;
 
-  // Two rows of preserves, with rounded shoulders, lids and paper labels.
+  // Keep the shelf coordinates continuous across the mullions. Jitter
+  // within the spare width of each bay so neighbouring lids cannot touch.
   vec2 shelf = vec2(bay, pane.y) - shift * 0.36;
   float row = step(0.36, shelf.y);
   float y = shelf.y - 0.137 - 0.258 * row;
-  float x = shelf.x * 8.5 + 0.38 * row;
-  float pick = fract(floor(x) * 0.618 + 0.19 * row);
-  float u = (fract(x) - 0.5) / 8.5;
-  float height = 0.066 + pick * 0.117;
-  float jar = length(max(vec2(abs(u) - 0.024, abs(y - height * 0.5) - height * 0.5 + 0.015), 0.0)) - 0.015;
-  float lid = max(abs(u) - 0.033, abs(y - height - 0.003) - 0.008);
-  float glass = (1.0 - smoothstep(-aa, aa, jar)) * smoothstep(0.1, 0.18, pick);
-  float seal = length(vec2(u, y - height * 0.5));
-  float label = smoothstep(0.004, 0.004 + aa, seal) * (1.0 - smoothstep(0.018, 0.018 + aa, seal));
-  vec3 preserve = mix(vec3(0.27, 0.13, 0.31), vec3(0.12, 0.39, 0.39), step(0.6, pick));
-  preserve += vec3(0.69, 0.78, 0.91) * label + 0.38 * (1.0 - smoothstep(0.002, aa, abs(u + 0.028)));
-  light *= mix(vec3(1.0), preserve, glass);
-  light *= 1.0 - 0.74 * (1.0 - smoothstep(-aa, aa, lid)) * step(0.18, pick);
-  light *= 1.0 - 0.83 * (1.0 - smoothstep(0.011, 0.011 + aa, abs(y + 0.012)));
+  float pitch = 0.148 - 0.017 * row;
+  float x = shelf.x / pitch + 0.38 * row;
+  vec3 dice = fract((floor(x) + row * 57.0 + 13.0) * vec3(0.1031, 0.1030, 0.0973));
+  dice += dot(dice, dice.yzx + 33.33);
+  dice = fract((dice.xxy + dice.yzz) * dice.zyx);
+  float tin = step(0.68, dice.z);
+  float height = 0.086 + dice.x * 0.088;
+  float radius = 0.032 + dice.y * 0.021;
+  float u = (fract(x) - 0.5) * pitch + (dice.z - 0.5) * (pitch - 2.0 * radius - 0.013);
+  float blur = max(0.005, aa);
+  float present = step(0.125, dice.z) * (1.0 - smoothstep(0.018, 0.064, aa));
+  float side = u / radius;
+  float curve = sqrt(max(0.0, 1.0 - side * side));
+  float v = y + 0.007 * (curve - 1.0);
+  float neck = smoothstep(height - 0.043, height - 0.009, v);
+  float width = radius * (1.0 - (1.0 - tin) * 0.37 * neck);
+  float jar = length(max(vec2(abs(u) - width, abs(v - height * 0.5) - height * 0.5) + 0.012, 0.0)) - 0.012;
+  float lidY = y - height - 0.002 + 0.003 * curve;
+  float lid = length(max(vec2(abs(u) - radius * (0.74 + 0.28 * tin), abs(lidY) - 0.009) + 0.005, 0.0)) - 0.005;
+  float body = present * (1.0 - smoothstep(-blur, blur, jar));
+  float cap = present * (1.0 - smoothstep(-blur, blur, lid));
+
+  // Backlit fruit, a curved meniscus and the long window reflection in
+  // the glass. Tins catch a broader highlight and a rolled brass foot.
+  vec3 fruit = mix(vec3(0.43, 0.105, 0.12), vec3(0.83, 0.43, 0.13), dice.y);
+  vec3 enamel = mix(vec3(0.16, 0.31, 0.29), vec3(0.57, 0.21, 0.095), dice.x);
+  vec3 preserve = mix(fruit, enamel, tin) * (0.44 + 0.55 * curve - 0.16 * side);
+  preserve *= 0.66 + 0.34 * smoothstep(0.0, 0.037, v);
+  preserve += vec3(0.36, 0.31, 0.21) * (1.0 - tin) * neck;
+  float streak = exp2(-mix(32.0, 6.0, tin) * (side + 0.53) * (side + 0.53));
+  float rim = mix(height - 0.033, 0.011, tin);
+  float band = 1.0 - smoothstep(0.001, 0.001 + blur, abs(v - rim));
+  preserve += vec3(0.49, 0.52, 0.47) * (streak * (0.64 + neck * 0.45) + 0.33 * band);
+  vec3 brass = vec3(0.69, 0.46, 0.23) * (0.21 + 0.36 * curve + 0.45 * streak
+    + 0.57 * smoothstep(0.004 - blur, 0.004 + blur, lidY));
+  light *= 1.0 - 0.22 * present * exp2(-64.0 * y * y - 1.8 * side * side);
+  light *= mix(vec3(1.0), preserve, body);
+  light *= mix(vec3(1.0), brass, cap);
+  light *= 1.0 - 0.69 * (1.0 - smoothstep(0.008, 0.008 + blur, abs(y + 0.012)));
   light += vec3(0.94, 0.56, 0.19) * exp2(-164.0 * dot(lamp, lamp)) * (1.0 - fixture);
 
   vec2 corner = min(pane, 1.0 - pane);

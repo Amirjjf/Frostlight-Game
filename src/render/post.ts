@@ -1,4 +1,7 @@
-import { HalfFloatType, Uniform, type PerspectiveCamera, type Scene, type Vector3, type WebGLRenderer } from 'three';
+import {
+  HalfFloatType, Mesh, PlaneGeometry, Scene, Uniform,
+  type Material, type PerspectiveCamera, type Vector3, type WebGLRenderer,
+} from 'three';
 import {
   BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass,
   SMAAEffect, SMAAPreset,
@@ -81,6 +84,7 @@ const finish = /* glsl */ `
 export function createPost(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, preset: Preset, feet: Vector3) {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, stencilBuffer: false });
   composer.addPass(new RenderPass(scene, camera));
+  const passes: Material[] = [];
   const ao = preset.aoSamples ? new N8AOPostPass(scene, camera) : null;
   if (ao) {
     // The snow points never write depth. Avoid two extra transparency renders.
@@ -97,24 +101,51 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
       .replace('texture2D(tDiffuse, uv + offset)', 'textureLod(tDiffuse, uv + offset, 0.0)')
       .replace('texture2D(sceneDepth, uv + offset)', 'textureLod(sceneDepth, uv + offset, 0.0)');
     composer.addPass(ao);
+    if (ao.depthDownsampleQuad) passes.push(ao.depthDownsampleQuad.material);
+    // The AO kernel itself is replaced on the first depth-mip capability check.
+    passes.push(blur, ao.effectCompositerQuad.material, ao.copyQuad.material);
   }
 
   const effects: Effect[] = [];
   if (preset.smaa !== 'off') {
     const modes = { medium: SMAAPreset.MEDIUM, high: SMAAPreset.HIGH, ultra: SMAAPreset.ULTRA };
-    effects.push(new SMAAEffect({ preset: modes[preset.smaa] }));
+    const smaa = new SMAAEffect({ preset: modes[preset.smaa] });
+    effects.push(smaa);
+    passes.push(smaa.edgeDetectionMaterial, smaa.weightsMaterial);
   }
   effects.push(mist(camera, feet));
   if (preset.bloomLevels) {
-    effects.push(new BloomEffect({
+    const bloom = new BloomEffect({
       blendFunction: BlendFunction.ADD, luminanceThreshold: 1.45, luminanceSmoothing: 0.36,
       mipmapBlur: true, levels: preset.bloomLevels, intensity: 0.42, radius: 0.69,
-    }));
+    });
+    effects.push(bloom);
+    passes.push(bloom.luminancePass.fullscreenMaterial);
   }
   effects.push(new Effect('WinterFilm', finish, { blendFunction: BlendFunction.SRC }));
   const finalPass = new EffectPass(camera, ...effects);
   finalPass.dithering = true; // Three applies this after the final sRGB transform.
   composer.addPass(finalPass);
+  // Core compiles the main scene. Fullscreen passes have their own scenes
+  // with no city lights. Queue their links alongside the last city shaders.
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    const previous = renderer.getRenderTarget();
+    // Match the fullscreen triangles. Three keys programs on vertex normals.
+    const plane = new PlaneGeometry().deleteAttribute('normal');
+    const batch = new Scene();
+    const mesh = new Mesh(plane, passes);
+    batch.add(mesh);
+    try {
+      renderer.setRenderTarget(composer.inputBuffer);
+      renderer.compile(batch, camera);
+      renderer.setRenderTarget(null);
+      mesh.material = [finalPass.fullscreenMaterial];
+      renderer.compile(batch, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+      plane.dispose();
+    }
+  }
   return {
     render: (dt: number) => composer.render(dt),
     resize: (width: number, height: number) => composer.setSize(width, height, false),

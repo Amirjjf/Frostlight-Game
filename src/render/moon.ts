@@ -1,6 +1,6 @@
 import {
   DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping, HalfFloatType,
-  HemisphereLight, LinearFilter, LinearSRGBColorSpace, RGBAFormat, Vector3, type Scene,
+  HemisphereLight, LinearFilter, LinearSRGBColorSpace, RGBAFormat, Vector3, type Scene, type Texture,
 } from 'three';
 import type { Preset } from './presets';
 
@@ -10,7 +10,7 @@ export const moonAxis = new Vector3(-0.438, 0.63, -0.863).normalize();
 
 // A small HDR panorama, prefiltered by Three's PMREM cache on first use.
 // Broken rows of amber windows keep curved metal readable from either side.
-function panorama() {
+export function panorama() {
   const width = 512, height = width / 2;
   const pixels = new Uint16Array(width * height * 4);
   for (let j = 0; j < height; j++) {
@@ -41,10 +41,10 @@ function panorama() {
   return map;
 }
 
-export function createMoon(scene: Scene) {
+export function createMoon(scene: Scene, sharedEnvironment?: Texture) {
   const previous = scene.environment;
   const previousIntensity = scene.environmentIntensity;
-  const environment = panorama();
+  const environment = sharedEnvironment ?? panorama();
   scene.environment = environment;
   scene.environmentIntensity = 0.16;
   const fill = new HemisphereLight('#99b7ff', '#7087d4', 0.16);
@@ -106,7 +106,7 @@ export function createMoon(scene: Scene) {
       fill.dispose();
       scene.environment = previous;
       scene.environmentIntensity = previousIntensity;
-      environment.dispose();
+      if (!sharedEnvironment) environment.dispose();
     },
   };
 }

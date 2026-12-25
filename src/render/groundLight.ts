@@ -6,12 +6,14 @@ import {
 import type { WorldBuild } from '../contracts';
 import type { CityLights, Lamp } from './lights';
 import { moonAxis } from './moon';
+import { reflections } from './reflections';
 
 // Project onto the actual receiver in the surface shader. Even on banks
 // and exposed stones the marks can't float, clip into the path or z-fight.
 // One additive batch packs irradiance in RGB and contact density in alpha.
-export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights) {
+export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights, paving: boolean) {
   const target = new WebGLRenderTarget(1280, 1280, { depthBuffer: false });
+  const bulbs = paving ? reflections(world.root, lights) : null;
   const centre = new Uniform(new Vector2());
   const batch = new Scene(), camera = new Camera();
   const clear = new Color();
@@ -107,8 +109,8 @@ export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights)
     ink.setXYZW(count++, dx / d, -1, dz / d, opacity);
   }
   return {
-    centre, texture: target.texture,
-    draw(renderer: WebGLRenderer, focus: Vector3, shadows: boolean) {
+    centre, texture: target.texture, reflections: bulbs?.texture ?? null,
+    draw(renderer: WebGLRenderer, eye: Camera, focus: Vector3, shadows: boolean) {
       const key = shadows ? lights.key : null;
       keyPower.value = key ? key.power * key.real : 0;
       if (cached !== key) {
@@ -160,10 +162,12 @@ export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights)
       renderer.setClearColor(0, 0);
       if (!renderer.autoClear) renderer.clear();
       renderer.render(batch, camera);
+      bulbs?.draw(renderer, eye);
       renderer.setClearColor(clear, alpha);
       renderer.setRenderTarget(previous);
     },
     dispose() {
+      bulbs?.dispose();
       geo.dispose();
       quad.dispose();
       material.dispose();
