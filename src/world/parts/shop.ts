@@ -107,9 +107,8 @@ export function shopWindow(site: Site, s: ShopWindowStyle): void {
 }
 
 /** Striped cloth awning sagging between its ribs, scalloped, with snow lying on it. */
-export function awning(site: Site, w: number, y: number, z: number, colors: readonly [string, string]): void {
+export function awning(site: Site, w: number, y: number, z: number, colors: readonly [string, string], reach = 1.05, drop = 0.52): void {
   const { b, dice } = site;
-  const reach = 1.05, drop = 0.52;
   const stripes = Math.max(6, Math.round(w / 0.3));
   const sw = w / stripes;
   const at = (t: number, x: number): Vec3 => [x, y - drop * t - 0.05 * Math.sin(t * Math.PI), z + reach * t];

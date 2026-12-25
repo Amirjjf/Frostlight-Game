@@ -365,6 +365,8 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
   const half = (front - back) / 2;
   const out1 = edge(half, 0.13, 0.27);
   const zs = [...out1.map(({ p, k }) => ({ p: mid - p, k })).reverse(), ...steps(-half + 0.42, half - 0.42, step * 1.15).map((p) => ({ p: mid + p, k: 1 })), ...out1.map(({ p, k }) => ({ p: mid + p, k }))];
+  // Around chimneys, dormers and roof windows the distant version keeps every line, or the drifts would change shape.
+  const marks = [...(spec.obstacles ?? []).map((o) => ({ p: Math.sign(o.x) * shape.down(o.x), z: o.z, r: o.r + 0.25 })), ...cover.skylights.map((s) => ({ p: s.side * s.d, z: s.z, r: 0.8 }))];
   b.use('snow', SNOW);
   surface(b, ps.length, zs.length, (i, j, out) => {
     const row = zs[zs.length - 1 - j], col = ps[i];
@@ -391,7 +393,7 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
     out[1] = p[1] + near * near * (lift * 0.75 - 0.02);
     // The lip over the gable wanders in and out.
     out[2] = p[2] + (row.k < 0.99 ? Math.sign(row.p - mid) * (noise2(d * 0.9 + seed, row.p > mid ? 3 : 8, 34) - 0.4) * 0.14 : 0);
-  }, { coarse: detail >= 0.9 });
+  }, { coarse: detail >= 0.9 && [(i) => marks.some((m) => Math.abs(ps[i].p - m.p) < m.r), (j) => marks.some((m) => Math.abs(zs[zs.length - 1 - j].p - m.z) < m.r)] });
 }
 
 function scallops(b: Builder, shape: RoofShape, side: number, z: number): void {
@@ -419,18 +421,22 @@ function gutter(site: Site, from: Vec3, to: Vec3): void {
   for (let i = 0; i < n; i++) b.quad(a[i], c[i], c[i + 1], a[i + 1]);
 }
 
-/** Crow-stepped gable wall standing in front of the roof, centred on X, facing +Z. */
-export function steppedParapet(site: Site, shape: RoofShape, z: number, plaster: string, count = 5): (x: number) => number {
-  const { b } = site;
-  const { half } = shape.spec;
-  const width = half + 0.12;
-  const peak = 0.62;
-  const step = (width - peak) / count;
-  const levels = Array.from({ length: count + 1 }, (_, i) => ({
+const PEAK = 0.62;
+
+/** Steps of a crow-stepped gable from the outside in: from and to in metres from the middle, and the height. */
+export function gableSteps(shape: RoofShape, count = 5): { x0: number; x1: number; y: number }[] {
+  const { half } = shape.spec, width = half + 0.12, step = (width - PEAK) / count;
+  return Array.from({ length: count + 1 }, (_, i) => ({
     x0: i === count ? 0 : width - step * (i + 1),
     x1: width - step * i,
     y: shape.at(Math.min(half, step * (i + 1) - 0.1)) + 0.55 + (i === count ? 0.35 : 0),
   }));
+}
+
+/** Crow-stepped gable wall standing in front of the roof, centred on X, facing +Z. */
+export function steppedParapet(site: Site, shape: RoofShape, z: number, plaster: string, count = 5): (x: number) => number {
+  const { b } = site;
+  const peak = PEAK, levels = gableSteps(shape, count);
   const top = (x: number) => levels.find((l) => Math.abs(x) >= l.x0 - 1e-6)?.y ?? levels[count].y;
   const depth = 0.36;
   for (const { x0, x1, y } of levels) {

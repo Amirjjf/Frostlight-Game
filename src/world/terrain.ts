@@ -160,7 +160,7 @@ export function survey(x: number, z: number, out: Ground): Ground {
     hollow = way * 0.4;
     bare = smoothstep(0.575, 0.635, patchiness(x, z, 65) + way * 0.13 - 0.05) * smoothstep(0, -0.4, walk);
   }
-  const clearing = wall < 3.5 ? uncleared(x, z) : 1;
+  const clearing = wall < 3.5 || (r > 10 && r < 23.5) ? uncleared(x, z) : 1;
   if (inRow(z)) {
     const track = ruts(x, z);
     hollow = Math.max(hollow, track.depth);

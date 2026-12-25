@@ -39,7 +39,7 @@ export const LANTERN = '#ffcc70';
 /** Warm bulbs, the clear majority. Few, because each is its own material. */
 export const BULB = { amber: '#ffb65c', gold: '#ffd58a' } as const;
 /** Festive bulbs. They tint one shared white material, so a new colour costs no draw call. */
-export const FESTIVE = { orange: '#ff8a3c', ruby: '#ff3b4e', green: '#35c46a', blue: '#3f8cff', pink: '#ff7fb0' } as const;
+export const FESTIVE = { orange: '#ff8a3c', ruby: '#ff3b4e', green: '#35c46a', blue: '#3f8cff', pink: '#ff7fb0', violet: '#a47bff', ice: '#a9dcff' } as const;
 export type BulbColor = keyof typeof BULB | keyof typeof FESTIVE;
 
 const PARTY = ['ruby', 'green', 'blue', 'pink'] as const;
@@ -47,3 +47,13 @@ const PARTY = ['ruby', 'green', 'blue', 'pink'] as const;
 export const festive = (warm: BulbColor, i: number, start = 0): BulbColor => (i % 2 ? PARTY[((i >> 1) + start) % 4] : warm);
 /** Christmas trees: mostly colours, with gold between them that holds the tree together. */
 export const PARTY_MIX: readonly BulbColor[] = ['ruby', 'gold', 'green', 'blue', 'gold', 'pink', 'orange'];
+/** Colours that belong together on one house or one market stall. */
+export const MOODS: readonly (readonly BulbColor[])[] = [
+  ['ruby', 'gold', 'green', 'blue', 'gold', 'pink', 'orange'],
+  ['ice', 'blue', 'ice', 'gold'],
+  ['ruby', 'gold', 'gold'],
+  ['pink', 'gold', 'violet', 'gold'],
+  ['green', 'gold', 'ruby', 'gold'],
+  ['orange', 'ruby', 'amber', 'pink'],
+  ['blue', 'green', 'ice', 'violet'],
+];

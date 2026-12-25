@@ -18,13 +18,13 @@ Stylized animated-film look: exaggerated friendly shapes with believable materia
 | Sky top / horizon | `#0B1030` / `#3A3566` |
 | Snow lit / shaded | `#E9F0FA` / `#8FA3CF` |
 | Window and lamp glow | `#FFB65C`, deep `#FF8A3C` |
-| Festive bulbs, sparingly | ruby `#FF3B4E`, green `#35C46A`, blue `#3F8CFF`, pink `#FF7FB0` |
+| Festive bulbs | ruby `#FF3B4E`, green `#35C46A`, blue `#3F8CFF`, pink `#FF7FB0`, plus orange, violet and ice (`FESTIVE` in `palette.ts`) |
 | Christmas red / green / gold | `#B3262E` / `#1F5B43` / `#E2B04A` |
 | Plaster | ochre `#C98F4E`, rose `#B9695E`, sage `#7F9278`, cream `#D9C7A3`, slate blue `#5E7391` |
 | Timber / stone | `#4A2F22` / `#6F6A72` |
 | Ice | `#7FB7CF` with violet depths |
 
-About one bulb in four on strings, garlands and firs is a festive colour; amber and gold stay the clear majority. Lamps and windows stay warm.
+Coloured bulbs are used freely: every fir wears them, and each house has its own colour mood (`MOODS` in `palette.ts`), always with some gold in reach. Lamps and windows stay warm, so the gold and blue mood holds.
 Red and green are accents. In any view, at least 70% of the frame stays in the cool night or plaster range.
 
 ## Shape rules

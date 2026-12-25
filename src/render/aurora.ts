@@ -48,7 +48,7 @@ const fragmentShader = /* glsl */ `
     float fine = textureLod(wisps, vec2(along * 2.3 - seconds * 0.011, phase + 0.31), 0.0).r;
     float swell = textureLod(wisps, vec2(at.x * 0.043 - seconds * 0.0024, phase * 3.1), 0.0).r;
     float rays = 0.34 + 1.6 * smoothstep(0.36, 0.72, broad) * (0.42 + 1.16 * smoothstep(0.3, 0.7, fine));
-    return exp2(-abs(off) / width) * rays * (0.25 + smoothstep(0.33, 0.62, swell));
+    return exp2(-abs(off) / width) * rays * (0.5 + smoothstep(0.33, 0.62, swell));
   }
   void main() {
     float side = (place.x * 2.0 - 1.0) * ${(Math.PI * SPREAD).toFixed(5)};

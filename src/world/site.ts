@@ -35,9 +35,14 @@ export const DETAIL: Record<QualityLevel, number> = { low: 0.4, medium: 0.7, hig
 const bulbModel = (color: string, level: 0 | 1 | 2 | 3) =>
   template((b) => {
     b.use(`glow/${color}`);
-    if (level > 1) {
-      // A spark of a few triangles, slightly larger so that it does not flicker between pixels.
-      lathe(b, [[0, -1.3], [level > 2 ? 1.3 : 1.15, 0], [0, 0.9]], { segments: level > 2 ? 3 : 4, crease: 9 });
+    if (level === 3) {
+      // A spark of six triangles, slightly larger so that it does not flicker between pixels.
+      lathe(b, [[0, -1.3], [1.3, 0], [0, 0.9]], { segments: 3, crease: 9 });
+      return;
+    }
+    if (level === 2) {
+      // Round enough across a street; a plain spark would show as a diamond.
+      lathe(b, [[0, -1.2], [0.92, -0.62], [0.98, 0.34], [0, 0.86]], { segments: 6, crease: 9 });
       return;
     }
     const rows = level ? 3 : 7;

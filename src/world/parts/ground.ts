@@ -275,7 +275,7 @@ export function rowGround(site: Site): void {
 /** The plaza in square tiles, so that shovelled banks keep their form far from the tree as well. */
 export function squareGround(site: Site): void {
   const half = 34.4, tiles = 5, lines = 96, n = tiles * lines;
-  const sheet = new Sheet(n + 1, n + 1, 3, (i, j, point) => {
+  const sheet = new Sheet(n + 1, n + 1, 2, (i, j, point) => {
     // Corners of the grid are pulled in to a circle; houses stand on them anyway.
     const x = -half + (2 * half * i) / n, z = half - (2 * half * j) / n, r = Math.hypot(x, z);
     const k = r > 35 ? 35 / r : 1;

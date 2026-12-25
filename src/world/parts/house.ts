@@ -2,11 +2,13 @@ import { NEAR, type Place, type Warp } from '../kit/builder';
 import { fbm2, noise2 } from '../kit/math';
 import { arc, ball, beam, box, extrude, lathe, pad, wall, type Hole } from '../kit/shapes';
 import { snowDome, snowPad } from '../kit/snow';
+import { Wash } from '../kit/wash';
 import { IRON, PAINT, STONE, TIMBER, WOOD } from '../palette';
 import type { Site } from '../site';
 import { bow, garland, ivy, swags } from './greenery';
 import { archStones, doorUnit, heart, holeFor, lanternBody, wallLantern, windowUnit, type WindowStyle } from './openings';
-import { chimney, coneRoof, dormer, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
+import { houseLights, moodOf, windowLights } from './houseLights';
+import { chimney, coneRoof, dormer, gableSteps, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
 import { shopWindow, type ShopKind } from './shop';
 import { clockFace, hangingSign, type Pictogram } from './signs';
 import { stud, timberGable, timberStorey, type TimberPattern } from './timber';
@@ -109,7 +111,9 @@ function crooked(s: HouseSpec, a: HouseAnchors): Warp {
 
 export function house(site: Site, s: HouseSpec, place: Place): HouseAnchors {
   const a = anchorsOf(s);
-  site.b.object(place, crooked(s, a), () => draw(site, s, a));
+  const wash = new Wash(site.b, site.district === 'square' ? 2.9 : 1.7);
+  site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
+  wash.apply();
   return a;
 }
 
@@ -117,7 +121,7 @@ const plasterShade = (seed: number, y0: number) => (x: number, y: number) =>
   (0.86 + 0.24 * fbm2(x * 0.9 + seed, y * 0.9, 51)) * (0.8 + 0.2 * Math.min(1, (y - y0) / 0.8 + 0.25));
 const plasterBump = (seed: number) => (x: number, y: number) => (noise2(x * 1.1 + seed, y * 1.1, 52) - 0.5) * 0.028;
 
-function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
+function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
   const { b, dice } = site;
   const W = s.width, half = W / 2;
   const wallOptions = (y0: number, extra: object = {}) => ({ shade: plasterShade(s.seed, y0), bump: plasterBump(s.seed), ...extra });
@@ -127,6 +131,9 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
     w, h, variant: rooms[dice.chance(0.7) ? 0 : 1], dressing: dice.chance(0.42) ? custom : null, frame: s.frame, wall: s.plaster, shutters: s.shutters, arched: s.arched,
     surround: s.grand ? 'stone' : s.timber ? 'none' : 'timber', panes: 1, ...extra,
   });
+
+  // Some houses put lights round every window of the first floor, others round every second one, in one or two colours.
+  const mood = moodOf(s), frames = s.seed % 3 ? [mood[0], 'gold' as const] : [mood[0]];
 
   // ---- ground floor
   const base = s.grand ? 0.55 : 0.38;
@@ -233,6 +240,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
         b.at({ x, y: sill }, () => windowUnit(site, windowStyle(ww, wh, {
           flowers: s.flowers && floor === 1, arched: s.arched && (s.grand ? floor === 1 : true), closed, hood: s.grand && floor === 1 && (middle || i % 2 === s.seed % 2), ...(closed ? { dressing: null } : {}),
         })));
+        if (floor === 1 && (s.seed % 3 !== 1 || i % 2 === 0)) b.at({ x, y: sill }, () => windowLights(site, ww, wh, s.arched ? ww * 0.42 : 0, s.shutters && !closed ? 0.03 : 0, frames, wash));
       }
       b.use('plaster', s.plaster);
       wall(b, -half, half, y0, y1, wallOptions(y0, { holes: openings }));
@@ -251,6 +259,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
     chimney(site, c.x, a.eaves + top.height(across, along) - 0.1, c.z, c.h, 0.68, 0.54, c.pots ?? 1);
   }
   if (s.turret) turret(site, s, a);
+  houseLights(site, s, a, top, s.roof === 'stepped' && s.front === 'gable' ? gableSteps(top) : null, wash);
 
   for (const place of later) place();
   if (s.sign) {
