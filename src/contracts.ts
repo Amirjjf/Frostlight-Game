@@ -286,6 +286,8 @@ export interface GameHandle {
 
 /** Draws the frame. Owns sky, fog, moon, post-processing, snowfall and footprints. */
 export interface RenderView extends System {
+  /** Hands the driver what the first picture needs, while the scene's shaders still compile in the background. */
+  prepare?(): void;
   render(dt: number): void;
   resize(width: number, height: number, pixelRatio: number): void;
   setQuality(quality: QualityLevel): void;

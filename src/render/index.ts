@@ -1,5 +1,5 @@
 import {
-  NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, Scene,
+  MeshBasicMaterial, NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, Scene,
   type PerspectiveCamera,
 } from 'three';
 import type { GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
@@ -22,6 +22,8 @@ export function createRenderer(canvas: HTMLCanvasElement, quality: QualityLevel)
   renderer.toneMapping = NoToneMapping;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, presets[quality].pixelRatio));
   renderer.shadowMap.enabled = true;
+  // Reading the logs makes the page wait for every shader, about a second in all at the first picture.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.type = PCFShadowMap;
   return renderer;
 }
@@ -83,6 +85,22 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   resize(width, height, ratio);
 
   return {
+    prepare() {
+      if (study) return;
+      sky.draw(renderer);
+      camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
+      moon.follow(focus);
+      // One plain picture nobody sees uploads the models in view and fills the shadow map.
+      const plain = new MeshBasicMaterial(), nowhere = new WebGLRenderTarget(1, 1);
+      const previous = renderer.getRenderTarget();
+      scene.overrideMaterial = plain;
+      renderer.setRenderTarget(nowhere);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(previous);
+      scene.overrideMaterial = null;
+      plain.dispose();
+      nowhere.dispose();
+    },
     update(dt, time) {
       study?.update(dt, time);
       library?.trail.update(dt, player, world);
