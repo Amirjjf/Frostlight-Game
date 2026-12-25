@@ -8,7 +8,7 @@ Metres. +X is east, -Z is north, Y is up. The world is about 220 x 200.
 
 | Place | Position | Notes |
 |---|---|---|
-| Star Square | centre (0, 0), radius 30 | Great Tree at the centre, 26 m tall |
+| Star Square | centre (0, 0), radius 30 | Great Tree at the centre, 26 m tall; six market stalls around it (baubles, bakery, toys, sweets, knits, candles) with spots `square-stall-N-seller`, `-buyer` and `-buyer-2` |
 | Gingerbread Row | (0, 30) to (0, 95), 9 m wide, gentle S-curve | start at (0, 88) facing north to the tree. **First slice** |
 | Merry Market | x 45..95, z -20..25 | stalls, carousel, snowball range |
 | Lantern Lane | x -45..-105, z -30..30, climbs 4 m | curved, terraced homes and gardens |
