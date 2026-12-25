@@ -8,6 +8,8 @@ import { clamp, smooth } from './dsp';
 import type { Mixer } from './mixer';
 import type { SoundId } from './sounds';
 
+const STREET_LOOPS = ['wind', 'hush', 'lampHum', 'windowHum', 'steam'] as const;
+
 export const point = ([x, y, z]: Vec3): Point => ({ x, y, z });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const falloff = (metres: number, reach: number) => 1 - smooth((metres - 1) / Math.max(1, reach - 1));
@@ -171,9 +173,16 @@ export class CityCues {
     for (const bell of this.ringers) bell.near = false;
   }
 
-  update(dt: number, mixer: Mixer | null, feet: Point, motion: Motion, playing: boolean) {
+  /** Behind a closed door there is no wind, hum, bell or footstep from the street. */
+  private hush(mixer: Mixer) {
+    for (const id of STREET_LOOPS) mixer.loop(id, 0);
+    this.scan = 0;
+  }
+
+  update(dt: number, mixer: Mixer | null, feet: Point, motion: Motion, playing: boolean, indoors = false) {
     if (dt <= 0) return;
     const eye = this.camera.position;
+    // The street is out of earshot of a room, so its walkers and lamps stay silent there of their own accord.
     for (const walker of this.walkers) walker.update(dt, this.world, this.play, eye);
     for (const district of districts) {
       const wave = this.waves[district];
@@ -194,6 +203,7 @@ export class CityCues {
       if (progress >= 1) this.waves[district] = undefined;
     }
     if (!mixer) return;
+    if (indoors) return this.hush(mixer);
 
     this.nextBell -= dt;
     if (this.clock && this.nextBell <= 0) {

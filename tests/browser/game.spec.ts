@@ -29,8 +29,8 @@ async function newGame(page: Page) {
   expect(response?.ok()).toBe(true);
   const loading = page.getByText('Lighting the lamps of the city…');
   // Building the city blocks the page for a while, longer on a busy computer. Load time has its own measurement.
-  await expect(loading).toBeVisible({ timeout: 20_000 });
-  await expect(menu(page)).toBeVisible({ timeout: 20_000 });
+  await expect(loading).toBeVisible({ timeout: 32_000 });
+  await expect(menu(page)).toBeVisible({ timeout: 32_000 });
   await menu(page).getByRole('button', { name: 'New game' }).click();
   await expect(menu(page)).toBeHidden();
   await page.evaluate(() => window.__frost!.ready);
@@ -146,6 +146,64 @@ test('Esc pauses and resumes with or without capture, and settings apply in plac
   } finally {
     await page.keyboard.up('w');
   }
+});
+
+test('walks into the bakery, melts a little by waiting, and freezes again outside', async ({ page }) => {
+  await watchAudio(page);
+  await newGame(page);
+  const inside = () => page.evaluate(() => (window.__frost as GameDebug).interiorState());
+  const pass = (seconds: number) => page.evaluate((s) => (window.__frost as GameDebug).passTime(s), seconds);
+  const prompt = (text: string) => page.getByText(text, { exact: true });
+  const fade = page.locator('.fl-fade');
+  // Two metres out in the street from the bakery door, facing it.
+  const door: Vec3 = [-5.71, 0, 87.17];
+  const facing = 1.863;
+  // Where Pip comes out again: a step past the lamp post.
+  const doorstep: Vec3 = [door[0] + Math.sin(facing), 0, door[2] + Math.cos(facing)];
+  await page.evaluate(({ door, facing }) => {
+    window.__frost!.teleport([door[0] + Math.sin(facing) * 2, door[1], door[2] + Math.cos(facing) * 2], facing + Math.PI);
+  }, { door, facing });
+  await page.keyboard.down('w');
+  try {
+    await expect(prompt('Go into the bakery')).toBeVisible();
+  } finally {
+    await page.keyboard.up('w');
+  }
+
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await inside()).id).toBe('bakery');
+  await expect(fade).toBeHidden();
+  await expect.poll(() => heard(page, 'shopBell')).toBeGreaterThan(0);
+  expect((await inside()).melt).toBe(0);
+  await pass(45);
+  const warm = (await inside()).melt;
+  expect(warm).toBeGreaterThan(0.2);
+  await expect(page.getByText('Pip is getting a little soft.')).toBeVisible();
+  await expect.poll(async () => (await inside()).melt).toBeGreaterThan(warm);
+  // Saved indoors, the game would continue in the street.
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  const stored = await page.evaluate(() => window.__frost!.save().position);
+  expect(horizontalDistance(stored, doorstep)).toBeLessThan(0.1);
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeHidden();
+
+  // Turn round and walk back to the door.
+  await page.keyboard.down('s');
+  try {
+    await expect(prompt('Go outside')).toBeVisible();
+  } finally {
+    await page.keyboard.up('s');
+  }
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await inside()).id).toBeNull();
+  await expect(fade).toBeHidden();
+  expect(horizontalDistance(await position(page), doorstep)).toBeLessThan(0.3);
+  const left = (await inside()).melt;
+  await expect.poll(async () => (await inside()).melt).toBeLessThan(left);
+  await pass(15);
+  expect((await inside()).melt).toBe(0);
+  await expect.poll(() => heard(page, 'frost')).toBeGreaterThan(0);
 });
 
 async function approach(page: Page, id: string, distance = 1.4) {

@@ -173,7 +173,7 @@ describe('audio cues', () => {
     const camera = new PerspectiveCamera();
     const world: WorldBuild = {
       root: new Group(), colliders: [], spots: new Map(), paths: new Map(), views: new Map(),
-      update() {}, groundHeight: () => 0, groundKind: () => 'snow', districtAt: () => 'row',
+      update() {}, groundHeight: () => 0, groundKind: () => 'snow', interiors: new Map(), districtAt: () => 'row',
     };
     const city = new CityCues(world, [
       { position: [0, 3, 0], color: '#ffc756', district: 'row', intensity: 22, range: 11 },
