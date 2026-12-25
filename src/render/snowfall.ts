@@ -52,6 +52,7 @@ export function createSnowfall(scene: Scene, random: () => number) {
   flakes.renderOrder = 100;
   scene.add(flakes);
   return {
+    setVisible(value: boolean) { flakes.visible = value; },
     resize(pixels: number, amount: number) {
       height.value = pixels;
       geometry.setDrawRange(0, amount);
