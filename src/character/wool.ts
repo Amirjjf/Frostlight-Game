@@ -98,7 +98,7 @@ export function scarf(g: Sculpt, r: Rig, look: SnowfolkLook) {
   const shawl = look.wrap === 'shawl';
   const dye = look.wrapColor, accent = new Color(look.wrapAccent);
   for (let i = 0; i < 2; i++) {
-    g.rings(r.chest, dye, Finish.Yarn, g.small ? 38 : 88, g.small ? 10 : 22, (p, a, t) => {
+    g.rings(r.collar, dye, Finish.Yarn, g.small ? 38 : 88, g.small ? 10 : 22, (p, a, t) => {
       const b = tau * t;
       const rad = 0.288 - 0.014 * i + 0.079 * cos(b) - 0.017 * sin(b)
         + 0.006 * sin(4 * a + i) + (shawl ? 0.042 : 0);
@@ -113,7 +113,7 @@ export function scarf(g: Sculpt, r: Rig, look: SnowfolkLook) {
     }, true);
   }
   if (shawl) return;
-  g.pebble(r.chest, dye, Finish.Yarn, anchor, [0.106, 0.083, 0.097], g.small ? 12 : 22, 0.054, -0.45);
+  g.pebble(r.collar, dye, Finish.Yarn, anchor, [0.106, 0.083, 0.097], g.small ? 12 : 22, 0.054, -0.45);
   // Tail is bound straight down. Each section follows its two closest
   // Verlet nodes so the material stays attached during a sharp turn.
   g.rings(r.tail[0], dye, Finish.Yarn, g.small ? 10 : 20, links * 6, (p, a, t, j) => {

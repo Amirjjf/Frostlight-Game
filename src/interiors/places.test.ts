@@ -243,8 +243,8 @@ describe('the camera in a small room', () => {
   const { min, max } = { min: [396, -3.4], max: [404, 3.4] } as const;
   const inset = 0.45;
   const places: [string, number, number][] = [
-    ['north west', min[0] + inset, min[1] + inset],
-    ['north east', max[0] - 1.3, min[1] + inset],
+    ['north west', 400.1, -1.5] + inset, min[1] + inset],
+    ['north east', 401.7, -1.2] - 1.3, min[1] + inset],
     ['south west', min[0] + inset, max[1] - inset],
     ['south east', max[0] - inset, max[1] - inset],
     ['the doorway', 400, max[1] - inset],

@@ -22,16 +22,19 @@ const townLight = ShaderChunk.lights_fragment_begin.replace(
 
 // One PBR program per cast. Local metre UVs keep the snow and yarn locked
 // to the skin. Reuse the renderer's packed normals, dye and gloss tiles.
-export function makeMaterial(library: MaterialLibrary) {
+export function makeMaterial(library: MaterialLibrary, hero = false) {
   const tiles = library instanceof WinterMaterials ? library : null;
   const snow = tiles?.tile('snow') ?? createTile('snow');
   const knit = tiles?.tile('knit') ?? createTile('knit');
   const wood = tiles?.tile('bark') ?? createTile('bark');
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.81 });
+  const wetness = new Uniform(0);
+  if (hero) material.defines = { ...material.defines, MELTABLE: 1 };
   material.name = 'Snowfolk';
   material.customProgramCacheKey = () => 'frost/snowfolk';
   const varyings = 'varying vec2 clothUv; varying float cheekLight; flat varying int grainType;\n';
   material.onBeforeCompile = shader => {
+    shader.uniforms.wetness = wetness;
     shader.uniforms.crust = new Uniform(snow);
     shader.uniforms.stitch = new Uniform(knit);
     shader.uniforms.wood = new Uniform(wood);
@@ -43,7 +46,7 @@ export function makeMaterial(library: MaterialLibrary) {
         // Bind-space mask follows the head through turns and nods.
         cheekLight = smoothstep(0.69, 0.86, position.y) * smoothstep(-0.15, 0.23, position.z);
       `);
-    shader.fragmentShader = varyings + 'uniform sampler2D crust, stitch, wood;\n' + shader.fragmentShader
+    shader.fragmentShader = varyings + 'uniform sampler2D crust, stitch, wood; uniform float wetness;\n' + shader.fragmentShader
       .replace('#include <lights_fragment_begin>', 'vec4 windowKey = vec4(0.0);\n' + townLight)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         #include <normal_fragment_maps>
@@ -66,6 +69,13 @@ export function makeMaterial(library: MaterialLibrary) {
             + B * inversesqrt(max(1.e-19,dot(B,B))) * slope.y);
           diffuseColor.rgb *= field.b * (velvet ? 2.19 : 1.7);
           roughnessFactor = clamp(roughnessFactor + field.a - 0.75, 0.4, 1.0);
+          #ifdef MELTABLE
+            if (powder && wetness > 0.0) {
+              normal = normalize(mix(normal, nonPerturbedNormal, 0.95 * wetness));
+              diffuseColor.rgb *= mix(1.0, 0.88 / max(field.b * 1.7, 0.5), wetness);
+              roughnessFactor = mix(roughnessFactor, 0.16, sqrt(wetness));
+            }
+          #endif
         } else if (grainType == ${Finish.Glass}) {
           roughnessFactor = 0.116;
         } else if (grainType == ${Finish.Coal} || grainType == ${Finish.Brass}) {
@@ -93,6 +103,23 @@ export function makeMaterial(library: MaterialLibrary) {
           outgoingLight += dye * bounce;
           outgoingLight.r += max(0.0, dye.r - dye.g) * (0.18 + 0.19 * nearby);
           outgoingLight *= mix(vec3(0.55, 0.63, 0.74), vec3(1.0), sole);
+          #ifdef MELTABLE
+            // Thin melting snow transmits a little of the key on the far
+            // side. Keep a solid depth surface behind the glassy film.
+            if (wetness > 0.0) {
+              float through = max(0.0, -dot(normal, key)) * nearby;
+              vec3 film = vec3(0.042, 0.143, 0.214) * (0.36 + rim)
+                + vec3(0.35, 0.21, 0.085) * through;
+              vec3 reflection = reflect(-normalize(vViewPosition), normal);
+              float glint = max(0.0, dot(reflection, normalize(vec3(-0.87, 0.27, -0.13))));
+              vec3 spec = reflectedLight.directSpecular;
+              film += 0.56 * (vec3(max(spec.r, spec.b)) - spec);
+              float edge = smoothstep(0.45, 0.98, rim);
+              film += vec3(0.85, 0.96, 1.0) * (pow(glint, 92.0) + edge * 0.52);
+              film += vec3(0.27, 0.31, 0.35) * smoothstep(0.965, 0.995, reflection.x) * (1.0 - cheekLight);
+              outgoingLight += wetness * film * (0.36 + 0.64 * sole);
+            }
+          #endif
           float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
           outgoingLight *= min(1.0, 1.3 / max(peak, 0.001));
         } else if (velvet || puff || felt) {
@@ -109,7 +136,7 @@ export function makeMaterial(library: MaterialLibrary) {
       `);
   };
   return {
-    material,
+    material, wetness,
     dispose() {
       material.dispose();
       if (!tiles) {

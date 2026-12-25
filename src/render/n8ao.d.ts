@@ -3,6 +3,7 @@ declare module 'n8ao' {
   import { Camera, Scene, ShaderMaterial } from 'three';
 
   interface Disposable { dispose(): void }
+  interface Quad extends Disposable { material: ShaderMaterial }
 
   export class N8AOPostPass extends Pass {
     constructor(scene: Scene, camera: Camera, width?: number, height?: number);
@@ -22,9 +23,10 @@ declare module 'n8ao' {
     autoDetectTransparency: boolean;
     standardDenoiseMaterial: ShaderMaterial;
     depthMipAtlas: Disposable;
-    depthDownsampleQuad?: Disposable;
+    depthDownsampleQuad?: Quad;
     effectShaderQuad: Disposable;
-    copyQuad: Disposable;
+    effectCompositerQuad: Quad;
+    copyQuad: Quad;
     accumulationQuad: Disposable;
   }
 }

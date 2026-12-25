@@ -14,6 +14,7 @@ import { presets } from './presets';
 import { districts } from './restoration';
 import { createSky } from './sky';
 import { createSnowfall } from './snowfall';
+import { warmCity } from './warmCity';
 
 export function createRenderer(canvas: HTMLCanvasElement, quality: QualityLevel): WebGLRenderer {
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -25,8 +26,14 @@ export function createRenderer(canvas: HTMLCanvasElement, quality: QualityLevel)
   return renderer;
 }
 
-export function createMaterials(_renderer: WebGLRenderer, _quality: QualityLevel): MaterialLibrary {
-  return new WinterMaterials();
+export function createMaterials(renderer: WebGLRenderer, quality: QualityLevel): MaterialLibrary {
+  const library = new WinterMaterials();
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    // Let the loading screen paint. Core queues world construction in the
+    // same way after physics, so this task goes to the driver first.
+    requestAnimationFrame(() => setTimeout(() => warmCity(renderer, library, quality !== 'low')));
+  }
+  return library;
 }
 
 export function createLights(scene: Scene, camera: PerspectiveCamera, _quality: QualityLevel): LightDirector {
@@ -44,13 +51,14 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     library?.connect(director.waves, director.permanent);
     director.deferred = true;
   }
-  const moon = createMoon(scene);
+  const moon = createMoon(scene, library?.environment);
   const sky = createSky(scene, context.random('night-sky'));
   const snow = createSnowfall(scene, context.random('snowfall'));
   const unmount = !study && params.has('lookdev') ? mountLookdev(context, world) : null;
-  const ground = !study && director && library ? groundLight(scene, world, director) : null;
+  const ground = !study && director && library ? groundLight(scene, world, director, context.quality !== 'low') : null;
   if (library && ground) {
     library.ground.value = ground.texture;
+    library.bulbReflections.value = ground.reflections;
     library.groundCentre.value = ground.centre.value;
   }
 
@@ -92,7 +100,8 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
         camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
       } else focus.copy(feet);
       moon.follow(study?.centre ?? focus);
-      ground?.draw(renderer, focus, current === presets.high || current === presets.ultra);
+      sky.draw(renderer);
+      ground?.draw(renderer, camera, focus, current === presets.high || current === presets.ultra);
       post.render(dt);
     },
     resize,

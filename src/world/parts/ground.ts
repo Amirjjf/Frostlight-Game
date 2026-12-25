@@ -24,6 +24,7 @@ class Sheet {
   private readonly zs: Float32Array;
   private readonly packed: Float32Array;
   private readonly loose: Float32Array;
+  private readonly fresh: Float64Array;
   private readonly bare: Float32Array;
   /** How much deeper than its surroundings a place lies, 0..1. Ruts and footmarks get less light from the sky. */
   private readonly dip: Float32Array;
@@ -38,16 +39,19 @@ class Sheet {
     private readonly columns: number,
     private readonly rows: number,
     private readonly step: number,
-    at: (i: number, j: number) => readonly [number, number],
+    at: (i: number, j: number, point: [number, number]) => void,
     drop = 0,
   ) {
     if ((columns - 1) % step || (rows - 1) % step) throw new Error(`grid of ${columns} x ${rows} lines does not divide by ${step}`);
     const n = columns * rows, out = ground();
+    const point: [number, number] = [0, 0];
     const field = () => new Float32Array(n);
+    this.fresh = new Float64Array(n);
     [this.xs, this.zs, this.packed, this.loose, this.bare, this.wall] = [field(), field(), field(), field(), field(), field()];
     for (let j = 0, k = 0; j < rows; j++) {
       for (let i = 0; i < columns; i++, k++) {
-        const [x, z] = at(i, j);
+        at(i, j, point);
+        const [x, z] = point;
         survey(x, z, out);
         this.xs[k] = x;
         this.zs[k] = z;
@@ -107,10 +111,11 @@ class Sheet {
   /** Height of the distant version at any fine grid point on one of its lines. */
   private between(far: Float32Array, i: number, j: number): number {
     const { step, farColumns } = this;
-    const a = Math.floor(i / step), c = Math.floor(j / step), u = i / step - a, v = j / step - c;
-    const at = (p: number, q: number) => far[q * farColumns + p];
-    if (u) return lerp(at(a, c), at(a + 1, c), u);
-    return v ? lerp(at(a, c), at(a, c + 1), v) : at(a, c);
+    const p = i / step, q = j / step;
+    const a = Math.floor(p), c = Math.floor(q), u = p - a, v = q - c;
+    const k = c * farColumns + a;
+    if (u) return lerp(far[k], far[k + 1], u);
+    return v ? lerp(far[k], far[k + farColumns], v) : far[k];
   }
 
   tile(b: Builder, i0: number, i1: number, j0: number, j1: number): void {
@@ -122,7 +127,7 @@ class Sheet {
   }
 
   private draw(b: Builder, layer: 'packed' | 'loose', i0: number, i1: number, j0: number, j1: number, step: number): void {
-    const { columns, xs, zs, bare, dip, wall, farPacked, farLoose, farDip } = this;
+    const { columns, xs, zs, bare, dip, wall, farPacked, farLoose, farDip, fresh } = this;
     const coarse = step > 1;
     const near = layer === 'packed' ? this.packed : this.loose, far = layer === 'packed' ? farPacked : farLoose;
     const key = layer === 'packed' ? 'snowPacked' : 'snow';
@@ -132,7 +137,16 @@ class Sheet {
       const border = (i === i0 || i === i1 || j === j0 || j === j1) && (i % this.step === 0 || j % this.step === 0);
       return border ? this.between(far, i, j) : near[j * columns + i];
     };
-    const gap = (i: number, j: number) => (coarse ? this.between(farPacked, i, j) - this.between(farLoose, i, j) : this.packed[j * columns + i] - this.loose[j * columns + i]);
+    // Coarse vertices always land on coarse grid points.
+    const level = coarse ? (i: number, j: number) => far[(j / step) * this.farColumns + i / step] : (i: number, j: number) => near[j * columns + i];
+    const gap = (i: number, j: number) => {
+      if (coarse) {
+        const k = (j / step) * this.farColumns + i / step;
+        return farPacked[k] - farLoose[k];
+      }
+      const k = j * columns + i;
+      return this.packed[k] - this.loose[k];
+    };
     const width = (i1 - i0) / step + 1;
     const ids = new Int32Array(width * ((j1 - j0) / step + 1)).fill(-1);
     const vertex = (i: number, j: number): number => {
@@ -140,14 +154,12 @@ class Sheet {
       if (ids[slot] >= 0) return ids[slot];
       const k = j * columns + i;
       const l = Math.max(0, i - step), r = Math.min(columns - 1, i + step), d = Math.max(0, j - step), u = Math.min(this.rows - 1, j + step);
-      const level = coarse ? (p: number, q: number) => this.between(far, p, q) : (p: number, q: number) => near[q * columns + p];
       const ax = xs[j * columns + r] - xs[j * columns + l], ay = level(r, j) - level(l, j), az = zs[j * columns + r] - zs[j * columns + l];
       const bx = xs[u * columns + i] - xs[d * columns + i], by = level(i, u) - level(i, d), bz = zs[u * columns + i] - zs[d * columns + i];
       const x = xs[k], z = zs[k];
       // Both tones agree where the layers meet, so the border shows as texture and not as an outline.
-      const fresh = 0.95 + 0.08 * noise2(x * 0.5, z * 0.5, 72);
-      const trodden = 0.88 + 0.12 * fbm2(x * 0.7, z * 0.7, 71);
-      const shade = layer === 'loose' ? fresh : lerp(fresh, trodden, smoothstep(0.002, 0.035, gap(i, j)));
+      const clean = fresh[k] || (fresh[k] = 0.95 + 0.08 * noise2(x * 0.5, z * 0.5, 72));
+      const shade = layer === 'loose' ? clean : lerp(clean, 0.88 + 0.12 * fbm2(x * 0.7, z * 0.7, 71), smoothstep(0.002, 0.035, gap(i, j)));
       const deep = coarse ? this.between(farDip, i, j) : dip[k];
       const tone = (c: 0 | 1 | 2) => lerp(DRY[c], WET[c], bare[k]) * (1 - HOLLOW[c] * deep);
       b.rgb(tone(0), tone(1), tone(2));
@@ -162,8 +174,8 @@ class Sheet {
         // Left out where the other layer covers all four corners, and inside houses.
         if (Math.max(gap(i, j) * over, gap(m, j) * over, gap(m, n) * over, gap(i, n) * over) < -0.004) continue;
         if (Math.max(wall[j * columns + i], wall[j * columns + m], wall[n * columns + m], wall[n * columns + i]) < -0.45) continue;
-        const [x0, z0, x1, z1] = [xs[j * columns + i], zs[j * columns + i], xs[n * columns + m], zs[n * columns + m]];
-        if (Math.abs((x1 - x0) * (z1 - z0)) < 1e-7) continue;
+        const a = j * columns + i, c = n * columns + m;
+        if (Math.abs((xs[c] - xs[a]) * (zs[c] - zs[a])) < 1e-7) continue;
         b.quad(vertex(i, j), vertex(m, j), vertex(m, n), vertex(i, n));
       }
     }
@@ -239,9 +251,14 @@ export function rowGround(site: Site): void {
   const z0 = north + 3.4, z1 = south + 2, tiles = 6, lines = 88;
   const across = [...steps(-9, -4.8, 0.26), ...steps(-4.8, 4.8, 0.1).slice(1), ...steps(4.8, 9, 0.26).slice(1)];
   if (across.length % 2 === 0) throw new Error('the Row needs an odd number of lines');
-  const sheet = new Sheet(across.length, tiles * lines + 1, 2, (i, j) => {
-    const z = z1 + ((z0 - z1) * j) / (tiles * lines);
-    return [streetX(z) + across[i], z];
+  let z = 0, centre = 0;
+  const sheet = new Sheet(across.length, tiles * lines + 1, 2, (i, j, point) => {
+    if (i === 0) {
+      z = z1 + ((z0 - z1) * j) / (tiles * lines);
+      centre = streetX(z);
+    }
+    point[0] = centre + across[i];
+    point[1] = z;
   });
   for (let t = 0; t < tiles; t++) sheet.tile(site.chunk(`row-${t}-ground`, GROUND_REACH).b, 0, across.length - 1, t * lines, (t + 1) * lines);
   if (site.detail < 0.5) return;
@@ -258,11 +275,12 @@ export function rowGround(site: Site): void {
 /** The plaza in square tiles, so that shovelled banks keep their form far from the tree as well. */
 export function squareGround(site: Site): void {
   const half = 34.4, tiles = 5, lines = 96, n = tiles * lines;
-  const sheet = new Sheet(n + 1, n + 1, 3, (i, j) => {
+  const sheet = new Sheet(n + 1, n + 1, 3, (i, j, point) => {
     // Corners of the grid are pulled in to a circle; houses stand on them anyway.
     const x = -half + (2 * half * i) / n, z = half - (2 * half * j) / n, r = Math.hypot(x, z);
     const k = r > 35 ? 35 / r : 1;
-    return [x * k, z * k];
+    point[0] = x * k;
+    point[1] = z * k;
   });
   for (let j = 0; j < tiles; j++) {
     for (let i = 0; i < tiles; i++) sheet.tile(site.chunk(`square-${i}${j}-ground`, GROUND_REACH).b, i * lines, (i + 1) * lines, j * lines, (j + 1) * lines);
@@ -289,7 +307,10 @@ export function squareGround(site: Site): void {
 export function courtGround(site: Site): void {
   // Starts below the street patch, which ends nine metres from the bent centre line.
   const x0 = streetX(ALLEY.z) + 8.4, x1 = COURT.x1 + 0.4, z0 = COURT.z0 - 0.4, z1 = COURT.z1 + 0.4, columns = 120, rows = 106;
-  const sheet = new Sheet(columns + 1, rows + 1, 2, (i, j) => [x0 + ((x1 - x0) * i) / columns, z1 + ((z0 - z1) * j) / rows], 0.014);
+  const sheet = new Sheet(columns + 1, rows + 1, 2, (i, j, point) => {
+    point[0] = x0 + ((x1 - x0) * i) / columns;
+    point[1] = z1 + ((z0 - z1) * j) / rows;
+  }, 0.014);
   sheet.tile(site.chunk('row-court-ground', GROUND_REACH).b, 0, columns, 0, rows);
   if (site.detail < 0.5) return;
   for (let z = COURT.z0, row = 0; z < COURT.z1; z += 0.152, row++) {

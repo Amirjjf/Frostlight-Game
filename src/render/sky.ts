@@ -1,8 +1,9 @@
 import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, DataTexture, LinearFilter,
   LinearMipmapLinearFilter, Mesh, Points, RedFormat, RepeatWrapping, ShaderMaterial,
-  SphereGeometry, Uniform, type Scene,
+  SphereGeometry, Uniform, type Scene, type WebGLRenderer,
 } from 'three';
+import { auroraLookup, createAurora } from './aurora';
 import { noiseTile } from './noise';
 
 export const skyGradient = /* glsl */ `
@@ -40,6 +41,7 @@ const domeFragment = /* glsl */ `
   uniform sampler2D wisps;
   varying vec3 direction;
   ${skyGradient}
+  ${auroraLookup}
   void main() {
     vec3 ray = normalize(direction);
     vec3 colour = nightSky(ray);
@@ -54,13 +56,8 @@ const domeFragment = /* glsl */ `
     colour = mix(colour, vec3(0.73, 0.83, 1.0) * surface, moon);
 
     vec2 p = ray.xz / (0.22 + max(0.0, ray.y));
-    float sweep = ray.x + 0.22 * ray.z;
-    float fold = texture2D(wisps, vec2(sweep * 0.6 - seconds * 0.004, 0.58)).r;
-    float band = ray.y - 0.24 - 0.09 * sin(5.2 * sweep + seconds * 0.037) - fold * 0.23;
-    float ribbon = exp2(-abs(band) * (band > 0.0 ? 13.0 : 55.0));
-    float threads = texture2D(wisps, vec2(sweep * 5.0 + seconds * 0.008, ray.y * 0.3)).r;
-    colour += mix(vec3(0.015, 0.13, 0.104), vec3(0.085, 0.047, 0.15), smoothstep(0.0, 0.23, band))
-      * ribbon * (0.09 + restored * 0.68) * threads * smoothstep(0.0, 0.55, -ray.z);
+    colour += auroraAt(ray) * (AURORA_DORMANT + (1.0 - AURORA_DORMANT) * restored) * (1.0 - moon)
+      * (1.0 - 0.72 * exp2(-d * 7.0));
 
     vec2 drift = p * vec2(0.19, 0.48) + vec2(seconds * 0.002, 0.0);
     float vapour = texture2D(wisps, drift).r + 0.32 * texture2D(wisps, drift * 2.8).r;
@@ -89,8 +86,9 @@ export function createSky(scene: Scene, random: () => number) {
   const seconds = new Uniform(0);
   const restored = new Uniform(0);
   const wisps = cloudTexture(random);
+  const aurora = createAurora(wisps, seconds);
   const dome = new Mesh(new SphereGeometry(1, 32, 16), new ShaderMaterial({
-    side: BackSide, depthWrite: false, uniforms: { seconds, restored, wisps: new Uniform(wisps) },
+    side: BackSide, depthWrite: false, uniforms: { seconds, restored, wisps: new Uniform(wisps), auroraMap: new Uniform(aurora.texture) },
     vertexShader: `
       varying vec3 direction;
       void main() {
@@ -145,7 +143,10 @@ export function createSky(scene: Scene, random: () => number) {
   return {
     resize(height: number) { size.value = Math.max(0.65, height / 1080); },
     update(time: number, total: number) { seconds.value = time; restored.value = total; },
+    /** Before the frame that shows it. */
+    draw(renderer: WebGLRenderer) { aurora.draw(renderer); },
     dispose() {
+      aurora.dispose();
       scene.remove(dome, stars);
       dome.geometry.dispose();
       dome.material.dispose();
