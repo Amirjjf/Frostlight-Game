@@ -4,6 +4,8 @@ import type { Material, Object3D, PerspectiveCamera, Scene, Vector3, WebGLRender
 // ---------------------------------------------------------------- basics
 
 export type DistrictId = 'square' | 'row' | 'market' | 'lane' | 'lake' | 'hill';
+/** Homes and shops that Pip can go into. */
+export type InteriorId = 'bakery';
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 export type Vec3 = readonly [x: number, y: number, z: number];
 
@@ -39,13 +41,18 @@ export interface GameEvents {
   'activity:start': { activity: ActivityId };
   'activity:progress': { activity: ActivityId; done: number; total: number };
   'activity:complete': { activity: ActivityId; score: number };
-  'snowball:hit': { target: string | null; position: Vec3 };
+  'snowball:hit': { target: string | null; position: Vec3; normal?: Vec3 };
   'district:restoring': { district: DistrictId; seconds: number; origin?: Vec3 };
   'district:restored': { district: DistrictId };
   'finale:start': Record<string, never>;
   'finale:end': Record<string, never>;
   'quality:changed': { quality: QualityLevel };
   'pause': { paused: boolean };
+  /** Sent behind the closed fade, when Pip is already standing inside or outside. */
+  'interior:enter': { id: InteriorId };
+  'interior:leave': { id: InteriorId };
+  /** Pip gets warmer (0 cold, 1 dripping, 2 as melted as it gets) or freezes again. */
+  'melt:stage': { stage: 0 | 1 | 2 };
 }
 
 export interface EventBus {
@@ -132,6 +139,8 @@ export interface Snowfolk extends System {
   setMood(mood: Mood): void;
   lookAt(target: Vector3 | null): void;
   setLook(look: SnowfolkLook): void;
+  /** 0 is frozen, 1 is a little melted: lower, rounder, wet and dripping, with a puddle. Never less cute. */
+  setMelt?(amount: number): void;
 }
 
 // ---------------------------------------------------------------- world (claude2)
@@ -149,7 +158,36 @@ export interface Spot {
   district: DistrictId;
 }
 
+/**
+ * A room Pip can enter. It stands far outside the city (x of 400 and more) with its floor at y = 0, so that it may be
+ * roomier than its house. `root` is hidden until Pip is inside; the city is hidden meanwhile.
+ */
+export interface InteriorBuild {
+  readonly id: InteriorId;
+  readonly root: Object3D;
+  /** The spot in the street outside the door. Pip comes back out here. */
+  readonly doorSpot: string;
+  /** Where Pip stands after coming in, looking into the room. The way out is behind them. */
+  readonly entry: Vec3;
+  readonly entryFacing: number;
+  /** The middle of the threshold on the inside, for the prompt that leads out. */
+  readonly exit: Vec3;
+  /** The open fire. Pip melts faster the closer they are. */
+  readonly fire: Vec3;
+  /** Where the host stands, and the way they face. */
+  readonly host: { readonly npc: string; readonly position: Vec3; readonly facing: number };
+  /** Inner size on the floor. */
+  readonly bounds: { readonly min: readonly [x: number, z: number]; readonly max: readonly [x: number, z: number] };
+  readonly height: number;
+  readonly colliders: readonly ColliderDesc[];
+  /** Always on. Registered with the light director by the world. */
+  readonly lamps: readonly LampDesc[];
+  readonly views: ReadonlyMap<string, { position: Vec3; target: Vec3; fov?: number }>;
+  update(dt: number, time: number): void;
+}
+
 export interface WorldBuild {
+  /** Everything outdoors. Rooms are not in it. */
   readonly root: Object3D;
   readonly colliders: readonly ColliderDesc[];
   /** Named places for NPCs, collectibles, quest items and the player start. */
@@ -161,6 +199,7 @@ export interface WorldBuild {
   groundHeight(x: number, z: number): number;
   groundKind(x: number, z: number): 'snow' | 'cobble' | 'wood' | 'ice';
   districtAt(x: number, z: number): DistrictId;
+  readonly interiors: ReadonlyMap<InteriorId, InteriorBuild>;
   update(dt: number, time: number): void;
 }
 
@@ -250,6 +289,8 @@ export interface RenderView extends System {
   render(dt: number): void;
   resize(width: number, height: number, pixelRatio: number): void;
   setQuality(quality: QualityLevel): void;
+  /** Indoors there is no sky, fog, moon, snowfall or footprint, and the light is warm. Null is outdoors. */
+  setInterior?(room: InteriorBuild | null): void;
 }
 
 export interface CameraRig extends System {

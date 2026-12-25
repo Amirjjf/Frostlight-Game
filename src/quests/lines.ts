@@ -29,6 +29,39 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
       ['If you smell burnt cinnamon, run and tell me.', 'nod'],
     ],
   ],
+  // Crumble at home, and as Pip softens by the fire.
+  'baker.indoors': [
+    [
+      ['In you come! Wipe your… well. You are all snow. Just come in.', 'wave'],
+      ['This is the warmest room on the Row. I am very proud, and a little worried for you.', 'nod'],
+    ],
+    [
+      'Loaf, loaf, loaf, bun. The bun knows what it did.',
+      ['It rose without being asked.', 'think'],
+    ],
+    [
+      'The oven has a name. It is Maud.',
+      ['Say something nice to Maud. She can hear you, and she burns things.', 'wave'],
+    ],
+    [
+      ['I would offer you a warm roll, but that is how we lost the last snowman’s hat.', 'think'],
+      ['He is fine. He is shorter.', 'nod'],
+    ],
+  ],
+  'baker.melt1': [
+    [
+      ['Pip, dear, you are dripping on my clean floor.', 'think'],
+      ['No, no, stay. It was due a mop. It was due one in spring.', 'nod'],
+    ],
+    [['You have gone all shiny. Like a glazed bun. Do not let anyone butter you.', 'nod']],
+  ],
+  'baker.melt2': [
+    [
+      ['Oh my. You are more puddle than customer.', 'think'],
+      ['Still a very handsome puddle. Pop outside and you will crisp right up.', 'nod'],
+    ],
+    [['Your carrot is pointing at the floor. Out you pop, love, before it gets ideas.', 'wave']],
+  ],
   lamplighter: [
     [
       ['Evening. I am Wick. I look after the lamps.', 'wave'],

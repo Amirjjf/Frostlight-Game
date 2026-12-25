@@ -171,6 +171,8 @@ export function bindStoryCues(
     }),
     events.on('interact', ({ id }) => {
       if (!active()) return;
+      // The shop bell, at Pip's own ear.
+      if (id.startsWith('interior.')) play('shopBell', 0.9);
       if (id.startsWith('door.') || id.startsWith('row-door-')) play('door', 0.75, find(id) ?? feet, 13);
       if (id === 'parcel.sled' || id.startsWith('sled.')) play('sled', 0.84, find(id) ?? feet, 13);
     }),

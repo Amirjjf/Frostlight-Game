@@ -64,7 +64,7 @@ export async function mountActivityStudy(canvas: HTMLCanvasElement, ui: HTMLElem
   const snowGround: WorldBuild['groundKind'] = () => 'snow';
   const world: WorldBuild = {
     root: scene, groundHeight, groundKind: iceTrailGroundKind(snowGround, mode === 'ice' ? [ice] : []),
-    colliders: [], paths: new Map(), views: new Map(), districtAt: () => 'market', update() {},
+    colliders: [], paths: new Map(), views: new Map(), interiors: new Map(), districtAt: () => 'market', update() {},
     spots: new Map([['start', { id: 'start', district: 'market', position, facing: 0 }]]),
   };
   physics.addColliders([{ shape: 'box', position: [0, -0.53, 0], halfSize: [100, 0.5, 100] }]);

@@ -20,7 +20,8 @@ export class Arm {
   }
 
   update(r: Rig, dt: number, t: number, swing: number, run: number, skate: number, air: number, turn: number,
-    adjust: number, warm: number, lift: number, gesture: Gesture, weight: number, age: number, prop: SnowfolkLook['prop']) {
+    adjust: number, warm: number, lift: number, gesture: Gesture, weight: number, age: number, prop: SnowfolkLook['prop'],
+    throwWeight = 0, stroke = 0) {
     const s = this.side;
     const { arm, elbow, hand } = r.arms[s < 0 ? 0 : 1];
     const a = r.bones[arm], b = r.bones[elbow], mitten = r.bones[hand];
@@ -28,7 +29,7 @@ export class Arm {
     const wave = sin(t * 2.4 + s) * 0.009;
     const holding = s > 0 && !!prop;
     const sweeping = gesture === 'sweep' ? weight : 0;
-    const stroke = sweeping ? sin(7.5 * age) : 0;
+    const sweepStroke = sweeping ? sin(7.5 * age) : 0;
     target.set(s * (0.488 - run * 0.027) + 0.026 * turn,
       0.263 + wave + 0.195 * run + 0.085 * swing * swing, 0.14 + s * 0.192 * swing - 0.289 * run);
     target.lerp(end.set(s * 0.62, 0.558 + 0.14 * turn * s, -0.035 + s * swing * 0.116), skate);
@@ -46,7 +47,7 @@ export class Arm {
       if (gesture === 'think' && s < 0) end.set(-0.139, 0.724, 0.361);
       if (gesture === 'pickup') end.set(s * 0.126, 0.325, 0.458);
       if (gesture === 'work') end.set(s * 0.254, 0.534 + s * 0.116 * sin(14 * age), 0.404);
-      if (sweeping && s > 0) end.set(0.454 + stroke * 0.118, 0.522 + 0.018 * stroke * stroke, 0.332 - stroke * 0.055);
+      if (sweeping && s > 0) end.set(0.454 + sweepStroke * 0.118, 0.522 + 0.018 * sweepStroke * sweepStroke, 0.332 - sweepStroke * 0.055);
       if (gesture === 'throw' && s < 0) {
         const pitch = soften((age - 0.24) / 0.19);
         end.set(-0.448 + pitch * 0.203, 0.716 + sin(pitch * Math.PI) * 0.146, -0.236 + 0.692 * pitch);
@@ -57,7 +58,14 @@ export class Arm {
     if (this.posed) this.goal.lerp(target, 1 - Math.exp(-19 * dt));
     else this.goal.copy(target);
     this.posed = true;
-    dir.copy(this.goal);
+    // The mitten follows the timed stroke directly. A second easing here would
+    // make release lag behind the forward motion, especially at running speed.
+    const shot = s < 0 ? throwWeight : throwWeight * 0.44;
+    if (s < 0) target.set(-0.49 + 0.21 * stroke, 0.718 + 0.132 * sin(stroke * Math.PI) - 0.095 * stroke,
+      -0.19 + 0.64 * stroke);
+    else target.set(0.43 + 0.09 * stroke, 0.605 - 0.077 * stroke, 0.279 - 0.39 * stroke);
+    target.lerpVectors(this.goal, target, shot);
+    dir.copy(target);
     dir.x -= s * shoulder;
     dir.y -= 0.527;
     dir.z -= 0.064;
@@ -68,7 +76,7 @@ export class Arm {
     const along = (upper * upper - lower * lower + reach * reach) / (2 * reach);
     // At rest the elbow sits outside the belly, slightly behind the hand.
     // Drop it under the forearm as the hand comes up and reaches forward.
-    const raised = soften((this.goal.y - 0.29) / 0.22);
+    const raised = soften((target.y - 0.29) / 0.22);
     bend.set(s * 0.86, -0.14 - 0.79 * raised, -0.31);
     bend.addScaledVector(dir, -bend.dot(dir)).normalize().multiplyScalar(sqrt(upper * upper - along * along));
     bend.addScaledVector(dir, along);
@@ -76,7 +84,8 @@ export class Arm {
     a.quaternion.setFromUnitVectors(this.axis, bend.normalize());
     this.wrist.setFromUnitVectors(this.axis, dir);
     b.quaternion.copy(a.quaternion).invert().multiply(this.wrist);
-    mitten.rotation.set(s * -0.37, 0, s * (-0.075 + weight * (gesture === 'wave' ? 0.36 * sin(age * 17) : 0)));
+    mitten.rotation.set(s * -0.37 + (s < 0 ? 0.36 * shot * stroke : 0), 0,
+      s * (-0.075 + weight * (gesture === 'wave' ? 0.36 * sin(age * 17) : 0)));
     if (holding) {
       const item = r.bones[r.prop];
       item.quaternion.copy(this.wrist).multiply(mitten.quaternion).invert();
@@ -84,7 +93,7 @@ export class Arm {
       if (prop === 'broom' && sweeping) {
         // Tilt in chest space once the wrist rotation is cancelled.
         item.rotateX(-0.34 * sweeping);
-        item.rotateZ(0.24 * stroke * sweeping);
+        item.rotateZ(0.24 * sweepStroke * sweeping);
       }
     }
   }

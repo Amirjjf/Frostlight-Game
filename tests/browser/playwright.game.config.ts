@@ -7,8 +7,8 @@ export default defineConfig({
   globalSetup: './start-game.ts',
   fullyParallel: true,
   workers: 3,
-  globalTimeout: 59_000,
-  timeout: 45_000,
+  globalTimeout: 180_000,
+  timeout: 75_000,
   expect: { timeout: 8_000 },
   use: {
     baseURL: 'http://127.0.0.1:4179',

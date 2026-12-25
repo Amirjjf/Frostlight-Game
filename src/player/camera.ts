@@ -2,6 +2,7 @@ import { Mesh, Vector3, type Material, type Object3D, type PerspectiveCamera } f
 import type { CameraRig, Player, Settings } from '../contracts';
 import type { RapierWorld } from '../physics/world';
 import type { CanvasInput } from './input';
+import { IndoorBoom, type Room } from './indoor';
 import { angleDifference, Spring } from './spring';
 
 const DEFAULT_PITCH = 0.21;
@@ -41,6 +42,21 @@ const WHISKER_REACH = 0.68;
 const LOOK_AHEAD = 1.2;
 const LOOK_DROP = 0.3;
 const LOOK_HEIGHT = 1.48;
+/**
+ * Over a hop the picture stays at the height Pip jumped from, rising with only this share of the jump, so that
+ * the ground stays in it. Higher than `HOP_ROOM` metres the camera goes up with them all the way.
+ */
+const HOP_SHARE = 0.12;
+const HOP_ROOM = 1.3;
+/**
+ * Falling below where they stood, the camera aims this many seconds ahead of Pip, which makes up most of its
+ * own lag. It never trails above them by more than `FALL_LAG` metres.
+ */
+const FALL_LEAD = 0.14;
+const FALL_LAG = 0.2;
+/** Metres a second the camera may still be sinking as Pip lands: it comes to rest softly, with no bob. */
+const SETTLE_SPEED = 1;
+const HEIGHT_FREQUENCY = 13;
 /** Pip is gone when the lens is this close to their body or hat, and solid again this far from it. */
 const FADE_GONE = 0.35;
 const FADE_SOLID = 1.05;
@@ -55,6 +71,8 @@ export class CameraOrbit {
   private targetPitch = DEFAULT_PITCH;
   private targetZoom = DEFAULT_ZOOM;
   private quietTime = 0;
+  /** Set by `snap`: the camera does not swing round behind Pip until the player has done something. */
+  private resting = false;
   private sensitivity = 1;
   private invertY = false;
 
@@ -63,7 +81,8 @@ export class CameraOrbit {
     this.invertY = settings.invertY;
   }
 
-  snap(heading: number): void {
+  snap(heading: number, resting = false): void {
+    this.resting = resting;
     this.targetYaw = heading;
     this.targetPitch = DEFAULT_PITCH;
     this.quietTime = 0;
@@ -73,6 +92,10 @@ export class CameraOrbit {
   }
 
   update(dt: number, input: CanvasInput, player: Player): void {
+    if (this.resting && (input.lookX !== 0 || input.lookY !== 0 || input.moveX !== 0 || input.moveZ !== 0)) {
+      this.resting = false;
+      this.quietTime = 0;
+    }
     if (input.lookX !== 0 || input.lookY !== 0) {
       this.quietTime = 0;
       this.targetYaw -= input.lookX * MOUSE_RADIANS * this.sensitivity;
@@ -82,7 +105,7 @@ export class CameraOrbit {
     } else {
       this.quietTime += dt;
       // Avoid steering the player's movement while they strafe or back up.
-      if (this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
+      if (!this.resting && this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
         this.targetYaw += angleDifference(player.heading, this.targetYaw) * (1 - Math.exp(-1.3 * dt));
       }
     }
@@ -169,14 +192,19 @@ export class FollowCamera implements CameraRig {
   private reducedMotion = false;
   private initialized = false;
   private lastTeleport = -1;
+  private airborne = false;
+  /** The height Pip last stood at. */
+  private floor = 0;
+  /** The room Pip is in, which has a calmer camera of its own. */
+  private room: Room | null = null;
+  private readonly indoors = new IndoorBoom();
 
   constructor(
     private readonly camera: PerspectiveCamera,
     private readonly player: Player & { readonly teleportCount?: number },
     private readonly physics: RapierWorld,
     private readonly orbit: CameraOrbit,
-    // The controller holds the model it moves. There is no public way to it yet.
-    body = (player as { readonly model?: { readonly root: Object3D } }).model?.root,
+    body?: Object3D,
   ) {
     this.defaultFov = camera.fov;
     this.fov = new Spring(this.defaultFov);
@@ -197,13 +225,24 @@ export class FollowCamera implements CameraRig {
     this.reducedMotion = settings.reducedMotion;
   }
 
-  snap(): void {
+  /** Null is outdoors. Call `snap` afterwards. */
+  setInterior(room: Room | null): void {
+    this.room = room;
+  }
+
+  /**
+   * Behind Pip, or looking the way `yaw` says when behind them is no place for a camera. It then stays there
+   * until the player moves or looks.
+   */
+  snap(yaw?: number): void {
     this.lastTeleport = this.player.teleportCount ?? 0;
-    this.orbit.snap(this.player.heading);
+    this.orbit.snap(yaw ?? this.player.heading, yaw !== undefined);
     this.x.snap(this.player.position.x);
     this.y.snap(this.player.position.y);
     this.z.snap(this.player.position.z);
     this.fov.snap(this.defaultFov);
+    this.airborne = false;
+    this.floor = this.player.position.y;
     this.initialized = true;
     this.place(0);
   }
@@ -216,9 +255,30 @@ export class FollowCamera implements CameraRig {
     }
     const position = this.player.position;
     this.x.update(position.x, 15, dt);
-    this.y.update(position.y, 13, dt);
+    this.follow(dt);
     this.z.update(position.z, 15, dt);
     this.place(dt);
+  }
+
+  /** Height. A hop happens within the picture; a fall the camera keeps up with. */
+  private follow(dt: number): void {
+    const { position, motion } = this.player;
+    if (motion.grounded) this.floor = position.y;
+    const rise = position.y - this.floor;
+    // A little below is only the rounding of a landing.
+    const falling = !motion.grounded && motion.verticalSpeed < 0 && rise < -0.1;
+    const target = rise > 0
+      ? this.floor + rise * HOP_SHARE + Math.max(0, rise - HOP_ROOM) * (1 - HOP_SHARE)
+      : position.y + (falling ? motion.verticalSpeed * FALL_LEAD : 0);
+    this.y.update(target, HEIGHT_FREQUENCY, dt);
+    const behind = this.y.value > position.y + FALL_LAG;
+    if (behind) this.y.value = position.y + FALL_LAG;
+    if (behind || (this.airborne && motion.grounded)) {
+      // No faster than a critically damped spring can stop from here, so it never dips and bobs back.
+      const soft = Math.min(SETTLE_SPEED, HEIGHT_FREQUENCY * Math.max(0, this.y.value - position.y));
+      this.y.velocity = Math.max(this.y.velocity, -soft);
+    }
+    this.airborne = !motion.grounded;
   }
 
   /** `dt` of 0 puts everything where it belongs at once. */
@@ -228,6 +288,13 @@ export class FollowCamera implements CameraRig {
     const own = clamp(this.orbit.pitch.value, MIN_PITCH, MAX_PITCH);
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
+    if (this.room) {
+      this.probe.set(this.x.value, this.y.value, this.z.value);
+      this.indoors.place(this.camera, this.room, this.physics,
+        { smooth: this.probe, feet: position, yaw, pitch: own, zoom: this.orbit.zoom.value }, dt);
+      this.showPip(dt);
+      return;
+    }
     this.anchor.set(position.x, position.y + ANCHOR_HEIGHT, position.z);
     this.rise(own, this.orbit.zoom.value, sin, cos, dt);
     const across = this.stepAside(sin, cos);

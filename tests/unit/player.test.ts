@@ -279,7 +279,7 @@ async function followed(colliders: ColliderDesc[]) {
   const body = new Mesh(new BoxGeometry(), material);
   stage.root.add(body);
   const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 600);
-  const rig = new FollowCamera(camera, stage.player, stage.physics, new CameraOrbit());
+  const rig = new FollowCamera(camera, stage.player, stage.physics, new CameraOrbit(), stage.player.modelRoot);
   cleanup.push(() => rig.dispose());
   rig.snap();
   const head = () => new Vector3(stage.player.position.x, stage.player.position.y + 1, stage.player.position.z);
@@ -293,6 +293,55 @@ async function followed(colliders: ColliderDesc[]) {
 
 describe('the camera with Pip close to a wall', () => {
   const wall = box([0, 2.5, -2.5], [8, 2.5, 0.15]);
+
+  test.each([
+    ['a jump on the spot', 0, 0, false],
+    ['a running jump', 0, 1, true],
+    ['a fall from high up', 3, 1, true],
+  ] as const)('keeps all of Pip and some ground in the picture through %s', async (_name, height, forward, running) => {
+    const { player, input, physics, camera, rig } = await followed([floor]);
+    if (height) {
+      player.teleport([0, height, 0]);
+      rig.snap();
+    }
+    input.moveZ = forward;
+    input.running = running;
+    const point = new Vector3();
+    const ahead = new Vector3();
+    let lowest = Infinity;
+    let highest = -Infinity;
+    let last = camera.position.y;
+    let fastest = 0;
+    let landed = -1;
+    let rebound = 0;
+    for (let frame = 0; frame < 180; frame++) {
+      if (!height && frame === 30) input.jump = input.jumpHeld = true;
+      player.update(FIXED_STEP);
+      physics.update(FIXED_STEP);
+      const before = camera.position.y;
+      rig.update(FIXED_STEP);
+      camera.updateMatrixWorld();
+      // The ground a little nearer the lens than Pip stands: the strip under them in the picture.
+      camera.getWorldDirection(ahead).setY(0).normalize();
+      point.copy(player.position).addScaledVector(ahead, -0.4).setY(0);
+      // Far above it, the floor is out of sight until Pip is nearly down.
+      if (!height || player.position.y < 0.6) lowest = Math.min(lowest, point.project(camera).y);
+      lowest = Math.min(lowest, point.copy(player.position).project(camera).y);
+      highest = Math.max(highest, point.copy(player.position).setY(player.position.y + 1.5).project(camera).y);
+      fastest = Math.max(fastest, Math.abs(camera.position.y - before));
+      if (landed < 0 && frame > 35 && player.motion.grounded && player.position.y < 0.05) landed = frame;
+      // After the landing the camera comes to rest, without dipping and bobbing back.
+      if (landed >= 0 && frame > landed) rebound = Math.max(rebound, camera.position.y - last);
+      last = camera.position.y;
+    }
+    expect(landed).toBeGreaterThan(0);
+    expect(lowest).toBeGreaterThan(-0.96);
+    expect(highest).toBeLessThan(0.96);
+    // Under a centimetre a frame: the boom's own small adjustments, not a bob.
+    expect(rebound).toBeLessThan(0.01);
+    // Never faster than Pip can fall.
+    expect(fastest).toBeLessThan(0.25);
+  });
 
   test('rises over their hat while they back into it, without a jump', async () => {
     const { player, input, physics, camera, rig, root, body, head } = await followed([floor, wall]);

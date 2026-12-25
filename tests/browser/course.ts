@@ -23,7 +23,7 @@ export async function buildWorld({ materials }: WorldInput): Promise<WorldBuild>
     views: new Map([['menu', { position: [4, 2.2, 6], target: [0, 1, 0] }]]),
     groundHeight: () => 0,
     groundKind: () => 'snow',
-    districtAt: () => 'row',
+    interiors: new Map(), districtAt: () => 'row',
     update() {},
   };
 }

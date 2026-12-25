@@ -1,9 +1,10 @@
 import { HalfFloatType, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget } from 'three';
-import type { DebugApi, GameContext, GameHandle, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
+import type { DebugApi, GameContext, GameHandle, InteriorId, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
 import { createSnowballThrowing } from '../activities/snowballs';
 import { trackSnowfolk } from '../activities/snowfolkTargets';
 import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
+import { createPlaces, keepInside, type Places } from '../interiors';
 import { createDialogueStage, createNpcs } from '../npc';
 import { roster } from '../npc/roster';
 import { createPhysics } from '../physics';
@@ -32,6 +33,10 @@ export interface GameDebug extends DebugApi {
   lampIntensity(x: number, z: number): number;
   snowfolkPosition(id: string): Vec3 | null;
   snowballState(): Readonly<{ throws: number; hits: number; target: string | null; position: Vec3 | null }>;
+  /** The room Pip is in, or null, and how melted Pip is from 0 to 1. */
+  interiorState(): Readonly<{ id: InteriorId | null; melt: number }>;
+  /** Lets the warmth indoors, or the cold outside, work for this many seconds at once. */
+  passTime(seconds: number): void;
 }
 
 export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
@@ -66,6 +71,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     },
   });
   scene.add(world.root);
+  // Rooms stand apart from the city, hidden until Pip is inside one.
+  for (const room of world.interiors.values()) scene.add(room.root);
   mark('world');
   physics.addColliders(world.colliders);
   mark('colliders');
@@ -78,7 +85,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   mark('view');
 
   const meter = createFrameMeter(renderer);
-  const interactions = createInteractions(events, player, () => player.takeInteract(), () => gameStore.getState().phase === 'playing');
+  // Made further down, once everything it moves exists.
+  let places: Places;
+  const interactions = createInteractions(events, player, () => player.takeInteract(),
+    () => gameStore.getState().phase === 'playing' && !places.busy);
   const npcs = createNpcs(context, world, player, interactions);
   const quests = createQuests({
     events,
@@ -114,18 +124,20 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     nextWave = time + 2.5;
   };
 
-  gameStore.getState().addSaveSource(() => ({ position: player.position.toArray() }));
+  // Saved indoors, the game continues in the street outside the door.
+  gameStore.getState().addSaveSource(() => ({ position: places.savedPosition() ?? player.position.toArray() }));
 
   let fixedView = params.get('view');
   let freeCamera = false;
   let frozen: number | null = params.has('freeze') ? Number(params.get('freeze')) : null;
   const shots = { throws: 0, hits: 0, target: null as string | null, position: null as Vec3 | null };
   const canThrow = () => gameStore.getState().phase === 'playing' && npcs.speaker === null
-    && fixedView === null && !freeCamera && frozen === null;
+    && places.room === null && !places.busy && fixedView === null && !freeCamera && frozen === null;
   const thrower = createSnowballThrowing({ ...context, canPlay: canThrow,
     reducedMotion: () => gameStore.getState().settings.reducedMotion }, {
-    canvas, camera, player, groundHeight: world.groundHeight, aimingFreely: () => player.aimingFreely,
-    castStatic: (from, direction, distance, radius) => physics.sphereCastDistance(from, direction, distance, radius),
+    canvas, camera, player, groundHeight: world.groundHeight, groundKind: world.groundKind,
+    aimingFreely: () => player.aimingFreely, random: random('snowball-impact'),
+    castStatic: (from, direction, distance, radius, normal, point) => physics.sphereCast(from, direction, distance, radius, normal, point),
     onThrow() { shots.throws++; pip.play('throw'); },
     onHit(hit) {
       shots.hits++;
@@ -135,19 +147,45 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   });
   const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight);
 
+  places = createPlaces({
+    events, world, scene, player, pip, rig, view, npcs, interactions,
+    playing: () => gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera,
+    changed(room) {
+      // No snowballs indoors.
+      if (room) thrower.stop();
+      else if (gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera) thrower.start();
+    },
+  });
+  /** The city's named views and the rooms' own. */
+  const views = new Map(world.views);
+  const viewRooms = new Map<string, InteriorId>();
+  for (const room of world.interiors.values()) {
+    for (const [name, named] of room.views) {
+      views.set(name, named);
+      viewRooms.set(name, room.id);
+    }
+  }
+  /** Draws what a named view looks at: its room, with Pip just inside, or the city. */
+  const visit = (name: string) => {
+    const id = viewRooms.get(name);
+    const room = id ? world.interiors.get(id)! : null;
+    if (room !== places.room || places.busy) places.go(room);
+  };
+
   const setPhase = (phase: Phase) => {
     gameStore.setState({ phase });
+    if (phase === 'menu') places.reset();
     if (phase === 'menu' || fixedView === 'menu') greet();
     const playing = phase === 'playing' && fixedView === null;
     player.setEnabled(playing);
     rig.setEnabled((phase === 'playing' || phase === 'paused') && fixedView === null && !freeCamera);
-    if (playing && !freeCamera) thrower.start();
+    if (playing && !freeCamera && places.room === null) thrower.start();
     else if (phase !== 'paused') thrower.stop();
     events.emit('pause', { paused: phase === 'paused' });
   };
 
   const aim = (name: string, sway: number) => {
-    const named = world.views.get(name);
+    const named = views.get(name);
     if (!named) return false;
     camera.position.set(named.position[0] + Math.sin(sway * 0.13) * 0.6, named.position[1] + Math.sin(sway * 0.21) * 0.15, named.position[2]);
     camera.lookAt(...named.target);
@@ -179,7 +217,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       pip.play('wave');
       nextWave = time + 14;
     }
+    // Before the others, so that a change of place behind the fade is complete before anything is drawn.
+    if (phase === 'playing' || phase === 'cinematic') places.update(dt, time);
     if (phase !== 'paused') for (const system of systems) system.update(dt, time);
+    if (places.room && !freeCamera && fixedView === null && phase !== 'menu') keepInside(camera, places.room);
     if (phase === 'playing') {
       moveTargets();
       thrower.update(dt, time);
@@ -210,6 +251,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     start(fresh) {
       const save = fresh ? gameStore.getState().resetSave() : gameStore.getState().save;
       pip.setLook(save.look);
+      places.reset();
       spawn(fresh ? undefined : save.position);
       setPhase('playing');
       canvas.focus();
@@ -237,7 +279,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   await compiled;
   target.dispose();
   mark('shaders');
-  const audio = createAudio(context, world, player, pip, npcs, lamps);
+  const audio = createAudio(context, world, player, pip, npcs, lamps, places);
+  if (fixedView !== null) visit(fixedView);
   if (params.has('play') && fixedView === null) handle.start(false);
   else setPhase(fixedView === null ? 'menu' : 'playing');
   renderer.setAnimationLoop(frame);
@@ -249,11 +292,12 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
 
   const debug: GameDebug = {
     ready,
-    views: () => [...world.views.keys()],
+    views: () => [...views.keys()],
     showView(name) {
-      if (!world.views.has(name)) throw new Error(`Unknown view ${name}`);
+      if (!views.has(name)) throw new Error(`Unknown view ${name}`);
       fixedView = name;
       freeCamera = false;
+      visit(name);
       setPhase('playing');
     },
     setCamera(position, target, fov = 50) {
@@ -268,7 +312,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     teleport(position, heading) {
       fixedView = null;
       freeCamera = false;
+      places.cancel();
       player.teleport(position, heading ?? player.heading);
+      places.show(places.roomAt(position));
       thrower.clear();
       rig.snap();
       setPhase('playing');
@@ -297,6 +343,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       return person ? [person.x, world.groundHeight(person.x, person.z), person.z] : null;
     },
     snowballState: () => ({ ...shots, position: shots.position && [...shots.position] }),
+    interiorState: () => ({ id: places.room?.id ?? null, melt: places.melt }),
+    passTime: (seconds) => places.pass(seconds),
   };
   return { handle, debug };
 }

@@ -570,6 +570,32 @@
 }
 .fl-ui .fl-prompt kbd { border-color: var(--gold); background: var(--ink); color: var(--paper-light); font-size: 1em; }
 
+/* ------------------------------------------------------------ indoors */
+
+/* A quiet aside, in the same ink wash as the objective, up where it covers neither Pip nor the prompt tag. */
+.fl-whisper-place { position: absolute; left: 0; right: 0; top: 15%; display: flex; justify-content: center; }
+.fl-ui .fl-whisper {
+  max-width: calc(100vw - 3em);
+  padding: 0.45em 4em 0.55em;
+  background: linear-gradient(90deg, transparent, rgb(9 13 40 / 0.84) 3em, rgb(9 13 40 / 0.84) calc(100% - 3em), transparent);
+  border-block: 0.07em solid transparent;
+  border-image: linear-gradient(90deg, transparent, rgb(207 165 78 / 0.7), transparent) 1;
+  color: var(--paper-light);
+  font-size: 1.1em;
+  font-style: italic;
+  text-align: center;
+  animation: fl-fade 0.9s both;
+}
+
+/* The warm dark at a door. Its strength is set from the game loop. */
+.fl-fade {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 60%, #2a160d, #140b09 60%, #0a0608);
+}
+
 /* ------------------------------------------------------------ dialogue */
 
 .fl-talk-place { position: absolute; left: 0; right: 0; bottom: 4.5%; display: flex; justify-content: center; }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { placeView } from '../interiors/view';
 import { type Counters, defaultSummary, gameStore, TOTALS } from '../state';
 import { CaneIcon, GiftIcon, Star } from './art/Ornaments';
 import { counters } from './counters';
@@ -37,6 +38,7 @@ function useChanged(counts: Counters): ReadonlyArray<keyof Counters> {
 export function Hud({ visible }: { visible: boolean }) {
   const save = useStore(gameStore, (state) => state.save);
   const prompt = useStore(gameStore, (state) => state.prompt);
+  const hint = useStore(placeView, (state) => state.hint);
   const summary = useStore(gameStore, (state) => state.questSummary) ?? defaultSummary(save);
   const counts = counters(save);
   const changed = useChanged(counts);
@@ -68,6 +70,9 @@ export function Hud({ visible }: { visible: boolean }) {
           </li>
         ))}
       </ul>
+      <div className="fl-whisper-place" aria-live="polite">
+        {hint && <p className="fl-whisper">{hint}</p>}
+      </div>
       <div className="fl-prompt-place" aria-live="polite">
         {prompt && (
           <div className="fl-prompt" key={prompt.id}>
