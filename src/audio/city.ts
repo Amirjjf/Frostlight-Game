@@ -84,13 +84,13 @@ class Walker {
       this.stride = 0;
     }
 
-    if (this.id !== 'baker' || activity !== 'work' || !near) {
+    if (this.id !== 'barnaby' || activity !== 'work' || !near) {
       this.sweep = 0;
       return;
     }
     this.sweep -= dt;
     if (this.sweep > 0) return;
-    this.sweep = 1.36; // Half of the baker's 2.3 rad/s sweep oscillator.
+    this.sweep = 1.2; // One push of the shovel, as in the pose.
     this.feet.x = x;
     this.feet.y = world.groundHeight(x, z);
     this.feet.z = z;

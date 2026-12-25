@@ -1,13 +1,16 @@
-/** The cast in the real streets: every route is clear, and an hour of the day passes without trouble. */
+/** The cast in the real streets: every route is clear, and twenty minutes of errands pass without trouble. */
 import { MeshBasicMaterial } from 'three';
 import { beforeAll, expect, test } from 'vitest';
 import type { WorldBuild } from '../contracts';
 import { createRandom } from '../core/random';
 import { buildWorld } from '../world';
-import { cast, SNOWPAL, type CastMember } from './cast';
+import { createBoard } from './board';
+import { cast, type CastMember } from './cast';
 import { mingle } from './crowd';
 import { BODY_RADIUS, Folk, type Surroundings } from './folk';
+import { SOLIDS } from './places';
 import { createObstacles, type Obstacles } from './steering';
+import { tow } from './tow';
 
 const material = new MeshBasicMaterial();
 let world: WorldBuild;
@@ -21,38 +24,43 @@ beforeAll(async () => {
     materials: { surface: () => material, glow: () => material, window: () => material },
     lights: { addLamp() {}, setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   });
-  obstacles = createObstacles([...world.colliders, { shape: 'cylinder', position: [SNOWPAL.x, 0.5, SNOWPAL.z], radius: SNOWPAL.radius, halfHeight: 0.5 }]);
+  obstacles = createObstacles([...world.colliders, ...SOLIDS]);
   members = cast(world, world.colliders, obstacles);
 }, 30_000);
 
 /** Every point a member walks to, in order, round the whole loop. */
 const round = (member: CastMember) => [member.home, ...member.routine.flatMap((task) => ('go' in task ? [...task.go] : [])), member.home];
 
-/** Somebody sitting is inside the bench's collider, so only the way there counts for them. */
-const walked = (member: CastMember) => [...(member.perch === undefined ? [round(member)] : []), ...(member.arrives ? [member.arrives] : [])];
+/** Somebody sitting is inside the bench's collider, and somebody carried does not walk: only the way there counts. */
+const walked = (member: CastMember) => [
+  ...(member.perch === undefined && !member.mount ? [round(member)] : []),
+  ...(member.arrives ? [member.arrives] : []),
+];
 
-test('fourteen snowfolk, each with a name and a look of their own', () => {
-  expect(members.length).toBe(14);
-  expect(new Set(members.map((m) => m.id)).size).toBe(14);
-  expect(new Set(members.map((m) => m.name)).size).toBe(14);
-  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(14);
+test('twenty-six out from the first evening, twenty-eight by the light, each with a name and a look of their own', () => {
+  expect(members.length).toBe(28);
+  expect(members.filter((m) => !m.arrives).length).toBe(26);
+  expect(new Set(members.map((m) => m.id)).size).toBe(28);
+  expect(new Set(members.map((m) => m.name)).size).toBe(28);
+  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(28);
 });
 
 test('the newcomers each have two or three short lines of their own', () => {
-  const own = members.filter((m) => m.lines);
-  expect(own.map((m) => m.id).sort()).toEqual(['bellamy', 'conker', 'fennel', 'holly', 'ivy', 'posy', 'sage']);
-  for (const { id, lines } of own) {
+  // The rest are known to the story's lines.
+  const story = ['baker', 'lamplighter', 'mayor', 'pim', 'dot', 'cocoa', 'stroller'];
+  for (const { id, lines } of members) {
+    if (story.includes(id)) {
+      expect(lines, id).toBeUndefined();
+      continue;
+    }
     expect(lines!.length, id).toBeGreaterThanOrEqual(2);
     expect(lines!.length, id).toBeLessThanOrEqual(3);
     for (const line of lines!.flat()) expect((typeof line === 'string' ? line : line[0]).length, id).toBeLessThanOrEqual(110);
   }
 });
 
-test('the choir and the old couple come out with the light, and leave the way to the tree open', () => {
-  expect(members.filter((m) => m.arrives).map((m) => m.id).sort()).toEqual(['bellamy', 'fennel', 'holly', 'ivy', 'sage']);
-  for (const member of members) {
-    if (member.arrives) expect(Math.abs(member.home.x), member.id).toBeGreaterThan(3);
-  }
+test('the old couple come out with the light', () => {
+  expect(members.filter((m) => m.arrives).map((m) => m.id).sort()).toEqual(['fennel', 'sage']);
 });
 
 test('every route and way in keeps clear of walls and furniture', () => {
@@ -76,54 +84,65 @@ test('every route and way in keeps clear of walls and furniture', () => {
 });
 
 test('the lamplighter visits lamps on both sides of the street', () => {
-  const lamps = members.find((m) => m.id === 'lamplighter')!.routine.filter((task) => 'look' in task && task.look);
+  const lamps = members.find((m) => m.id === 'lamplighter')!.routine.filter((task) => 'pose' in task && task.pose === 'reach');
   expect(lamps.length).toBeGreaterThanOrEqual(8);
 });
 
-test('twenty minutes of street life: everyone keeps going, and nobody ends up inside anything', () => {
+test('twenty minutes of errands: all of them go round, and nobody ends up inside anything', () => {
+  const board = createBoard();
+  const own = cast(world, world.colliders, obstacles, board);
   const chance = createRandom(1224);
-  const folk = members.map((member) => new Folk(member, chance(`npc:${member.id}`)));
-  const around: Surroundings = { pip: null, folk, obstacles };
+  const folk = own.map((member) => new Folk(member, chance(`npc:${member.id}`)));
+  const around: Surroundings = { pip: null, folk: [], obstacles };
   const mingling = chance('npc:mingle');
+  const puller = folk.find((f) => f.id === 'hazel')!;
   const travelled = folk.map(() => 0);
   const last = folk.map((f) => ({ ...f.position }));
-  const strayed = folk.map(() => 0);
-  const activities = new Set<string>();
+  const carried = folk.map(() => new Set<string>());
+  /** How often each thing that should change did. */
+  const changes = { bread: 0, baubles: 0, path: 0, stack: 0, turn: 0, lamps: 0 };
+  const now = () => ({ bread: board.bread, baubles: board.baubles, path: board.path, stack: board.stack, turn: board.turn, lamps: Math.max(...board.tended) });
+  const seen = now();
+  /** The longest anyone stood on one step, outside the few who have a reason to stay. */
+  let idle = 0;
+  let longest = '';
   let worst = Infinity;
 
   for (let frame = 0; frame < 20 * 60 * 30; frame++) {
-    mingle(folk, null, mingling);
+    board.time += 1 / 30;
+    tow(board, puller);
+    around.folk = folk.filter((f) => !f.hidden);
+    mingle(around.folk, null, mingling);
     folk.forEach((f, i) => {
       f.update(1 / 30, around);
-      const step = Math.hypot(f.position.x - last[i]!.x, f.position.z - last[i]!.z);
-      travelled[i]! += step;
+      travelled[i]! += Math.hypot(f.position.x - last[i]!.x, f.position.z - last[i]!.z);
       last[i]!.x = f.position.x;
       last[i]!.z = f.position.z;
-      if (f.config.perch === undefined) worst = Math.min(worst, obstacles.clearance(f.position.x, f.position.z));
-      strayed[i] = Math.max(strayed[i]!, Math.hypot(f.position.x - members[i]!.home.x, f.position.z - members[i]!.home.z));
-      activities.add(f.activity);
+      if (f.config.perch === undefined && !f.config.mount && !f.hidden) worst = Math.min(worst, obstacles.clearance(f.position.x, f.position.z));
+      if (f.hold) carried[i]!.add(f.hold);
+      const singer = ['holly', 'bellamy', 'ivy', 'button', 'marjoram'].includes(f.id);
+      if (!singer && f.activity === 'stand' && f.stepTime > idle) {
+        idle = f.stepTime;
+        longest = f.id;
+      }
     });
+    const current = now();
+    for (const key of Object.keys(changes) as (keyof typeof changes)[]) {
+      if (current[key] !== seen[key]) changes[key]++;
+      seen[key] = current[key];
+    }
   }
 
   expect(worst).toBeGreaterThan(BODY_RADIUS - 0.03);
-  for (const id of ['lamplighter', 'stroller', 'posy']) {
-    const i = members.findIndex((m) => m.id === id);
-    // Far round the Row, several times over.
-    expect(travelled[i], id).toBeGreaterThan(400);
-    expect(strayed[i], id).toBeGreaterThan(20);
+  for (const [key, count] of Object.entries(changes)) expect(count, key).toBeGreaterThan(20);
+  const things: [string, string][] = [
+    ['baker', 'tray'], ['plum', 'loaf'], ['pudding', 'mug'], ['tilly', 'mug'], ['rosa', 'cone'], ['stroller', 'cone'],
+    ['posy', 'parcel'], ['marjoram', 'parcel'], ['barnaby', 'shovel'], ['fern', 'bauble'], ['noel', 'bauble'],
+    ['wren', 'snowball'], ['tuck', 'snowball'], ['lamplighter', 'pole'], ['dot', 'hat'],
+  ];
+  for (const [id, thing] of things) expect([...carried[own.findIndex((m) => m.id === id)]!], id).toContain(thing);
+  for (const id of ['lamplighter', 'hazel', 'posy', 'baker', 'plum', 'pudding', 'rosa', 'noel', 'barnaby', 'pim']) {
+    expect(travelled[own.findIndex((m) => m.id === id)], id).toBeGreaterThan(100);
   }
-  for (const id of ['baker', 'mayor', 'pim', 'dot', 'cocoa', 'conker']) {
-    const i = members.findIndex((m) => m.id === id);
-    expect(travelled[i], id).toBeGreaterThan(20);
-    expect(strayed[i], id).toBeLessThan(5);
-  }
-  // Those who sit or sing stay where they are.
-  for (const id of ['holly', 'bellamy', 'ivy', 'fennel', 'sage']) {
-    const i = members.findIndex((m) => m.id === id);
-    expect(strayed[i], id).toBeLessThan(0.3);
-  }
-  expect(activities).toContain('walk');
-  expect(activities).toContain('work');
-  expect(activities).toContain('stand');
-  expect(activities).toContain('chat');
-}, 30_000);
+  expect(idle, longest).toBeLessThan(45);
+}, 90_000);

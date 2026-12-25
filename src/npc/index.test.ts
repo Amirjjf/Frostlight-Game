@@ -63,7 +63,7 @@ test('at ten frames a second, walkers updated every fourth frame still report th
   expect(Math.min(...steps.map((step) => step.dt))).toBeGreaterThan(0.05);
   expect(Math.max(...steps.map((step) => step.dt))).toBeLessThanOrEqual(0.1 + 1e-9);
   // The speed the legs see is that of the last step of a turn.
-  expect(steps.filter((step) => step.id === 'stroller').at(-1)!.speed).toBeGreaterThan(0.3);
+  expect(steps.filter((step) => step.id === 'lamplighter').at(-1)!.speed).toBeGreaterThan(0.3);
   npcs.dispose();
   physics.dispose();
 });
@@ -92,19 +92,23 @@ test('turning reduced motion on mid-conversation shows this line and the next on
 });
 
 const bodies = (scene: Scene) => scene.children.filter((child) => child.name === 'Snowfolk').length;
-const LATER = ['holly', 'bellamy', 'ivy', 'fennel', 'sage'];
+const LATER = ['fennel', 'sage'];
 const where = (id: string) => ({ ...roster.get(id)! });
 /** How far each of the later neighbours is from their place. */
 const fromHome = () => LATER.map((id) => {
   const home = cast(world, world.colliders, createObstacles(world.colliders)).find((m) => m.id === id)!.home;
   return Math.hypot(where(id).x - home.x, where(id).z - home.z);
 });
+const settled = () => {
+  for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.3);
+};
 
 test('as the light spreads over the square, the later neighbours walk in to their places', async () => {
   const { scene, camera, npcs, physics, restoration } = await street();
   camera.position.set(0, 2, 30);
   npcs.update(1 / 20, 0);
-  expect(bodies(scene)).toBe(9);
+  // Twenty-six from the first evening, one of them behind her door waiting for a knock.
+  expect(bodies(scene)).toBe(25);
   // Out of reach until then.
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
 
@@ -113,10 +117,10 @@ test('as the light spreads over the square, the later neighbours walk in to thei
     restoration.square = 0.3 + 0.7 * (i / 120);
     npcs.update(1 / 20, i / 20);
   }
-  expect(bodies(scene)).toBe(14);
+  for (const id of LATER) expect(where(id).z, id).toBeGreaterThan(-500);
   expect(Math.min(...fromHome())).toBeGreaterThan(2);
   for (let i = 0; i < 50 * 20; i++) npcs.update(1 / 20, 6 + i / 20);
-  for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.3);
+  settled();
   // Sitting, the old couple are up on the bench, where snow and walls do not push them off.
   for (const body of scene.children.filter((child) => child.name === 'Snowfolk')) {
     if (Math.hypot(body.position.x - where('sage').x, body.position.z - where('sage').z) > 0.01) continue;
@@ -132,15 +136,15 @@ test('somebody stopped or snowballed on the way in carries on to their place', a
     restoration.square = 0.3 + 0.7 * (i / 120);
     npcs.update(1 / 20, i / 20);
   }
-  player.teleport([where('holly').x, 0, where('holly').z + 1.2]);
-  events.emit('snowball:hit', { target: 'holly', position: [0, 0, 0] });
-  events.emit('interact', { id: 'npc.holly' });
+  player.teleport([where('fennel').x, 0, where('fennel').z + 1.2]);
+  events.emit('snowball:hit', { target: 'fennel', position: [0, 0, 0] });
+  events.emit('interact', { id: 'npc.fennel' });
   for (let i = 0; i < 60; i++) npcs.update(1 / 20, i / 20);
   expect(npcs.speaker).not.toBeNull();
   while (dialogue.store.getState().talk) dialogue.press();
   player.teleport([40, 0, 40]);
   for (let i = 0; i < 60 * 20; i++) npcs.update(1 / 20, i / 20);
-  for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.3);
+  settled();
   npcs.dispose();
   physics.dispose();
 }, 30_000);
@@ -150,12 +154,12 @@ test('a lit square that is simply loaded has everyone in place at once, and a ne
   restoration.square = 1;
   // Frozen time, as for screenshots.
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(14);
+  expect(bodies(scene)).toBe(27);
   for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.05);
 
   restoration.square = 0.3;
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(9);
+  expect(bodies(scene)).toBe(25);
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
   npcs.dispose();
   expect(roster.size).toBe(0);

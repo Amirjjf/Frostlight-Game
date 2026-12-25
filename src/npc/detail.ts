@@ -16,10 +16,14 @@ const BROAD = 1;
 export const DETAIL_AT = [7, 15, 29] as const;
 /** How far back the camera has to come before the finer shape returns, so that nothing flickers at the edge. */
 const HYSTERESIS = 1;
+/** Further off than this they are lost in the dark between houses, and are not drawn at all. */
+const UNDRAWN = 66;
 
 export interface Detail {
   /** 0 is the whole model; each level after it has fewer triangles. */
   readonly level: number;
+  /** The shape at each level. */
+  readonly shapes: readonly BufferGeometry[];
   setDistance(metres: number): void;
   dispose(): void;
 }
@@ -69,7 +73,7 @@ export function coarsen(source: BufferGeometry, cell: number): BufferGeometry {
 }
 
 /** The body as it is, should it not be built the way this expects. */
-const AS_BUILT: Detail = { level: 0, setDistance() {}, dispose() {} };
+const AS_BUILT: Detail = { level: 0, shapes: [], setDistance() {}, dispose() {} };
 
 export function simplify(root: Object3D): Detail {
   const parts: SkinnedMesh[] = [];
@@ -95,7 +99,9 @@ export function simplify(root: Object3D): Detail {
     get level() {
       return level;
     },
+    shapes,
     setDistance(metres) {
+      mesh.visible = metres < UNDRAWN;
       let next = 0;
       for (let i = 0; i < DETAIL_AT.length; i++) {
         if (metres > DETAIL_AT[i]! - (level > i ? HYSTERESIS : 0)) next = i + 1;

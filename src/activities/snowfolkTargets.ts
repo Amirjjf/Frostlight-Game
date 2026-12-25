@@ -5,6 +5,9 @@ import type { SnowballTarget, SnowballThrowing } from './snowballs';
 
 interface Person { x: number; z: number; body?: Object3D }
 
+/** The small ones, with targets to match. */
+const CHILDREN: ReadonlySet<string> = new Set(['pim', 'dot', 'button', 'wren', 'tuck']);
+
 /** Height and radius of the two balls a snowman is built of, and how far each centre is above its bone. */
 const PARTS = [
   { height: 0.52, radius: 0.43, above: 0.21, head: false },
@@ -31,7 +34,7 @@ export function trackSnowfolk(
     }
   };
   for (const [id, person] of roster) {
-    const scale = id === 'pim' || id === 'dot' ? 0.72 : 1;
+    const scale = CHILDREN.has(id) ? 0.72 : 1;
     for (const { height, radius, above, head } of PARTS) {
       const bone = person.body && snowfolkImpactBone(person.body, head);
       const target = { id, position: new Vector3(NaN), previous: new Vector3(), radius: radius * scale,
