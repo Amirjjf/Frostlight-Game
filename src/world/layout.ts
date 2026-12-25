@@ -230,21 +230,29 @@ export const TREE = { ring: 4.6, height: 26 } as const;
 export const inCourt = (x: number, z: number) =>
   (x > COURT.x0 && x < COURT.x1 && z > COURT.z0 && z < COURT.z1) || (x > ALLEY.x0 && x <= COURT.x0 && Math.abs(z - ALLEY.z) < ALLEY.half);
 
+const WALL_REACH_SQ = 520;
+const walls = LOTS.map(({ x, z, ry, spec }) => {
+  // Shop windows stand out from the wall, and snow lies against them and not behind them.
+  const front = spec.base.startsWith('shop') ? 0.3 : 0.12;
+  return { x, z, c: Math.cos(ry), s: Math.sin(ry), front, halfWidth: spec.width / 2,
+    halfDepth: (spec.depth + front) / 2, passage: spec.base === 'passage' };
+});
+
 /** Distance to the nearest house wall; negative inside. */
 export function wallDistance(x: number, z: number): number {
   let best = Infinity;
-  for (const lot of LOTS) {
-    const dx = x - lot.x, dz = z - lot.z;
-    if (dx * dx + dz * dz > 520) continue;
-    const c = Math.cos(lot.ry), s = Math.sin(lot.ry);
+  for (let i = 0; i < walls.length; i++) {
+    const { x: wx, z: wz, c, s, front, halfWidth, halfDepth, passage } = walls[i];
+    const dx = x - wx, dz = z - wz;
+    if (dx * dx + dz * dz > WALL_REACH_SQ) continue;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
-    // Shop windows stand out from the wall, and snow lies against them and not behind them.
-    const front = lot.spec.base.startsWith('shop') ? 0.3 : 0.12;
-    const half = (lot.spec.depth + front) / 2;
-    const ex = Math.abs(lx) - lot.spec.width / 2, ez = Math.abs(lz - front + half) - half;
-    let d = ex > 0 || ez > 0 ? Math.hypot(Math.max(0, ex), Math.max(0, ez)) : Math.max(ex, ez);
+    const ex = Math.abs(lx) - halfWidth, ez = Math.abs(lz - front + halfDepth) - halfDepth;
+    const edge = Math.max(ex, ez);
+    if (edge >= best) continue;
     // Through the arch the ground stays open.
-    if (lot.spec.base === 'passage' && Math.abs(lx) < PASSAGE.width / 2) d = Math.hypot(PASSAGE.width / 2 - Math.abs(lx), Math.max(0, ez));
+    const d = passage && Math.abs(lx) < PASSAGE.width / 2
+      ? Math.hypot(PASSAGE.width / 2 - Math.abs(lx), Math.max(0, ez))
+      : edge > 0 ? Math.hypot(Math.max(0, ex), Math.max(0, ez)) : edge;
     if (d < best) best = d;
   }
   return best;

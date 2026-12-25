@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Matrix4, type Mesh } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, Matrix4, Sphere, Vector3, type Mesh } from 'three';
 import type { SurfaceId } from '../../contracts';
 
 /** What a triangle is made of. Surfaces carry vertex colours, glows and windows do not. */
@@ -10,8 +10,16 @@ export const FAR = 2;
 
 export const isLit = (key: MatKey) => key.startsWith('glow/') || key.startsWith('window/');
 
+/** Only the data needed by passes that bake vertex colour. */
+export interface ShadeBuffer {
+  pos: Float32Array;
+  nor: Float32Array;
+  col: Float32Array;
+  vertices: number;
+}
+
 /** Growable vertex and index storage for one material. */
-export class MeshBuffer {
+export class MeshBuffer implements ShadeBuffer {
   pos = new Float32Array(3 * 256);
   nor = new Float32Array(3 * 256);
   col = new Float32Array(3 * 256);
@@ -62,30 +70,36 @@ export class MeshBuffer {
     const geometry = new BufferGeometry();
     for (const name of Object.keys(near.attributes)) geometry.setAttribute(name, near.getAttribute(name));
     const index = this.far.subarray(0, this.farIndices);
-    geometry.setIndex(new BufferAttribute(this.vertices < 65536 ? Uint16Array.from(index) : index.slice(), 1));
+    geometry.setIndex(new BufferAttribute(this.vertices < 65536 ? new Uint16Array(index) : index.slice(), 1));
     geometry.boundingSphere = near.boundingSphere!.clone();
     return geometry;
-  }
-
-  /** Appends the coarse index behind the fine one, for `castCoarseShadow`. */
-  private joinedIndex(): Uint32Array {
-    const joined = new Uint32Array(this.indices + this.farIndices);
-    joined.set(this.idx.subarray(0, this.indices));
-    joined.set(this.far.subarray(0, this.farIndices), this.indices);
-    return joined;
   }
 
   toGeometry(withColor: boolean, withCoarse = false): BufferGeometry {
     const geometry = new BufferGeometry();
     const n = this.vertices;
-    geometry.setAttribute('position', new BufferAttribute(this.pos.slice(0, n * 3), 3));
+    const position = new BufferAttribute(this.pos.slice(0, n * 3), 3);
+    geometry.setAttribute('position', position);
     geometry.setAttribute('normal', new BufferAttribute(this.nor.slice(0, n * 3), 3));
     geometry.setAttribute('uv', new BufferAttribute(this.uv.slice(0, n * 2), 2));
     if (withColor) geometry.setAttribute('color', new BufferAttribute(this.col.slice(0, n * 3), 3));
-    const index = withCoarse ? this.joinedIndex() : this.idx.subarray(0, this.indices);
-    geometry.setIndex(new BufferAttribute(n < 65536 ? Uint16Array.from(index) : index.slice(), 1));
+    // Allocate the final index width directly, including the coarse shadow range when needed.
+    const Index = n < 65536 ? Uint16Array : Uint32Array;
+    const index = new Index(this.indices + (withCoarse ? this.farIndices : 0));
+    index.set(this.idx.subarray(0, this.indices));
+    if (withCoarse) index.set(this.far.subarray(0, this.farIndices), this.indices);
+    geometry.setIndex(new BufferAttribute(index, 1));
     if (withCoarse) geometry.setDrawRange(0, this.indices);
-    geometry.computeBoundingSphere();
+    const bounds = new Box3().setFromBufferAttribute(position);
+    const center = bounds.getCenter(new Vector3());
+    const { x, y, z } = center;
+    let radiusSq = 0;
+    for (let i = 0; i < n * 3; i += 3) {
+      const dx = x - this.pos[i], dy = y - this.pos[i + 1], dz = z - this.pos[i + 2];
+      radiusSq = Math.max(radiusSq, dx * dx + dy * dy + dz * dz);
+    }
+    geometry.boundingBox = bounds;
+    geometry.boundingSphere = new Sphere(center, Math.sqrt(radiusSq));
     return geometry;
   }
 }

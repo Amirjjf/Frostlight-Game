@@ -3,6 +3,7 @@ import { buildRow } from './districts/row';
 import { buildSkyline } from './districts/skyline';
 import { buildSquare } from './districts/square';
 import { Dice, steps } from './kit/math';
+import type { DetailBake } from './kit/detailBake';
 import { Assembly } from './kit/scene';
 import { ALLEY, districtAt, houseColliders, STREET, streetX } from './layout';
 import { outerGround } from './parts/ground';
@@ -11,7 +12,7 @@ import { buildInteriors, roomAt } from './interiors';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
-export async function buildWorld({ materials, lights, quality, random }: WorldInput): Promise<WorldBuild> {
+export async function buildWorld({ materials, lights, quality, random }: WorldInput, detailBake?: DetailBake): Promise<WorldBuild> {
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
@@ -34,7 +35,9 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
     const [x, , z] = spot.position;
     data.spots.set(id, { ...spot, position: [x, groundHeight(x, z), z] });
   }
-  const root = assembly.finish(materials, { min: [-46, -0.6, -44], max: [46, 30, 101] });
+  const menu = data.views.get('menu')!;
+  const root = assembly.finish(materials, { min: [-46, -0.6, -44], max: [46, 30, 101] },
+    detailBake && { eye: menu.position, sway: Math.hypot(0.6, 0.15), detail: detailBake });
   root.name = 'world';
   for (const lamp of data.lamps) lights.addLamp(lamp);
   const smoke = createSmoke(data.smoke, random('world:smoke'), lights);

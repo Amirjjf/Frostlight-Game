@@ -1,4 +1,4 @@
-import type { MeshBuffer } from './builder';
+import type { MeshBuffer, ShadeBuffer } from './builder';
 
 /** Light that still reaches a fully covered place, by channel: snow in shade turns blue and never black. */
 const CLOSED = [0.36, 0.45, 0.66] as const;
@@ -11,6 +11,7 @@ const CLOSED = [0.36, 0.45, 0.66] as const;
 export class ContactMap {
   private readonly nx: number;
   private readonly nz: number;
+  private readonly lowest: Float64Array;
   private tight: Float32Array;
   private wide: Float32Array;
 
@@ -23,6 +24,7 @@ export class ContactMap {
     this.nz = Math.ceil((max[2] - min[2]) / cell) + 1;
     this.tight = new Float32Array(this.nx * this.nz);
     this.wide = new Float32Array(this.nx * this.nz);
+    this.lowest = new Float64Array(this.nx * this.nz).fill(Infinity);
   }
 
   add(buffer: MeshBuffer): void {
@@ -34,12 +36,15 @@ export class ContactMap {
       const ax = pos[a], az = pos[a + 2];
       const ux = pos[b] - ax, uy = by - ay, uz = pos[b + 2] - az;
       const vx = pos[c] - ax, vy = cy - ay, vz = pos[c + 2] - az;
-      const longest = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz));
+      const wx = ux - vx, wy = uy - vy, wz = uz - vz;
+      const longest = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, wx * wx + wy * wy + wz * wz));
       const n = Math.min(40, Math.ceil(longest / (this.cell * 0.8)));
       for (let i = 0; i < n; i++) {
+        const s = (i + 0.33) / n;
+        const px = ax + ux * s, py = ay + uy * s, pz = az + uz * s;
         for (let j = 0; j < n - i; j++) {
-          const s = (i + 0.33) / n, w = (j + 0.33) / n;
-          this.mark(ax + ux * s + vx * w, ay + uy * s + vy * w, az + uz * s + vz * w);
+          const w = (j + 0.33) / n;
+          this.mark(px + vx * w, py + vy * w, pz + vz * w);
         }
       }
     }
@@ -50,8 +55,8 @@ export class ContactMap {
     const i = Math.round((x - this.min[0]) / this.cell), j = Math.round((z - this.min[2]) / this.cell);
     if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return;
     const k = j * this.nx + i;
-    const foot = y < 0.14 ? 1 : Math.exp((0.14 - y) / 0.09), cover = Math.min(1, 1.1 - y);
-    if (foot > this.tight[k]) this.tight[k] = foot;
+    const cover = Math.min(1, 1.1 - y);
+    if (y < this.lowest[k]) this.lowest[k] = y;
     if (cover > this.wide[k]) this.wide[k] = cover;
   }
 
@@ -69,6 +74,13 @@ export class ContactMap {
 
   /** Call once, after everything was added. */
   soften(): void {
+    // The strongest contact shade comes from the lowest sample in each cell.
+    // Evaluate the falloff once, even when many triangles cross that cell.
+    for (let i = 0; i < this.lowest.length; i++) {
+      const y = this.lowest[i];
+      if (y === Infinity) continue;
+      this.tight[i] = y < 0.14 ? 1 : Math.exp((0.14 - y) / 0.09);
+    }
     this.tight = this.blur(this.blur(this.tight, 1), 1);
     this.wide = this.blur(this.blur(this.wide, 3), 3);
   }
@@ -83,13 +95,12 @@ export class ContactMap {
         if (i >= radius) across[j * nx + i - radius] = sum / size;
       }
     }
-    for (let i = 0; i < nx; i++) {
-      let sum = 0;
-      for (let j = 0; j < nz + radius; j++) {
-        if (j < nz) sum += across[j * nx + i];
-        if (j >= size) sum -= across[(j - size) * nx + i];
-        if (j >= radius) to[(j - radius) * nx + i] = sum / size;
-      }
+    const sums = new Float64Array(nx);
+    for (let j = 0; j < nz + radius; j++) {
+      const enter = j * nx, leave = (j - size) * nx, out = (j - radius) * nx;
+      if (j < nz) for (let i = 0; i < nx; i++) sums[i] += across[enter + i];
+      if (j >= size) for (let i = 0; i < nx; i++) sums[i] -= across[leave + i];
+      if (j >= radius) for (let i = 0; i < nx; i++) to[out + i] = sums[i] / size;
     }
     return to;
   }
@@ -105,9 +116,10 @@ export class ContactMap {
   }
 
   /** Darkens low snow around feet, and the feet themselves towards the snow they stand in. */
-  apply(buffer: MeshBuffer, snow: boolean): void {
-    const { pos, nor, col, vertices } = buffer;
-    for (let i = 0; i < vertices; i++) {
+  apply(buffer: ShadeBuffer, snow: boolean, from = 0, to = buffer.vertices, mask?: Uint8Array, selected = 1): void {
+    const { pos, nor, col } = buffer;
+    for (let i = from; i < to; i++) {
+      if (mask && mask[i] !== selected) continue;
       const o = i * 3, y = pos[o + 1];
       if (y > 0.5) continue;
       let shade: number;
