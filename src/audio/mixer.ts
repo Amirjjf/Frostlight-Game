@@ -3,7 +3,7 @@ import type { Settings } from '../contracts';
 import { clamp } from './dsp';
 import { buildBank, sounds, type Bus, type SoundId } from './sounds';
 
-const LIMIT = { effects: 8, ambience: 8, interface: 2 } as const;
+const LIMIT = { effects: 8, ambience: 9, interface: 2 } as const;
 const MASTER_TRIM = 0.95;
 const WORLD_PAUSED = 0.16;
 const REFLECTIONS = [
@@ -110,7 +110,7 @@ export class Mixer {
       interface: Array.from({ length: LIMIT.interface }, () => new Voice(context, this.buses.interface)),
     };
     this.bank = bank;
-    for (const id of ['wind', 'hush', 'lampHum', 'windowHum', 'steam'] as const) {
+    for (const id of ['wind', 'hush', 'lampHum', 'windowHum', 'steam', 'hearth'] as const) {
       const voice = this.voices.ambience[this.loops.size]!;
       this.loops.set(id, voice);
       this.start(voice, id, 0, 0, 1, 0, context.currentTime);

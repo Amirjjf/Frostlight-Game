@@ -1,7 +1,8 @@
 /** The snowfolk of the Row and the Square: their bodies, their days and talking with Pip. */
-import { Vector3 } from 'three';
+import { type Object3D, Vector3 } from 'three';
 import { createSnowfolk } from '../character';
-import type { GameContext, Interactable, Interactions, Player, Snowfolk, System, WorldBuild } from '../contracts';
+import type { GameContext, InteriorBuild, Interactable, Interactions, Player, Snowfolk, System, WorldBuild } from '../contracts';
+import { LINES } from '../quests/lines';
 import { gameStore } from '../state';
 import { cast, type CastMember, SNOWPAL } from './cast';
 import { createConversations } from './conversations';
@@ -17,6 +18,16 @@ export { createDialogueStage } from './stage';
 
 /** Pip can start a conversation this close, in metres. */
 const REACH = 1.9;
+/** Indoors a counter may stand between the two. */
+const HOST_REACH = 2.4;
+/**
+ * The host stays in for a while after Pip has left, or they would stand right in front of them at the door. They are
+ * back at their work once Pip is this far away and not looking, or so far that it does not matter.
+ */
+const HOST_RETURNS = 9;
+const HOST_UNSEEN = 40;
+/** Colliders that start above this are ceiling or beams, and in nobody's way. */
+const OVERHEAD = 1.4;
 /** A conversation is dropped when Pip is suddenly this far away, as after loading. */
 const OUT_OF_EARSHOT = 4.5;
 /** Seconds a talk gesture takes, after which a speaker still typing starts another. */
@@ -43,6 +54,10 @@ export interface SpeakerPlace {
 export interface Npcs extends System {
   /** Who Pip is talking with, or null. */
   readonly speaker: Readonly<SpeakerPlace> | null;
+  /** Everything of this module's in the scene. It shows and hides these itself. */
+  readonly roots: ReadonlySet<Object3D>;
+  /** Indoors only the room's host is drawn, standing in their place. Null sends them back to their day. */
+  setInterior(room: InteriorBuild | null): void;
 }
 
 interface Townsperson {
@@ -75,6 +90,15 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   const conversations = createConversations(events, dialogue, () => gameStore.getState().save);
   const chance = context.random('npc:mingle');
   let talking: Townsperson | null = null;
+  /** The room Pip is in, with its host and the day the host left outside. */
+  let inside: {
+    around: Surroundings;
+    host: { person: Townsperson; outdoors: Folk; wasOut: boolean } | null;
+  } | null = null;
+  /** A host who is still indoors, out of sight, after Pip has gone. */
+  let lingering: Townsperson | null = null;
+  let meltStage = 0;
+  const roots = new Set<Object3D>([snowpal.root]);
   const speaker: SpeakerPlace = { x: 0, y: 0, z: 0, height: 0 };
   let line = -1;
   let gestureLeft = 0;
@@ -88,6 +112,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const body = createSnowfolk(materials, member.look, 'npc');
     body.setMotion(brain.motion);
     const detail = simplify(body.root);
+    roots.add(body.root);
     const whereabouts: Whereabouts = { name: member.name, x: AWAY, z: AWAY, activity: brain.activity };
     roster.set(member.id, whereabouts);
     const item: Interactable = {
@@ -116,7 +141,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     line = -1;
     person.brain.beginTalk();
     const { id, name, lines } = person.member;
-    if (!conversations.begin({ id, name, lines }, release)) release();
+    // At home, the host talks about home, and about the state of their guest.
+    const key = inside?.host?.person === person ? [meltStage ? `${id}.melt${meltStage}` : '', `${id}.indoors`].find((each) => each in LINES) : undefined;
+    if (!conversations.begin({ id, name, lines, key }, release)) release();
     else place(person);
   };
 
@@ -140,11 +167,11 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   };
 
   /** The townsperson's turn to think and move, with the time it has been owed. */
-  const step = (person: Townsperson, time: number, joyful: boolean) => {
+  const step = (person: Townsperson, time: number, joyful: boolean, surroundings: Surroundings = around) => {
     const { brain, body, gaze } = person;
     // Long gaps are taken in equal steps. A sliver left over by rounding would read as standing still.
     const steps = Math.ceil(person.owed / LONGEST_STEP - 1e-6);
-    for (let i = 0; i < steps; i++) brain.update(person.owed / steps, around);
+    for (let i = 0; i < steps; i++) brain.update(person.owed / steps, surroundings);
     const gesture = brain.takeGesture();
     if (gesture) body.play(gesture);
     body.setMood(brain.snowballMood ?? (joyful ? 'happy' : brain.mood));
@@ -166,6 +193,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.owed = 0;
     brains.push(brain);
     scene.add(body.root);
+    body.root.visible = inside === null;
     place(person);
     if (walking) return;
     const { pip: seen } = around;
@@ -183,7 +211,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       release();
     }
     person.present = false;
-    brains.splice(brains.indexOf(person.brain), 1);
+    const at = brains.indexOf(person.brain);
+    if (at >= 0) brains.splice(at, 1);
     scene.remove(person.body.root);
     person.whereabouts.x = person.whereabouts.z = AWAY;
   };
@@ -202,7 +231,75 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     }
   };
 
+  /** Sends the host back to their day, and everyone outside back into view. */
+  const goOut = () => {
+    if (!inside) return;
+    if (talking) {
+      dialogue.abandon();
+      release();
+    }
+    const { host } = inside;
+    inside = null;
+    if (host) {
+      const { person, outdoors, wasOut } = host;
+      person.brain = outdoors;
+      person.item.radius = REACH;
+      retire(person);
+      if (wasOut) lingering = person;
+    }
+    for (const person of folk) person.body.root.visible = true;
+    snowpal.root.visible = true;
+  };
+
+  /** Lets the host back into the street, where Pip cannot see them appear. */
+  const letOut = (inScene: boolean) => {
+    if (!lingering) return;
+    if (inScene) {
+      const { home } = lingering.member;
+      const dx = home.x - camera.position.x, dz = home.z - camera.position.z;
+      camera.getWorldDirection(forward);
+      const seen = dx * forward.x + dz * forward.z > 0 && Math.hypot(dx, dz) < HOST_UNSEEN;
+      if (seen || Math.hypot(home.x - pip.x, home.z - pip.z) < HOST_RETURNS) return;
+    }
+    const person = lingering;
+    lingering = null;
+    appear(person, false);
+  };
+
+  /** The host stands at their place in the room, on a short day of their own. */
+  const welcome = (person: Townsperson, room: InteriorBuild) => {
+    const [x, , z] = room.host.position;
+    const { facing } = room.host;
+    const home = { x, z };
+    const brain = new Folk({
+      ...person.member,
+      home,
+      heading: facing,
+      perch: undefined,
+      mood: 'happy',
+      // The first gesture is the greeting.
+      routine: [{ do: 'stand', time: [600, 600], heading: facing, look: [room.entry[0], 1, room.entry[2]], gestures: ['wave', 'nod', 'think', 'nod'], every: 4 }],
+    }, context.random(`npc:${person.member.id}:indoors`));
+    const host = { person, outdoors: person.brain, wasOut: person.present || lingering === person };
+    lingering = null;
+    person.brain = brain;
+    person.present = true;
+    person.owed = 0;
+    person.item.radius = HOST_REACH;
+    scene.add(person.body.root);
+    person.body.root.visible = true;
+    person.body.setMotion(brain.motion);
+    person.detail.setDistance(0);
+    place(person);
+    return host;
+  };
+
   const offs = [
+    events.on('melt:stage', ({ stage }) => {
+      // The host notices.
+      if (stage > meltStage && talking === null) inside?.host?.person.brain.play('point');
+      meltStage = stage;
+    }),
     events.on('interact', ({ id }) => {
       if (talking) return;
       const person = folk.find((each) => each.item.id === id);
@@ -222,6 +319,24 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   return {
     get speaker() {
       return talking ? speaker : null;
+    },
+
+    roots,
+
+    setInterior(room) {
+      goOut();
+      if (!room) return;
+      if (talking) {
+        dialogue.abandon();
+        release();
+      }
+      const person = folk.find((each) => each.member.id === room.host.npc);
+      const walls = room.colliders.filter((solid) => solid.shape === 'mesh'
+        || solid.position[1] - (solid.shape === 'box' ? solid.halfSize[1] : solid.halfHeight) < OVERHEAD);
+      inside = { around: { pip, folk: [], obstacles: createObstacles(walls) }, host: null };
+      for (const each of folk) each.body.root.visible = false;
+      snowpal.root.visible = false;
+      if (person) inside.host = welcome(person, room);
     },
 
     update(dt, time) {
@@ -251,6 +366,17 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         }
       }
 
+      // Indoors the street waits, and only the host goes on living.
+      if (inside) {
+        inside.around.pip = around.pip;
+        const person = inside.host?.person;
+        if (!person) return;
+        person.owed = Math.min(person.owed + dt, 0.4);
+        step(person, time, save.finished, inside.around);
+        return;
+      }
+
+      letOut(inScene);
       // Frozen time, as for screenshots, changes nobody's plans.
       if (dt > 0) mingle(brains, around.pip, chance);
       camera.getWorldDirection(forward);
@@ -271,6 +397,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     },
 
     dispose() {
+      goOut();
       offs.splice(0).forEach((off) => off());
       dialogue.abandon();
       talking = null;

@@ -139,6 +139,25 @@ export const sounds = {
     });
     for (let i = 0; i < 5; i++) brush(c, r, 0.2 + 0.16 * r(), 0.03 + 0.04 * r(), 380, 1400, 0.13);
   }, 3),
+  shopBell: effect(0.92, 0.040, (c, r) => {
+    // The little bell on its spring: one good ring, and two smaller ones as it settles.
+    bell(c, 0, 0.82, 932, 0.72, 0.5);
+    bell(c, 0.13, 0.66, 1174, 0.42, 0.34);
+    bell(c, 0.29, 0.58, 932, 0.22, 0.3);
+    brush(c, r, 0, 0.12, 300, 1300, 0.3);
+  }),
+  drip: effect(0.19, 0.022, (c, r) => {
+    // A round "plip": the pitch of a small bubble rises as it closes.
+    const hz = 520 + 170 * r();
+    c.add(0.012, 0.15, (t) => 0.6 * sine(hz * (t + 3.4 * t * t)) * envelope(t, 0.15, 0.008, 0.07, 22));
+    brush(c, r, 0, 0.05, 380, 1500, 0.16);
+  }, 4),
+  frost: effect(0.84, 0.034, (c, r) => {
+    // Crisp and small: a few high grains, quickly, and a glassy note under them.
+    for (let i = 0; i < 6; i++) bell(c, i * 0.052 + r() * 0.02, 0.24 + r() * 0.16, 1420 + i * 165 + r() * 90, 0.3, 0.18);
+    bell(c, 0.05, 0.74, 1046, 0.34, 0.22);
+    for (let i = 0; i < 8; i++) brush(c, r, r() * 0.4, 0.018 + r() * 0.02, 900, 2300, 0.36);
+  }),
   fragment: effect(1.42, 0.053, (c, r) => {
     // A single irregular cluster of inharmonic partials, with a halo of snow.
     bell(c, 0, 1.36, 513, 0.81);
@@ -184,6 +203,17 @@ export const sounds = {
   fire: ambient(0.78, 0.015, (c, r) => {
     for (let i = 0; i < 7; i++) brush(c, r, r() * 0.63, 0.04 + r() * 0.08, 125, 950 + r() * 770, 0.55 + r() * 0.55);
   }),
+  hearth: ambient(6, 0.030, (c, r) => {
+    // A low breathing roar, with crackles and the odd snap of a log on top.
+    const roar = noiseBand(r, 90, 420);
+    c.add(0, 6, (t) => 0.3 * roar() * (0.78 + 0.22 * sine(t * 0.5 + 0.3 * sine(t * 0.33))));
+    for (let i = 0; i < 46; i++) brush(c, r, r() * 5.9, 0.012 + r() * 0.03, 500, 1500 + r() * 800, 0.35 + r() * 0.55, 30);
+    for (let i = 0; i < 5; i++) {
+      const at = 0.3 + i * 1.1 + r() * 0.5;
+      thud(c, at, 0.07, 210 + r() * 160, 0.16);
+      brush(c, r, at, 0.06, 260, 1700, 1.5, 24);
+    }
+  }, true),
   clock: ambient(2.92, 0.027, (c, r) => {
     bell(c, 0, 2.88, 194, 0.77, 0.11);
     brush(c, r, 0.03, 1.3, 73, 505, 0.27);
