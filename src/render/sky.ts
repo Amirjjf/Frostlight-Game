@@ -141,6 +141,7 @@ export function createSky(scene: Scene, random: () => number) {
   stars.renderOrder = -900;
   scene.add(dome, stars);
   return {
+    setVisible(value: boolean) { dome.visible = stars.visible = value; },
     resize(height: number) { size.value = Math.max(0.65, height / 1080); },
     update(time: number, total: number) { seconds.value = time; restored.value = total; },
     /** Before the frame that shows it. */

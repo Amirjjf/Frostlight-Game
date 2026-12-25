@@ -34,6 +34,7 @@ export class Movement {
   throwWeight = 0;
   throwStroke = 0;
   melt = 0;
+  indoors = false;
   private gaze = new Vector3();
   private yaw = 0;
   private pitch = 0;
@@ -106,7 +107,7 @@ export class Movement {
     const idle = (1 - move) * (1 - active) * (1 - air);
     const clock = (t + 24) % 24;
     const adjust = idle * pulse(clock, 4.5, 6.6);
-    const flake = this.target ? 0 : idle * pulse(clock, 10.1, 14.6);
+    const flake = this.target || this.indoors ? 0 : idle * pulse(clock, 10.1, 14.6);
     const crystal = r.bones[r.crystal];
     const drift = 0.29 * sin(1.94 * clock) + 0.063;
     const fall = 1.56 - 0.126 * clamp(clock - 10.1, 0, 4.5);

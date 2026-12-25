@@ -14,3 +14,4 @@
 | 2026-12-25 | The sound set is approved as it is | The user listened to it and called it good and cute. New sounds keep the same style |
 | 2026-12-25 | Rooms are separate places east of x = 400, entered through a short fade; the city is hidden while Pip is inside | A room can be roomier than its house, the camera has space, and the frame stays cheap |
 | 2026-12-25 | The bakery is built before the review of the slice, other rooms after it | The user asked for rooms; one shows the idea, and the look is judged before more are built |
+| 2026-12-26 | Coloured lights everywhere, a small market on Star Square, people with errands; the triangle limit rises to 2 million | The user found the city dull, wants many coloured lights and shiny trees, and disliked houses and trees that sharpen only close up |

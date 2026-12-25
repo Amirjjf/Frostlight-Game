@@ -4,6 +4,7 @@ import { Movement } from './movement';
 import { makeModel } from './model';
 import { Meltwater } from './meltwater';
 import { clamp } from './sculpt';
+import { WinterMaterials } from '../render/materials';
 export { PIP } from './looks';
 
 const impactBones = new WeakMap<Object3D, (head: boolean) => Object3D>();
@@ -19,6 +20,7 @@ export function createSnowfolk(library: MaterialLibrary, look: SnowfolkLook, det
   let model = makeModel(library, look, detail === 'npc');
   root.add(model.group);
   const movement = new Movement();
+  const hearth = library instanceof WinterMaterials ? library.hearth : null;
   const water = detail === 'hero' ? new Meltwater(root) : null;
   if (detail === 'npc') impactBones.set(root, head => model.rig.bones[head ? model.rig.head : model.rig.chest]);
   let current = look;
@@ -26,6 +28,7 @@ export function createSnowfolk(library: MaterialLibrary, look: SnowfolkLook, det
   let timeNow = 0;
   function update(dt: number, time: number) {
     timeNow = time;
+    movement.indoors = !!hearth?.value.w;
     movement.update(root, model.rig, current, dt, time);
     if (water && model.wetness) {
       model.wetness.value = movement.melt;

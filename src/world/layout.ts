@@ -278,6 +278,21 @@ export const WALKS = [[0, 1], [1, 0], [-1, 0], [0.482, -0.876], [-0.33, -0.944]]
 export const BENCHES = [40, 75, 122, 218, 240, 285, 320] as const;
 export const BENCH_RING = 13.2;
 
+export type StallGoods = 'baubles' | 'bakery' | 'toys' | 'sweets' | 'knits' | 'candles';
+
+/**
+ * Stalls of the Christmas market, all facing the tree: three beside the eastern part of the round walk, two in the west,
+ * and one behind the tree. The inner ring belongs to the benches and to the people who walk there.
+ */
+export const MARKET: readonly { x: number; z: number; ry: number; goods: StallGoods }[] = ([
+  [34, 20.7, 'baubles'], [45.8, 20.7, 'bakery'], [70, 20.6, 'toys'], [318, 20.7, 'sweets'], [290, 20.6, 'knits'], [123.5, 20.7, 'candles'],
+] as const).map(([deg, r, goods]) => {
+  const a = (deg * Math.PI) / 180, x = Math.sin(a) * r, z = Math.cos(a) * r, front = r - 1.8;
+  // Shovelled inside, and in front of the counter.
+  CLEARED.push({ x, z, r: 1.5, core: 0.6 }, { x: Math.sin(a) * front, z: Math.cos(a) * front, r: 1.5, core: 0.4 });
+  return { x, z, ry: a + Math.PI, goods };
+});
+
 /** Distance from the detailed ground patches, zero inside them. */
 export function streetDistance(x: number, z: number): number {
   const box = (x0: number, x1: number, z0: number, z1: number) => Math.hypot(Math.max(0, x0 - x, x - x1), Math.max(0, z0 - z, z - z1));

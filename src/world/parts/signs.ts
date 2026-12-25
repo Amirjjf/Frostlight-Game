@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../contracts';
-import { arc, ball, beam, box, curve, disc, extrude, lathe, tube, type Point2 } from '../kit/shapes';
+import { arc, ball, bar, beam, box, curve, disc, extrude, lathe, tube, type Point2 } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
 import { IRON, PAINT } from '../palette';
 import type { Site } from '../site';
@@ -108,7 +108,9 @@ export function clockFace(site: Pick<Site, 'b'> & Partial<Pick<Site, 'dial'>>, r
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const big = i % 3 === 0;
-    beam(b, [Math.sin(a) * r * (big ? 0.7 : 0.78), Math.cos(a) * r * (big ? 0.7 : 0.78), z + 0.01], [Math.sin(a) * r * 0.9, Math.cos(a) * r * 0.9, z + 0.01], r * (big ? 0.09 : 0.05), 0.03, { bevel: 0, ends: 'none', up: [0, 0, 1] });
+    const from = r * (big ? 0.7 : 0.78), to = r * 0.9;
+    // A bar stays in the distance, where a clock without its hours would look like another clock.
+    bar(b, Math.sin(a) * from, Math.cos(a) * from, Math.sin(a) * to, Math.cos(a) * to, r * (big ? 0.09 : 0.05), z, z + 0.025);
   }
   const hand = (turn: number, length: number, width: number) =>
     beam(b, [-Math.sin(turn) * r * 0.12, -Math.cos(turn) * r * 0.12, z + 0.035], [Math.sin(turn) * length, Math.cos(turn) * length, z + 0.035], width, 0.025, { bevel: 0.006, up: [0, 0, 1], taper: 0.45 });

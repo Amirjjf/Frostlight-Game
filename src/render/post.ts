@@ -1,24 +1,29 @@
 import {
-  HalfFloatType, Mesh, PlaneGeometry, Scene, Uniform,
-  type Material, type PerspectiveCamera, type Vector3, type WebGLRenderer,
+  HalfFloatType, Mesh, PlaneGeometry, Scene, Uniform, Vector3, Vector4,
+  type Material, type PerspectiveCamera, type WebGLRenderer,
 } from 'three';
 import {
   BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass,
   SMAAEffect, SMAAPreset,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import type { InteriorBuild } from '../contracts';
 import type { Preset } from './presets';
 import { skyGradient } from './sky';
 import { moonAxis } from './moon';
 
 // Reconstruct the end of the sight line once for every opaque surface, including
 // third-party materials. Sky pixels have untouched far depth.
-function mist(camera: PerspectiveCamera, feet: Vector3) {
+function mist(camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean>,
+  walls: Uniform<Vector4>, host: Uniform<Vector3>) {
   return new Effect('WinterMist', /* glsl */ `
     uniform mat4 inverseLens;
     uniform mat4 eyeToWorld;
     uniform vec3 footPosition;
     uniform vec3 moonKey;
+    uniform bool indoors;
+    uniform vec4 walls;
+    uniform vec3 host;
     ${skyGradient}
     void mainImage(const in vec4 src, const in vec2 uv, const in float depth, out vec4 dst) {
       dst = src;
@@ -26,6 +31,26 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
       vec4 view = inverseLens * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
       vec3 ray = mat3(eyeToWorld) * (view.xyz / view.w);
       vec3 endPoint = eyeToWorld[3].xyz + ray;
+      if (indoors) {
+        vec3 p = endPoint - footPosition;
+        vec3 baker = endPoint - host;
+        float shade = exp2(-dot(p,p) * 5.2 - max(abs(p.y) - 0.035, 0.0) * 13.0);
+        shade = max(shade, exp2(-dot(baker,baker) * 4.7 - abs(baker.y) * 13.0));
+        dst.rgb *= 1.0 - vec3(0.88, 0.91, 0.94) * shade;
+        // Soften the distant cut-paper roofs through the frosted glass.
+        // Casements and anything in front keep their original sharp edges.
+        vec2 pastWall = max(walls.xy - endPoint.xz, endPoint.xz - walls.zw);
+        if (max(pastWall.x, pastWall.y) > 0.54) {
+          vec3 blur = src.rgb * 2.0;
+          for (int i = 0; i < 16; i++) {
+            float a = float(i) * 2.4;
+            vec2 tap = vec2(cos(a), sin(a)) * sqrt(float(i) + 1.0);
+            blur += textureLod(inputBuffer, uv + tap * texelSize * 1.13, 0.0).rgb;
+          }
+          dst.rgb = blur * vec3(0.76, 0.91, 1.09) / 18.0;
+        }
+        return;
+      }
       float metres = length(ray);
       vec3 direction = ray / max(metres, 0.001);
       float lake = 1.0 - smoothstep(25.0, 50.0, length(endPoint.xz - vec2(10.0, -95.0)));
@@ -55,6 +80,8 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
     attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
     uniforms: new Map<string, Uniform>([
       ['footPosition', new Uniform(feet)],
+      ['indoors', indoors],
+      ['walls', walls], ['host', host],
       ['moonKey', new Uniform(moonAxis)],
       ['inverseLens', new Uniform(camera.projectionMatrixInverse)],
       ['eyeToWorld', new Uniform(camera.matrixWorld)],
@@ -65,12 +92,19 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
 // A single, hue-preserving filmic shoulder. Leave the low end nearly linear
 // so midnight blues survive. Compress the peak and retain RGB ratios.
 const finish = /* glsl */ `
+  uniform bool inside;
   void mainImage(const in vec4 src, const in vec2 uv, out vec4 dst) {
     vec3 c = max(src.rgb, vec3(0.0));
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c *= 0.91 + 0.13 * smoothstep(0.012, 0.24, luma);
-    c *= mix(vec3(0.966, 0.992, 1.038), vec3(1.055, 1.008, 0.96), smoothstep(0.07, 0.95, luma));
-    c += vec3(0.0015, 0.0025, 0.007) * (1.0 - smoothstep(0.0, 0.08, luma));
+    if (inside) {
+      c *= vec3(1.1, 1.2, 1.18) * (0.77 + 0.32 * smoothstep(0.005, 0.19, luma));
+      c += vec3(0.006, 0.0024, 0.0035) * (1.0 - smoothstep(0.0, 0.09, luma));
+      c = mix(c, vec3(luma), 0.044);
+    } else {
+      c *= 0.91 + 0.13 * smoothstep(0.012, 0.24, luma);
+      c *= mix(vec3(0.966, 0.992, 1.038), vec3(1.055, 1.008, 0.96), smoothstep(0.07, 0.95, luma));
+      c += vec3(0.0015, 0.0025, 0.007) * (1.0 - smoothstep(0.0, 0.08, luma));
+    }
     float peak = max(c.r, max(c.g, c.b));
     float over = max(0.0, peak - 0.56);
     float shoulder = 0.56 + 0.44 * over / (0.44 + over);
@@ -113,16 +147,21 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
     effects.push(smaa);
     passes.push(smaa.edgeDetectionMaterial, smaa.weightsMaterial);
   }
-  effects.push(mist(camera, feet));
+  const indoors = new Uniform(false);
+  const walls = new Uniform(new Vector4()), host = new Uniform(new Vector3());
+  effects.push(mist(camera, feet, indoors, walls, host));
+  let bloom: BloomEffect | undefined;
   if (preset.bloomLevels) {
-    const bloom = new BloomEffect({
+    bloom = new BloomEffect({
       blendFunction: BlendFunction.ADD, luminanceThreshold: 1.45, luminanceSmoothing: 0.36,
       mipmapBlur: true, levels: preset.bloomLevels, intensity: 0.42, radius: 0.69,
     });
     effects.push(bloom);
     passes.push(bloom.luminancePass.fullscreenMaterial);
   }
-  effects.push(new Effect('WinterFilm', finish, { blendFunction: BlendFunction.SRC }));
+  effects.push(new Effect('WinterFilm', finish, {
+    blendFunction: BlendFunction.SRC, uniforms: new Map([['inside', indoors]]),
+  }));
   const finalPass = new EffectPass(camera, ...effects);
   finalPass.dithering = true; // Three applies this after the final sRGB transform.
   composer.addPass(finalPass);
@@ -147,6 +186,19 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
     }
   }
   return {
+    setInterior(room: InteriorBuild | null) {
+      const value = !!room;
+      if (room) {
+        walls.value.set(...room.bounds.min, ...room.bounds.max);
+        host.value.fromArray(room.host.position);
+      }
+      indoors.value = value;
+      if (bloom) bloom.intensity = value ? 0.94 : 0.42;
+      if (ao) {
+        ao.configuration.aoRadius = value ? 0.43 : 0.62;
+        ao.configuration.intensity = value ? 1.95 : 1.65;
+      }
+    },
     render: (dt: number) => composer.render(dt),
     resize: (width: number, height: number) => composer.setSize(width, height, false),
     dispose() {

@@ -1,6 +1,6 @@
 /** Colours of golden rooms, sRGB before lighting. Accents stay few: ruby, forest green and cream. */
 export const HONEY = {
-  beam: '#a97642', panel: '#b88a50', frame: '#c08a4c', floor: '#b08a58', floorRed: '#9c7444', top: '#c4935a', plaster: '#e6d3ae',
+  beam: '#a97642', panel: '#b88a50', frame: '#c08a4c', floor: '#b08a58', floorRed: '#9c7444', top: '#c4935a', plaster: '#f0c67a',
 } as const;
 export const COPPER = '#c2784a';
 export const GOLD = '#dcb055';

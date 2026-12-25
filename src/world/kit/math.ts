@@ -28,6 +28,21 @@ export class Dice {
   }
 }
 
+/** Generator for one part of a model: the same numbers for the same seed, whatever was rolled before. */
+export function seeded(seed: number): Dice {
+  let s = Math.imul(seed + 1, 0x9e3779b1);
+  return new Dice(() => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  });
+}
+
+/** Picks `count` of `total` things in even steps. A smaller count keeps things in places where they already were. */
+export const kept = (i: number, count: number, total: number, shift = 0) =>
+  count >= total || Math.floor(((i + 1) * count) / total + shift) > Math.floor((i * count) / total + shift);
+
 function hash(x: number, y: number, z: number): number {
   let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(z, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);

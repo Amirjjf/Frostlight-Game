@@ -52,3 +52,6 @@ Presets: low, medium, high, ultra. This machine also has Intel UHD graphics, so 
 - Browser tests use that hook and also drive real keyboard and mouse input.
 - The screenshot set covers every named view. The lead passes images to both visual reviewers.
 - Worktrees share the main directory's `node_modules` through normal parent lookup. Do not install in a worktree.
+
+## Code map
+Git hooks (`post-commit`, `post-merge` in `.git/hooks`, local to this computer) refresh the Graphify map in `graphify-out` after every commit or merge on `main`. The result is in `graphify-out/hook.log`.

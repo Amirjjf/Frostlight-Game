@@ -56,6 +56,20 @@ test('every spot is on open, walkable ground', () => {
   }
 });
 
+test('every market stall has a seller behind the counter and two buyers in front of it', () => {
+  for (let i = 1; i <= 6; i++) {
+    const [seller, buyer, second] = ['seller', 'buyer', 'buyer-2'].map((who) => world.spots.get(`square-stall-${i}-${who}`)!);
+    for (const other of [buyer, second]) {
+      const dx = other.position[0] - seller.position[0], dz = other.position[2] - seller.position[2], l = Math.hypot(dx, dz);
+      expect(l, other.id).toBeLessThan(2.5);
+      expect((Math.sin(seller.facing) * dx + Math.cos(seller.facing) * dz) / l, other.id).toBeGreaterThan(0.9);
+      expect((Math.sin(other.facing) * dx + Math.cos(other.facing) * dz) / l, other.id).toBeLessThan(-0.9);
+      // The counter stands between them.
+      expect(Math.min(...[0.3, 0.4, 0.5].map((t) => nearest(seller.position[0] + dx * t, seller.position[2] + dz * t))), other.id).toBeLessThan(0);
+    }
+  }
+});
+
 test('every path is free of colliders', () => {
   for (const [name, points] of world.paths) {
     for (let i = 1; i < points.length; i++) {

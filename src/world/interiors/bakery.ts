@@ -53,7 +53,7 @@ export function bakeryRoom({ materials, random }: WorldInput): InteriorBuild {
   r.lamp(0.7, 2.62, 0.0, '#ffc98a', 4.0, 5.8);
   r.lamp(-2.55, 1.2, -1.9, '#ff8c40', 1.5, 2.6);
   r.lamp(3.2, 1.35, -2.15, '#ffc987', 1.4, 2.8);
-  r.lamp(LANTERN.x, LANTERN.y - 0.15, HALF_DEPTH - 0.5, '#ffb469', 2.1, 5);
+  r.lamp(LANTERN.x, LANTERN.y - 0.15, HALF_DEPTH - 0.5, '#ffb469', 3.6, 6.8);
   r.lamp(BACK_WINDOW.x, 1.75, -3.02, '#6f94ff', 1.0, 2.1);
 
   const { root, tick } = r.finish(materials);

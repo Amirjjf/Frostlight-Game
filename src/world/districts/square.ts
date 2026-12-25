@@ -1,12 +1,15 @@
 import type { Vec3 } from '../../contracts';
 import { steps } from '../kit/math';
-import { arc, beam, box, extrude, lathe } from '../kit/shapes';
+import { arc, beam, box, extrude, lathe, tube } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
-import { BENCH_RING, BENCHES, LOTS, lotPoint, WALKS } from '../layout';
-import { PAINT, PLASTER, ROOF, STONE } from '../palette';
+import { Wash } from '../kit/wash';
+import { BENCH_RING, BENCHES, LOTS, lotPoint, MARKET, WALKS } from '../layout';
+import { IRON, MOODS, PAINT, PARTY_MIX, PLASTER, ROOF, STONE } from '../palette';
 import { greatTree } from '../parts/greatTree';
 import { clods, squareGround } from '../parts/ground';
 import { anchorsOf, house } from '../parts/house';
+import { lightString } from '../parts/houseLights';
+import { market, STALL_PEAK, stringPole } from '../parts/market';
 import { archStones, windowUnit } from '../parts/openings';
 import { bollard, chestnutHut, gardenGate, noticeBoard, treeFence } from '../parts/plaza';
 import { barrel, bench, crate, festoon, gardenFir, gardenShrub, pottedFir, sledge, stoneWall, streetLamp } from '../parts/props';
@@ -20,6 +23,12 @@ import { headingOf } from './row';
 
 /** Point on the plaza by compass angle in degrees (0 is south, towards the Row) and distance from the tree. */
 const polar = (deg: number, r: number): [number, number] => [Math.sin((deg * Math.PI) / 180) * r, Math.cos((deg * Math.PI) / 180) * r];
+
+/** Compass angles of the lamps on the plaza: a wide circle, and a smaller one that lights the ring walk. */
+const OUTER = [22, 58, 112, 135, 180, 222, 248, 302, 338] as const;
+const INNER = [14, 57, 101, 172, 229, 303, 346] as const;
+/** Opening of the tree fence, as half an angle. */
+const FENCE = 8.2, GAP = Math.asin(1.55 / FENCE);
 
 /** Star Square: facades around the plaza, the Great Tree in its fence, swept walks, and things to discover beside them. */
 export function buildSquare(site: Site): void {
@@ -41,6 +50,7 @@ export function buildSquare(site: Site): void {
   lampsAndBenches(props);
   underTheTree(tree);
   besideTheWalks(props);
+  market(props);
   borders(props);
   shovelled(props);
 }
@@ -50,14 +60,14 @@ const post = (site: Site, x: number, z: number, radius: number, half: number) =>
 
 function lampsAndBenches(site: Site): void {
   const { b, data } = site;
-  // A wide circle of double lamps, and single ones nearer the tree that light the ring walk.
-  const outer = [22, 58, 112, 135, 180, 222, 248, 302, 338];
-  outer.forEach((deg, i) => {
+  OUTER.forEach((deg, i) => {
     const [x, z] = polar(deg, 21);
     b.at({ x, z, ry: (deg * Math.PI) / 180 }, () => streetLamp(site, { double: true, wreath: i % 2 === 0, intensity: 24, range: 12, alwaysOn: i % 3 === 0 }));
+    b.use('metal', IRON);
+    tube(b, [[x, 2.9, z], [x, 3.4, z]], 0.02, 6);
     post(site, x, z, 0.18, 1.5);
   });
-  [14, 57, 101, 172, 229, 303, 346].forEach((deg, i) => {
+  INNER.forEach((deg, i) => {
     const [x, z] = polar(deg, 14.5);
     b.at({ x, z, ry: (deg * Math.PI) / 180 + Math.PI }, () => streetLamp(site, { wreath: i % 2 === 0, intensity: 28, range: 11, alwaysOn: i === 0 }));
     post(site, x, z, 0.17, 1.5);
@@ -70,21 +80,36 @@ function lampsAndBenches(site: Site): void {
     // Two friends side by side at the bench nearest to the Row, half turned to each other.
     if (i === 0) for (const s of [-1, 1]) data.spot(`square-bench-pair-${s < 0 ? 1 : 2}`, x - Math.sin(a) * 0.85 + Math.cos(ry) * s * 0.58, z - Math.cos(a) * 0.85 - Math.sin(ry) * s * 0.58, ry - s * 0.45, 'square');
   });
-  // Bulbs from lamp to lamp. The exits stay open to the view.
-  const ring = outer.map((deg): Vec3 => {
-    const [x, z] = polar(deg, 21);
-    return [x, 3.35, z];
+  // Bulbs from lamp to lamp, on the way tied to the gables of the stalls. The exits stay open to the view.
+  const lamp = (deg: number, r: number): Vec3 => {
+    const [x, z] = polar(deg, r);
+    return [x, 3.38, z];
+  };
+  const ring = [
+    ...OUTER.map((deg) => ({ deg, at: lamp(deg, 21) })),
+    ...MARKET.map(({ x, z, ry }) => ({ deg: ((Math.atan2(x, z) * 180) / Math.PI + 360) % 360, at: [x + Math.sin(ry) * 1.28, STALL_PEAK, z + Math.cos(ry) * 1.28] as Vec3 })),
+  ].sort((p, q) => p.deg - q.deg);
+  ring.forEach(({ at: p }, i) => {
+    const q = ring[(i + 1) % ring.length].at, l = Math.hypot(p[0] - q[0], p[2] - q[2]);
+    if (l < 16.5) festoon(site, p, q, Math.min(0.75, l * 0.07), PARTY_MIX, { every: 0.5, size: 0.055 });
   });
-  for (let i = 0; i < ring.length; i++) {
-    const p = ring[i], q = ring[(i + 1) % ring.length];
-    if (Math.hypot(p[0] - q[0], p[2] - q[2]) < 16.5) festoon(site, p, q, 0.75, ['gold', 'amber', 'ruby', 'amber', 'gold', 'amber', 'blue', 'amber', 'gold', 'amber', 'green', 'amber'], { every: 0.55 });
-  }
+  // And like rays towards the tree: from the outer lamps to the inner ones, and on to poles behind the fence.
+  const pole = 3.3, posts = 22;
+  INNER.forEach((deg, i) => {
+    const near = OUTER.reduce((a, c) => (Math.abs(c - deg) < Math.abs(a - deg) ? c : a));
+    const colors = MOODS[[0, 3, 0, 4, 0, 5, 0][i]];
+    festoon(site, lamp(near, 21), lamp(deg, 14.5), 0.42, colors, { every: 0.42, size: 0.052 });
+    const step = (Math.PI * 2 - GAP * 2) / posts, k = Math.min(posts, Math.max(0, Math.round(((deg * Math.PI) / 180 - GAP) / step))), a = GAP + step * k;
+    const x = Math.sin(a) * (FENCE - 0.22), z = Math.cos(a) * (FENCE - 0.22);
+    b.at({ x, z }, () => stringPole(site, pole));
+    festoon(site, lamp(deg, 14.5), [x, pole, z], 0.4, colors, { every: 0.42, size: 0.052 });
+  });
 }
 
 /** Fence and the presents the city has laid under its tree. The way in lies to the south. */
 function underTheTree(site: Site): void {
   const { b, dice, data } = site;
-  treeFence(site, 8.2, Math.asin(1.55 / 8.2));
+  treeFence(site, FENCE, GAP);
   for (const [deg, r, size] of [
     [27, 6.3, 1.0], [38, 7.0, 0.62], [-29, 6.5, 0.86], [-42, 6.2, 0.6], [-37, 7.3, 0.5], [68, 6.5, 0.8], [79, 7.1, 0.5], [104, 6.2, 0.95], [140, 6.8, 0.7], [152, 6.2, 0.9], [185, 6.6, 0.8], [221, 6.2, 1.0], [233, 7.1, 0.6], [262, 6.5, 0.75], [286, 6.6, 0.9], [297, 7.2, 0.5],
   ] as const) {
@@ -207,6 +232,7 @@ function clockTower(site: Site): void {
   const hall = LOTS.find((l) => l.spec.id === 'town-hall')!;
   // The shaft grows out of the cornice below the top storey.
   const w = 4.4, y0 = 8.3, shaft = 17.6, belfry = 21;
+  const wash = new Wash(b, 2.6);
   b.object({ x: hall.x, z: hall.z - w / 2 + 0.85 }, (p) => { p.x += Math.sin(p.y * 0.21) * 0.05; }, () => {
     b.use('plaster', PLASTER.cream);
     box(b, 0, (y0 + shaft) / 2, 0, w, shaft - y0, w, 0.05, 14);
@@ -252,5 +278,19 @@ function clockTower(site: Site): void {
     ledge(belfry, 0.3, 0.16);
     b.at({ y: belfry + 0.2 }, () => coneRoof(site, w / 2 + 0.1, 8.2, ROOF.moss, 5, 20));
     site.lamp(0, shaft + 1, 0, 20, 9);
+    // Large bulbs, because the tower is seen from the whole city: round the ledges and down the spire.
+    for (const [y, grow, mood] of [[13.2, 0.2, 2], [shaft, 0.4, 0], [belfry, 0.3, 2]] as const) {
+      const r = (w + grow + 0.3) / 2 + 0.05;
+      lightString(site, [[-r, y, -r], [-r, y, r], [r, y, r], [r, y, -r], [-r, y, -r]], MOODS[mood], { every: 0.46, size: 0.075, wash, glow: 2.6 });
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.3;
+      const path = [0.05, 0.2, 0.4, 0.6, 0.8, 0.97].map((t): Vec3 => {
+        const r = (w / 2 + 0.1) * (0.02 + 0.98 * t) + 0.16;
+        return [Math.sin(a) * r, belfry + 0.2 + 8.2 * (1 - t) + 0.1, Math.cos(a) * r];
+      });
+      lightString(site, path, MOODS[0], { every: 0.55, size: 0.075, wash, glow: 1.8 });
+    }
   });
+  wash.apply();
 }
