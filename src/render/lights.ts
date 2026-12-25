@@ -1,5 +1,5 @@
 import { Color, DataTexture, PerspectiveCamera, PointLight, RedFormat, Scene, Vector3 } from 'three';
-import type { DistrictId, LampDesc, LightDirector, Vec3 } from '../contracts';
+import type { DistrictId, InteriorBuild, LampDesc, LightDirector, Vec3 } from '../contracts';
 import { createDistricts, districts, lampPower, lampSeed, smooth } from './restoration';
 
 export const limit = 8;
@@ -84,6 +84,23 @@ export class CityLights implements LightDirector {
   // Core aims named cameras after system updates. The view requests the final
   // selection just before drawing, while standalone directors update directly.
   deferred = false;
+  private readonly roomLamps: Lamp[] = [];
+  private room: InteriorBuild | null = null;
+  private snap = false;
+
+  setInterior(room: InteriorBuild | null) {
+    this.room = room;
+    this.roomLamps.length = 0;
+    if (room) {
+      for (const lamp of this.lamps) {
+        if (room.lamps.includes(lamp.desc)) this.roomLamps.push(lamp);
+      }
+    }
+    this.key = null;
+    // Both sides of the fade must have their full lighting on frame one.
+    for (const slot of this.slots) slot.release(1);
+    this.snap = true;
+  }
 
   constructor(private readonly scene: Scene, private readonly camera: PerspectiveCamera) {
     this.permanent.needsUpdate = true;
@@ -114,15 +131,28 @@ export class CityLights implements LightDirector {
     if (!this.deferred) this.place(dt);
   }
 
-  place(dt: number) {
-    for (let i = 0; i < this.lamps.length; i++) {
-      const lamp = this.lamps[i];
+  place(dt: number, fire = 1) {
+    const sources = this.room ? this.roomLamps : this.lamps;
+    for (let i = 0; i < sources.length; i++) {
+      const lamp = sources[i];
       const desc = lamp.desc;
       lamp.power = lampPower(lamp.seed, this.waves[desc.district].value.at(desc.position), desc.alwaysOn);
     }
-    selectLamps(this.lamps, this.camera.position, this.best);
+    if (this.room) {
+      const origin = this.room.fire;
+      for (let i = 0; i < sources.length; i++) {
+        const lamp = sources[i], p = lamp.desc.position;
+        const dx = p[0] - origin[0], dy = p[1] - origin[1], dz = p[2] - origin[2];
+        const r2 = dx * dx + dy * dy + dz * dz;
+        // Keep the firebox bright, but move most of the broad spill to
+        // the shadowed source. The other lamps stay steady.
+        if (r2 < 1.1) lamp.power *= fire * (r2 < 0.18 ? 1.18 : 0.24);
+      }
+    }
+    selectLamps(sources, this.camera.position, this.best);
     // Frozen debug views must converge without advancing the simulation.
-    const step = dt === 0 ? 1 : dt / 0.32;
+    const step = this.snap || dt === 0 ? 1 : dt / 0.32;
+    this.snap = false;
     for (let i = 0; i < limit; i++) {
       const slot = this.slots[i];
       if (slot.lamp && this.best.includes(slot.lamp)) slot.illuminate(slot.lamp, step);
@@ -150,7 +180,8 @@ export class CityLights implements LightDirector {
       slot.light.removeFromParent();
       slot.light.dispose();
     }
-    this.lamps.length = this.best.length = 0;
+    this.lamps.length = this.best.length = this.roomLamps.length = 0;
+    this.room = null;
     this.key = null;
     this.permanent.dispose();
   }

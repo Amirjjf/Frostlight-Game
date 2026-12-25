@@ -1,4 +1,5 @@
-import { MeshStandardMaterial, ShaderChunk, Uniform } from 'three';
+import { MeshStandardMaterial, ShaderChunk, Uniform, Vector4 } from 'three';
+import { withFire } from '../render/moon';
 import type { MaterialLibrary } from '../contracts';
 import { WinterMaterials } from '../render/materials';
 import { createTile } from '../render/tiles';
@@ -6,7 +7,7 @@ import { Finish } from './sculpt';
 
 // Keep the direction of lamplight beyond the hard range of the street
 // lights. Blend near ties and follow slot fades so the key never flips.
-const townLight = ShaderChunk.lights_fragment_begin.replace(
+const townLight = withFire(ShaderChunk.lights_fragment_begin).replace(
   'getPointLightInfo( pointLight, geometryPosition, directLight );',
   /* glsl */ `$&
     {
@@ -35,6 +36,7 @@ export function makeMaterial(library: MaterialLibrary, hero = false) {
   const varyings = 'varying vec2 clothUv; varying float cheekLight; flat varying int grainType;\n';
   material.onBeforeCompile = shader => {
     shader.uniforms.wetness = wetness;
+    shader.uniforms.hearth = tiles?.hearth ?? new Uniform(new Vector4(0, 0, 0, 0));
     shader.uniforms.crust = new Uniform(snow);
     shader.uniforms.stitch = new Uniform(knit);
     shader.uniforms.wood = new Uniform(wood);
@@ -46,7 +48,7 @@ export function makeMaterial(library: MaterialLibrary, hero = false) {
         // Bind-space mask follows the head through turns and nods.
         cheekLight = smoothstep(0.69, 0.86, position.y) * smoothstep(-0.15, 0.23, position.z);
       `);
-    shader.fragmentShader = varyings + 'uniform sampler2D crust, stitch, wood; uniform float wetness;\n' + shader.fragmentShader
+    shader.fragmentShader = varyings + 'uniform vec4 hearth; uniform sampler2D crust, stitch, wood; uniform float wetness;\n' + shader.fragmentShader
       .replace('#include <lights_fragment_begin>', 'vec4 windowKey = vec4(0.0);\n' + townLight)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         #include <normal_fragment_maps>
@@ -100,6 +102,13 @@ export function makeMaterial(library: MaterialLibrary, hero = false) {
           float sole = smoothstep(0.0, 0.15, clothUv.y);
           vec3 bounce = vec3(0.044, 0.067, 0.125) * (0.72 + 0.51 * nearby + 0.42 * cheekLight);
           bounce += vec3(0.13, 0.25, 0.42) * rim * rim * rim;
+          if (hearth.w > 0.0) {
+            bounce = vec3(0.153, 0.139, 0.152) * (0.76 + 0.5 * cheekLight)
+              + vec3(0.58, 0.39, 0.18) * rim * rim * rim;
+            vec3 fire = (viewMatrix * hearth).xyz + vViewPosition;
+            float edge = max(0.0, dot(nonPerturbedNormal, normalize(fire)) + rim - 0.5);
+            bounce += vec3(1.0, 0.55, 0.18) * edge * edge / (1.3 + dot(fire, fire));
+          }
           outgoingLight += dye * bounce;
           outgoingLight.r += max(0.0, dye.r - dye.g) * (0.18 + 0.19 * nearby);
           outgoingLight *= mix(vec3(0.55, 0.63, 0.74), vec3(1.0), sole);
