@@ -1,16 +1,15 @@
 /**
- * The neighbours who fill the square and the middle of the Row: a chestnut seller, a parcel courier, and, once
- * the square has its light back, three carollers and an old couple on a bench. Their places come from the
- * world's spots, with the same numbers to fall back on.
+ * The neighbours who were here before the errands: a chestnut seller, a parcel courier, three carollers who sing
+ * from the first evening, and an old couple who come to their bench once the square has its light back. Their
+ * places come from the world's spots, with the same numbers to fall back on.
  */
 import type { Speech } from '../quests/lines';
 import type { WorldBuild } from '../contracts';
+import type { Board } from './board';
 import type { CastMember } from './cast';
 import type { Task } from './folk';
+import { at, AURORA, busy, carry, eye, gestures, go, PARCEL_DOOR, PARCEL_POST, PARCEL_STEP, stay, toward } from './places';
 import type { Point } from './steering';
-
-const at = (x: number, z: number): Point => ({ x, z });
-const go = (...points: Point[]): Task => ({ go: points });
 
 interface Place extends Point {
   facing: number;
@@ -33,12 +32,11 @@ const lines = (...each: string[]): readonly Speech[] => each.map((line) => [line
 interface Singer {
   id: string;
   name: string;
+  greeting: string;
   spot: number;
   fallback: readonly [number, number, number];
   look: CastMember['look'];
   gestures: NonNullable<Extract<Task, { do: string }>['gestures']>;
-  /** Where they come from, a step behind one another. */
-  from: Point;
   lines: readonly Speech[];
 }
 
@@ -46,31 +44,31 @@ const SINGERS: readonly Singer[] = [
   {
     id: 'holly',
     name: 'Holly Berrywell',
+    greeting: 'Holly',
     spot: 1,
     fallback: [-6.1, 18.9, 0.62],
     look: { height: 1.36, roundness: 0.7, hat: 'bonnet', hatColor: '#B3262E', wrap: 'shawl', wrapColor: '#1F5B43', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8', prop: 'lantern' },
     gestures: ['talk', 'talk', 'nod'],
-    from: at(-9.6, 26.4),
     lines: lines('Shh. This is the quiet verse. All our verses are quiet.', 'The snow does the music. We only do the faces.', 'Stay for the next one. It looks much like this one.'),
   },
   {
     id: 'bellamy',
     name: 'Mr. Bellamy',
+    greeting: 'Bellamy',
     spot: 2,
     fallback: [-5.0, 18.25, 0.42],
     look: { height: 1.6, roundness: 0.3, hat: 'tophat', hatColor: '#4A2F22', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#1F5B43' },
     gestures: ['talk', 'cheer', 'talk', 'wave'],
-    from: at(-10.7, 27.6),
     lines: lines('I conduct. Mostly I wave my mittens and hope.', 'A tree that tall deserves a very long note.'),
   },
   {
     id: 'ivy',
     name: 'Ivy',
+    greeting: 'Ivy',
     spot: 3,
     fallback: [-3.8, 17.95, 0.2],
     look: { height: 1.14, roundness: 0.65, hat: 'pompom', hatColor: '#E2B04A', wrap: 'scarf', wrapColor: '#3F7C76', wrapAccent: '#EFE3C8', mittenColor: '#6B3A4A', prop: 'lantern' },
     gestures: ['talk', 'talk', 'cheer'],
-    from: at(-11.8, 28.8),
     lines: lines('I know all the words. I am saving them.', 'My lantern sings tenor. You cannot hear it either.'),
   },
 ];
@@ -84,6 +82,8 @@ function caroller(spots: WorldBuild['spots'], singer: Singer): CastMember {
   return {
     id: singer.id,
     name: singer.name,
+    greeting: singer.greeting,
+    busy: true,
     height: singer.look.height,
     speed: 0.95,
     home,
@@ -91,18 +91,15 @@ function caroller(spots: WorldBuild['spots'], singer: Singer): CastMember {
     mood: 'happy',
     look: singer.look,
     lines: singer.lines,
-    arrives: [singer.from, at(-7.2, 24.4), home],
     routine: [
-      {
-        do: 'stand',
-        time: [20, 30],
+      stay(20, 30, {
         heading: post.facing,
         // Chin up, to the back row.
         look: [home.x + Math.sin(post.facing) * 4, 2.3, home.z + Math.cos(post.facing) * 4],
         gestures: singer.gestures,
-        every: 1.9,
+        every: 1.6,
         sweep: 0.14,
-      },
+      }),
     ],
   };
 }
@@ -120,13 +117,13 @@ function couple(spots: WorldBuild['spots']): CastMember[] {
   const bench = local(at((a.x + b.x) / 2, (a.z + b.z) / 2), turn, 0, -0.85);
   const seats = [local(bench, turn, -0.43, 0.06), local(bench, turn, 0.43, 0.06)] as const;
 
-  const sitter = (side: 0 | 1, rest: Pick<CastMember, 'id' | 'name' | 'look' | 'lines'>, spot: Place, from: Point, gestures: Singer['gestures']): CastMember => {
+  const sitter = (side: 0 | 1, rest: Pick<CastMember, 'id' | 'name' | 'greeting' | 'look' | 'lines'>, spot: Place, from: Point, routine: (other: Point) => Task[]): CastMember => {
     const home = seats[side];
-    const other = seats[side ? 0 : 1];
     // Half turned to each other.
     const heading = turn + (side ? -0.32 : 0.32);
     return {
       ...rest,
+      busy: true,
       height: rest.look.height,
       speed: 0.7,
       home,
@@ -134,12 +131,8 @@ function couple(spots: WorldBuild['spots']): CastMember[] {
       perch: SEAT,
       mood: 'happy',
       // In from the south, and round to the front of the bench.
-      arrives: [from, at(9.2, 23.5), at(9, 18), at(6.2, 13.8), at(spot.x + Math.sin(turn) * 1.6, spot.z + Math.cos(turn) * 1.6), at(spot.x, spot.z)],
-      routine: [
-        { do: 'stand', time: [9, 14], look: [other.x, 1.2, other.z], gestures },
-        // Both of them look up at the tree now and then.
-        { do: 'stand', time: [5, 8], look: [0, 9, 0], gestures: ['think', 'nod'] },
-      ],
+      arrives: [from, at(9.2, 23.5), at(9, 18), at(7.0, 13.75), at(spot.x + Math.sin(turn) * 1.6, spot.z + Math.cos(turn) * 1.6), at(spot.x, spot.z)],
+      routine: routine(seats[side ? 0 : 1]),
     };
   };
 
@@ -147,15 +140,24 @@ function couple(spots: WorldBuild['spots']): CastMember[] {
     sitter(0, {
       id: 'fennel',
       name: 'Grandpa Fennel',
+      greeting: 'Fennel',
       look: { height: 1.3, roundness: 0.75, hat: 'earmuffs', hatColor: '#1F5B43', wrap: 'scarf', wrapColor: '#B9695E', wrapAccent: '#EFE3C8', mittenColor: '#4A2F22' },
       lines: lines('Sixty winters on this bench. It has not improved.', 'We came for the tree. We stay because standing up is work.'),
-    }, a, at(9.4, 27.6), ['talk', 'point', 'nod']),
+    }, a, at(9.4, 27.6), (other) => [
+      // Chestnuts, shared with a great deal of pointing.
+      stay(7, 9, { hold: 'cone', look: eye(other, 1.2), gestures: gestures('talk', 'nod') }),
+      stay(4, 6, { hold: null, look: AURORA, gestures: gestures('point', 'think') }),
+    ]),
     sitter(1, {
       id: 'sage',
       name: 'Granny Sage',
+      greeting: 'Sage',
       look: { height: 1.2, roundness: 0.85, hat: 'bonnet', hatColor: '#5E7391', wrap: 'shawl', wrapColor: '#E2B04A', wrapAccent: '#6B3A4A', mittenColor: '#5E7391', prop: 'mug' },
       lines: lines('He says the tree was taller once. He was shorter once.', 'Sit a while, dear. Well. Stand a while, dear.'),
-    }, b, at(9.9, 29), ['work', 'nod', 'talk']),
+    }, b, at(9.9, 29), (other) => [
+      stay(7, 9, { look: eye(other, 1.2), gestures: gestures('work', 'nod', 'talk') }),
+      stay(4, 6, { look: AURORA, gestures: gestures('think', 'nod') }),
+    ]),
   ];
 }
 
@@ -184,6 +186,8 @@ function seller({ centre, turn, counter }: Hut): CastMember {
   return {
     id: 'conker',
     name: 'Old Conker',
+    greeting: 'Conker',
+    busy: true,
     height: 1.42,
     speed: 0.6,
     home,
@@ -193,9 +197,9 @@ function seller({ centre, turn, counter }: Hut): CastMember {
     lines: lines('Hot chestnuts! Do not hold them too long. You are snow.', 'I roast them, I sell them, I stand well back.', 'One paper cone, very warm. Carry it at arm’s length.'),
     routine: [
       // Calling to whoever is at the counter or passing, then a step along to shake the pan.
-      { do: 'stand', time: [8, 12], heading: turn + 0.6, look: [counter.x, 1.2, counter.z], gestures: ['talk', 'wave', 'nod'] },
+      stay(6, 8, { heading: turn + 0.6, look: [counter.x, 1.2, counter.z], gestures: gestures('talk', 'wave', 'nod') }),
       go(pan),
-      { do: 'work', time: [5, 8], heading: turn + Math.PI - 0.6, gestures: ['work'] },
+      busy(4, 6, { heading: turn + Math.PI - 0.6, gestures: gestures('work') }),
       go(home),
     ],
   };
@@ -203,37 +207,38 @@ function seller({ centre, turn, counter }: Hut): CastMember {
 
 // ---------------------------------------------------------------- the courier
 
-/**
- * Parcels between the toyshop and the square, up and down the middle of the Row, with chestnuts on the way. The
- * first leg goes north, so that there is soon a customer at the hut.
- */
-function courier({ beside }: Hut): CastMember {
-  const home = at(0.3, 54.5);
-  const stall = at(beside.x, beside.z);
-  const toyshop = at(-5.33, 70.04);
+/** A parcel off the post cart, a knock, a hand-over, a wave, and back for the next. */
+function courier(board: Board): CastMember {
+  const cart = at(-1.36, 48.6);
+  const pick = at(-0.15, 49.05);
+  const door = toward(PARCEL_STEP, PARCEL_DOOR);
+  const back = toward(PARCEL_POST, PARCEL_STEP);
   return {
     id: 'posy',
     name: 'Posy Pennyfarthing',
-    height: 1.34,
-    speed: 1.15,
-    home,
-    heading: 0,
+    greeting: 'Posy',
     greets: true,
+    busy: true,
+    height: 1.34,
+    speed: 1.05,
+    home: pick,
+    heading: toward(pick, cart),
     mood: 'happy',
-    look: { height: 1.34, roundness: 0.55, hat: 'beret', hatColor: '#1F5B43', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#6B3A4A', mittenColor: '#B3262E', prop: 'parcel' },
+    look: { height: 1.34, roundness: 0.55, hat: 'postal', hatColor: '#1F5B43', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#6B3A4A', mittenColor: '#B3262E' },
     lines: lines('Special delivery. Very special. I have forgotten for whom.', 'Up the Row, down the Row. My base is wearing thin.'),
     routine: [
-      { do: 'stand', time: [3, 4], heading: 0, gestures: ['wave'] },
-      go(at(0, 50), at(0, 47.4), at(-0.4, 42), at(0.3, 37), at(-0.6, 31), at(-1.2, 27), at(-1.2, 24.1), at(-3.6, 24.1), at(-7, 23.2), stall),
-      { do: 'stand', time: [40, 55], heading: beside.facing, gestures: ['talk', 'nod', 'think', 'nod'] },
-      go(at(-7, 23.2), at(-3.6, 24.1), at(-1.2, 24.1), at(-1.2, 27), at(-0.6, 31), at(0.3, 37), at(-0.4, 42), at(0, 47.4), at(0, 50), at(-0.7, 58.5), at(-2, 64.5), at(-3.4, 69), toyshop),
-      { do: 'stand', time: [5, 7], heading: 4.59, look: [-6.8, 1.3, 69.8], gestures: ['point', 'nod'] },
-      go(at(-3.4, 69), at(-2, 64.5), at(-0.7, 58.5), home),
+      busy(2, 2.4, { hold: null, heading: toward(pick, cart), look: eye(cart, 0.8), gestures: gestures('pickup') }),
+      carry({ hold: 'parcel' }, at(0.15, 52), at(0.4, 56.5), at(2.0, 60.6), PARCEL_STEP),
+      stay(2.2, 2.4, { pose: 'knock', heading: door }),
+      go(PARCEL_POST),
+      stay(0.3, 0.4, { heading: back, look: eye(PARCEL_DOOR, 1), start: () => board.raise('knock'), until: () => board.take('answered'), patience: 14 }),
+      stay(1.2, 1.3, { pose: 'offer', heading: back, look: eye(PARCEL_STEP, 1), end: () => board.raise('given') }),
+      stay(2.4, 2.8, { hold: null, heading: back, look: eye(PARCEL_STEP, 1), gestures: gestures('wave', 'nod') }),
+      go(at(2.0, 60.6), at(0.4, 56.5), at(0.15, 52), pick),
     ],
   };
 }
 
-export function neighbours(spots: WorldBuild['spots']): CastMember[] {
-  const stall = hut(spots);
-  return [seller(stall), courier(stall), ...SINGERS.map((singer) => caroller(spots, singer)), ...couple(spots)];
+export function neighbours(spots: WorldBuild['spots'], board: Board): CastMember[] {
+  return [seller(hut(spots)), courier(board), ...SINGERS.map((singer) => caroller(spots, singer)), ...couple(spots)];
 }

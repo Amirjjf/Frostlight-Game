@@ -11,7 +11,7 @@ export function mingle(folk: readonly Folk[], pip: { x: number; z: number } | nu
       const a = folk[i]!;
       const b = folk[j]!;
       const distance = Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
-      if (distance > GREET_RANGE) continue;
+      if (distance > GREET_RANGE || a.hidden || b.hidden) continue;
       // Nobody starts a chat over Pip's head.
       const busy = pip !== null && Math.hypot(pip.x - a.position.x, pip.z - a.position.z) < 3;
       if (distance <= CHAT_RANGE && !busy && a.canChat && b.canChat) {
@@ -20,8 +20,8 @@ export function mingle(folk: readonly Folk[], pip: { x: number; z: number } | nu
         b.startChat(a, seconds, false);
         continue;
       }
-      a.greet();
-      b.greet();
+      a.greet(b.config.greeting);
+      b.greet(a.config.greeting);
     }
   }
 }

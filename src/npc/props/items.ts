@@ -1,0 +1,208 @@
+/**
+ * What people carry: real little models that sit between their mittens and move with them. One geometry for each
+ * thing, shared by whoever holds it.
+ */
+import {
+  BoxGeometry, type BufferGeometry, CapsuleGeometry, ConeGeometry, CylinderGeometry, IcosahedronGeometry, Mesh,
+  MeshBasicMaterial, SphereGeometry, TorusGeometry, Vector3,
+} from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { MaterialLibrary } from '../../contracts';
+import type { Item, Pose } from '../board';
+import type { Arms } from '../pose';
+import { createShape, type Shape } from './build';
+
+const WOOD = '#8a5a34';
+const DARK_WOOD = '#5a3a26';
+const BRASS = '#d9a24a';
+const CRUST = '#dd9a48';
+const CRUMB = '#ffe0a0';
+const RED = '#b3262e';
+const CREAM = '#f3e6c6';
+
+/** A loaf lying along x, with its cuts. */
+export function loaf(shape: Shape, x: number, y: number, z: number, size = 1, turn = 0): void {
+  shape.add(new CapsuleGeometry(0.052 * size, 0.1 * size, 5, 10), CRUST, { at: [x, y, z], turn: [0, turn, Math.PI / 2], scale: [1, 1, 1.1] });
+  for (const i of [-1, 0, 1]) {
+    shape.add(new SphereGeometry(0.02 * size, 8, 6), CRUMB, {
+      at: [x + Math.cos(turn) * i * 0.052 * size, y + 0.047 * size, z - Math.sin(turn) * i * 0.052 * size], turn: [0, turn + 0.7, 0], scale: [0.55, 0.5, 2],
+    });
+  }
+}
+
+/** A round bauble with its brass cap. */
+export function bauble(shape: Shape, tint: string, x: number, y: number, z: number, radius = 0.07): void {
+  shape.add(new SphereGeometry(radius, 14, 10), tint, { at: [x, y, z] });
+  shape.add(new CylinderGeometry(radius * 0.3, radius * 0.3, radius * 0.35, 8), BRASS, { at: [x, y + radius, z] });
+}
+
+/** A knitted hat for a snowman, its brim at the origin. */
+export function hat(shape: Shape, size = 1): void {
+  shape.add(new SphereGeometry(0.13 * size, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), RED, { scale: [1, 1.15, 1] });
+  shape.add(new TorusGeometry(0.128 * size, 0.032 * size, 8, 20), CREAM, { turn: [Math.PI / 2, 0, 0] });
+  shape.add(new IcosahedronGeometry(0.045 * size, 2), CREAM, { at: [0, 0.165 * size, 0] });
+}
+
+const DRAW: Record<Item, (shape: Shape) => void> = {
+  tray(s) {
+    s.add(new RoundedBoxGeometry(0.56, 0.028, 0.3, 2, 0.012), WOOD);
+    for (const z of [-0.15, 0.15]) s.add(new RoundedBoxGeometry(0.56, 0.05, 0.022, 2, 0.008), DARK_WOOD, { at: [0, 0.022, z] });
+    for (const x of [-0.28, 0.28]) s.add(new RoundedBoxGeometry(0.022, 0.06, 0.3, 2, 0.008), DARK_WOOD, { at: [x, 0.028, 0] });
+    loaf(s, -0.16, 0.07, 0.01, 1, 1.4);
+    loaf(s, 0.02, 0.07, -0.02, 1.05, 1.7);
+    loaf(s, 0.18, 0.07, 0.02, 0.95, 1.5);
+    loaf(s, -0.06, 0.13, 0, 0.8, 0.2);
+  },
+  loaf: (s) => loaf(s, 0, 0, 0, 1.55, 0.35),
+  mug(s) {
+    s.add(new CylinderGeometry(0.066, 0.056, 0.12, 16), RED);
+    s.add(new TorusGeometry(0.066, 0.01, 8, 20), CREAM, { at: [0, 0.06, 0], turn: [Math.PI / 2, 0, 0] });
+    s.add(new CylinderGeometry(0.058, 0.058, 0.006, 16), '#4a241c', { at: [0, 0.062, 0] });
+    s.add(new TorusGeometry(0.034, 0.012, 8, 14), RED, { at: [0.072, 0, 0] });
+  },
+  cone(s) {
+    s.add(new ConeGeometry(0.075, 0.19, 12, 1, true), '#e8d3a2', { turn: [Math.PI, 0, 0] });
+    s.add(new TorusGeometry(0.058, 0.012, 6, 18), RED, { at: [0, 0.05, 0], turn: [Math.PI / 2, 0, 0] });
+    for (const [x, y, z] of [[0, 0.11, 0], [0.04, 0.095, 0.015], [-0.038, 0.095, -0.012], [0.005, 0.098, -0.042], [-0.008, 0.096, 0.042]] as const) {
+      s.add(new IcosahedronGeometry(0.031, 1), '#7a4326', { at: [x, y, z] });
+    }
+  },
+  parcel(s) {
+    s.add(new RoundedBoxGeometry(0.29, 0.21, 0.23, 2, 0.02), '#2f7a5e');
+    s.add(new BoxGeometry(0.046, 0.216, 0.236), BRASS);
+    s.add(new BoxGeometry(0.296, 0.04, 0.236), BRASS);
+    for (const side of [-1, 1]) s.add(new TorusGeometry(0.038, 0.014, 6, 14), BRASS, { at: [side * 0.038, 0.13, 0], turn: [0.3, 0, side * 0.5] });
+  },
+  bauble: (s) => bauble(s, '#ff3b4e', 0, 0, 0, 0.082),
+  shovel(s) {
+    s.tube([[0, 0, -0.14], [0, 0, 0.2], [0, 0, 0.52]], 0.022, WOOD, 4);
+    s.tube([[-0.06, 0, -0.14], [0.06, 0, -0.14]], 0.022, WOOD, 2);
+    s.add(new RoundedBoxGeometry(0.28, 0.028, 0.22, 2, 0.01), '#7d8da8', { at: [0, -0.01, 0.62] });
+    s.add(new RoundedBoxGeometry(0.28, 0.07, 0.024, 2, 0.008), '#7d8da8', { at: [0, 0.015, 0.515] });
+    s.add(new IcosahedronGeometry(0.1, 2), '#e9f0fa', { at: [0, 0.02, 0.64], scale: [1.25, 0.55, 0.95] });
+  },
+  pole(s) {
+    s.tube([[0, -0.42, 0], [0, 0.6, 0], [0, 1.68, 0]], 0.022, DARK_WOOD, 4);
+    s.add(new CylinderGeometry(0.04, 0.028, 0.09, 10), BRASS, { at: [0, 1.72, 0] });
+    s.add(new TorusGeometry(0.03, 0.008, 6, 12), BRASS, { at: [0, 0.14, 0], turn: [Math.PI / 2, 0, 0] });
+    s.add(new SphereGeometry(0.03, 8, 6), BRASS, { at: [0, -0.43, 0] });
+  },
+  snowball: (s) => void s.add(new IcosahedronGeometry(0.075, 2), '#eef4ff'),
+  hat: (s) => hat(s, 1),
+};
+
+export interface Held {
+  /** Shows what is in the hands, or nothing, and keeps it between the mittens. */
+  update(item: Item | null, pose: Pose | null, time: number): void;
+  dispose(): void;
+}
+
+export function createItems(materials: MaterialLibrary) {
+  const paint = materials.surface('paint', { color: '#ffffff', vertexColors: true });
+  const geometries = new Map<Item, BufferGeometry>();
+  /** Bright enough to bloom: the taper at the end of the pole. */
+  const flame = new MeshBasicMaterial({ color: '#ffb65c' });
+  flame.color.multiplyScalar(3.2);
+  const spark = new SphereGeometry(0.05, 10, 8);
+
+  const geometry = (item: Item) => {
+    let found = geometries.get(item);
+    if (!found) {
+      const shape = createShape();
+      DRAW[item](shape);
+      geometries.set(item, (found = shape.build()));
+    }
+    return found;
+  };
+
+  const direction = new Vector3();
+  const forward = new Vector3(0, 0, 1);
+  const up = new Vector3(0, 1, 0);
+
+  /** Places one thing by the hands, in the frame of the chest, or of the throwing mitten for a snowball. */
+  const place = (mesh: Mesh, item: Item, pose: Pose | null, arms: Arms, time: number) => {
+    const { left, right } = arms;
+    const { position, quaternion } = mesh;
+    switch (item) {
+      case 'tray':
+      case 'hat':
+        position.addVectors(left.at, right.at).multiplyScalar(0.5);
+        position.z += 0.07;
+        position.y += 0.035;
+        break;
+      case 'parcel':
+        if (pose === 'knock') position.copy(left.at).setZ(left.at.z + 0.08);
+        else position.addVectors(left.at, right.at).multiplyScalar(0.5).setZ(right.at.z + 0.08);
+        position.y += 0.08;
+        break;
+      case 'shovel':
+        if (pose === 'rest') {
+          position.copy(right.at).setY(right.at.y - 0.1);
+          direction.set(0.08, -1, 0.12).normalize();
+        } else {
+          position.copy(right.at);
+          direction.subVectors(left.at, right.at).normalize();
+        }
+        quaternion.setFromUnitVectors(forward, direction);
+        break;
+      case 'pole':
+        position.copy(left.at);
+        // Upright on the way; leant to the lamp when there.
+        if (pose === 'reach') direction.set(0.14, 1, 0.34 + 0.02 * Math.sin(time * 5)).normalize();
+        else direction.set(-0.05, 1, 0.05).normalize();
+        quaternion.setFromUnitVectors(up, direction);
+        break;
+      case 'snowball':
+        break;
+      default:
+        position.copy(right.at);
+        position.x -= 0.02;
+        position.y += item === 'mug' ? 0.02 : 0.06;
+        position.z += 0.09;
+    }
+  };
+
+  return {
+    /** Meshes for the things one person will ever hold. */
+    give(arms: Arms, items: Iterable<Item>): Held {
+      const meshes = new Map<Item, Mesh>();
+      for (const item of items) {
+        const mesh = new Mesh(geometry(item), paint);
+        mesh.name = `held-${item}`;
+        mesh.receiveShadow = true;
+        mesh.visible = false;
+        if (item === 'snowball') {
+          mesh.position.set(-0.084, 0.064, 0.018);
+          arms.left.hand.add(mesh);
+        } else arms.chest.add(mesh);
+        if (item === 'pole') {
+          const light = new Mesh(spark, flame);
+          light.position.y = 1.8;
+          light.scale.set(0.8, 1.35, 0.8);
+          mesh.add(light);
+        }
+        meshes.set(item, mesh);
+      }
+      let shown: Mesh | null = null;
+      return {
+        update(item, pose, time) {
+          const next = item ? (meshes.get(item) ?? null) : null;
+          if (next !== shown) {
+            if (shown) shown.visible = false;
+            if (next) next.visible = true;
+            shown = next;
+          }
+          if (next) place(next, item!, pose, arms, time);
+        },
+        dispose() {
+          for (const mesh of meshes.values()) mesh.removeFromParent();
+        },
+      };
+    },
+    dispose() {
+      for (const each of geometries.values()) each.dispose();
+      spark.dispose();
+      flame.dispose();
+    },
+  };
+}
