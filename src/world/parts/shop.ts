@@ -1,10 +1,10 @@
 import type { Vec3 } from '../../contracts';
-import { NEAR, type Builder } from '../kit/builder';
-import type { Dice } from '../kit/math';
-import { arc, ball, beam, box, curve, lathe, pad, tube } from '../kit/shapes';
+import { NEAR } from '../kit/builder';
+import { arc, ball, bar, beam, box, curve, lathe, pad, tube } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
 import { BRASS, PAINT, WOOD } from '../palette';
 import type { Site } from '../site';
+import { bakeryGoods, frostCorner, tableBread } from './bakery';
 import { bow, garland, swags } from './greenery';
 import { lanternBody } from './openings';
 import { pictogram } from './signs';
@@ -76,6 +76,18 @@ export function shopWindow(site: Site, s: ShopWindowStyle): void {
   box(b, 0, top - 0.02, front - 0.02, w, 0.07, 0.09, 0.014);
   b.at({ y: base + 0.06, z: front + 0.015 }, () => snowPad(b, w - 0.05, 0.08, 0.055, { step: 0.3, rough: 0.8, seed: dice.next() * 9, over: 0.03 }));
 
+  // The edge of each pane catches the street, and frost grows out of its lower corners.
+  b.only(NEAR, () => {
+    const y0 = base + 0.065, y1 = top - 0.485, z = front - 0.024;
+    for (let i = 0; i < posts; i++) {
+      const x0 = -half + (w * i) / posts + (i % 2 ? 0.018 : 0.031), x1 = -half + (w * (i + 1)) / posts - (i % 2 ? 0.031 : 0.018);
+      b.use('glass', '#c4d6ea');
+      bar(b, x0 + 0.005, y0, x0 + 0.005, y1, 0.01, z - 0.004, z);
+      bar(b, x0, y1 - 0.004, x1, y1 - 0.004, 0.008, z - 0.004, z);
+      for (const [x, side] of [[x0, 1], [x1, -1]] as const) if (dice.chance(0.8)) frostCorner(b, dice, x, y0, z + 0.004, side, 1, dice.range(0.09, 0.2));
+    }
+  });
+
   goods(site, s.kind, w - 0.2, base + 0.01, -0.06);
 
   // Fascia and cornice.
@@ -91,7 +103,7 @@ export function shopWindow(site: Site, s: ShopWindowStyle): void {
   if (s.awning) awning(site, w + 0.3, h - 0.42, front + 0.06, s.awning);
   else if (s.garland) swags(site, -half, half, h - 0.12, front + 0.13, Math.max(2, Math.round(w / 1.1)), 0.2);
   // Light spilling from the display.
-  site.lamp(0, 1.9, front + 0.8, 7, 5.5);
+  site.displayLight(0, 1.9, front + 0.8, deep, { intensity: 7, range: 5.5 });
 }
 
 /** Striped cloth awning sagging between its ribs, scalloped, with snow lying on it. */
@@ -154,23 +166,9 @@ function goods(site: Site, kind: ShopKind, w: number, y: number, z: number): voi
     const n = Math.max(1, Math.floor(w / every));
     for (let i = 0; i < n; i++) draw(-w / 2 + (w * (i + 0.5)) / n + dice.spread(0.02), i);
   };
-  const shelf = (sy: number) => {
-    b.use('planks', WOOD.pale);
-    box(b, 0, sy, z - 0.12, w, 0.035, 0.24, 0.008);
-  };
   switch (kind) {
     case 'bakery':
-      shelf(y + 0.52);
-      along(0.34, (x, i) => {
-        if (i % 3 === 0) bun(b, dice, x, y, z, 0.15);
-        else b.at({ x, y, z, ry: dice.range(0.05, 0.45) }, () => loaf(b, dice, 0.34, 0.085));
-      });
-      along(0.42, (x, i) => {
-        if (i % 2) b.at({ x, y: y + 0.72, z: z - 0.1, s: 0.17 }, () => pictogram(site, 'pretzel', '#a8642e'));
-        else {
-          b.at({ x, y: y + 0.54, z: z - 0.1 }, () => cupcake(b, i % 4 ? '#e8c9c0' : PAINT.cream));
-        }
-      });
+      bakeryGoods(site, w, y, z);
       break;
     case 'candles':
       along(0.2, (x, i) => {
@@ -244,41 +242,6 @@ function goods(site: Site, kind: ShopKind, w: number, y: number, z: number): voi
   bow(b, 0, y + 1.17, z + 0.29, 0.15);
 }
 
-/** Oval loaf along X, floured, with three slanting cuts. */
-function loaf(b: Builder, dice: Dice, length: number, r: number): void {
-  const h = length / 2;
-  b.use('plaster', dice.pick(['#c98d4e', '#b9783c', '#d09a58']), dice.range(0.95, 1.2));
-  b.at({ y: r * 0.82 }, () => tube(b, Array.from({ length: 11 }, (_, i) => [-h + (length * i) / 10, 0.01 * Math.sin((i / 10) * Math.PI), 0] as const), (t) => r * Math.max(0.12, Math.sin((0.04 + t * 0.92) * Math.PI)) ** 0.55, 12));
-  b.use('paint', '#ecd3a2');
-  for (const k of [-1, 0, 1]) {
-    const x = k * length * 0.2;
-    tube(b, curve([[x - 0.035, r * 1.55, r * 0.62], [x, r * 1.84, 0.01], [x + 0.03, r * 1.6, -r * 0.55]], 2), (t) => 0.004 + 0.009 * Math.sin(t * Math.PI), 4);
-  }
-}
-
-/** Round country loaf with a cross cut. */
-function bun(b: Builder, dice: Dice, x: number, y: number, z: number, r: number): void {
-  b.use('plaster', dice.pick(['#b9783c', '#c58646']), dice.range(0.95, 1.2));
-  ball(b, x, y + r * 0.7, z, r, 20, 12, 0.72);
-  b.use('paint', '#ecd3a2');
-  const top = (t: number): number => y + r * 0.7 + Math.sqrt(Math.max(0, 1 - t * t * 0.42)) * r * 0.72;
-  for (const turn of [0.5, 0.5 + Math.PI / 2]) {
-    const c = Math.cos(turn), s = Math.sin(turn);
-    tube(b, [-1, -0.6, 0, 0.6, 1].map((t) => [x + c * t * r * 0.65, top(t), z + s * t * r * 0.65] as const), (t) => 0.003 + 0.009 * Math.sin(t * Math.PI), 6);
-  }
-}
-
-/** Cupcake in a pleated paper cup with swirled icing and a cherry, about 0.3 m tall: big, so that it reads from the street. */
-function cupcake(b: Builder, icing: string): void {
-  b.use('paint', '#8a4a2c');
-  lathe(b, [[0, 0], [0.088, 0], [0.122, 0.115]], { segments: 36, shape: (a) => 1 + 0.035 * Math.cos(a * 18) });
-  b.use('paint', icing);
-  const swirl: [number, number][] = [[0.118, 0.105], [0.142, 0.125], [0.144, 0.15], [0.122, 0.172], [0.112, 0.18], [0.12, 0.196], [0.112, 0.222], [0.086, 0.238], [0.08, 0.246], [0.084, 0.262], [0.066, 0.288], [0.03, 0.305], [0, 0.31]];
-  lathe(b, swirl, { segments: 18, crease: 9, shape: (a, y) => 1 + 0.05 * Math.sin(a * 6 + y * 34) });
-  b.use('paint', PAINT.red);
-  ball(b, 0.008, 0.325, 0, 0.03, 14, 9);
-}
-
 /** Trestle table with goods in front of a shop. Origin on the ground, facing +Z. */
 export function streetTable(site: Site, w: number, kind: 'bread' | 'gifts'): void {
   const { b, dice } = site;
@@ -292,11 +255,7 @@ export function streetTable(site: Site, w: number, kind: 'bread' | 'gifts'): voi
     for (const s of [-1, 1]) beam(b, [side * (w / 2 - 0.18), 0, s * 0.27], [side * (w / 2 - 0.18), 0.76, s * -0.05], 0.06, 0.06);
   }
   if (kind === 'bread') {
-    for (let i = 0; i < 9; i++) {
-      const x = -w / 2 + 0.2 + ((w - 0.4) * i) / 8, z = (i % 2 ? 0.13 : -0.13) + dice.spread(0.04);
-      if (i % 3) b.at({ x, y: 0.8, z, ry: dice.range(0.2, 0.9) }, () => loaf(b, dice, 0.3, 0.075));
-      else bun(b, dice, x, 0.8, z, 0.11);
-    }
+    tableBread(site, w);
   } else {
     for (let i = 0; i < 5; i++) gift(site, -w / 2 + 0.25 + ((w - 0.5) * i) / 4, 0.8, dice.spread(0.08), dice.range(0.16, 0.26));
   }
@@ -350,7 +309,7 @@ export function cocoaCart(site: Site): void {
     });
   }
   b.at({ x: 0.42, y: 0.925, z: 0.16, s: 0.62 }, () => lanternBody(site));
-  site.lamp(0.42, 1.1, 0.2, 9, 6);
+  site.lamp(0.42, 1.1, 0.16, 9, 6);
   // Parasol: eight gores with a hanging edge, and the snow it has collected.
   b.use('timber', WOOD.pale);
   b.at({ z: -0.12 }, () => {

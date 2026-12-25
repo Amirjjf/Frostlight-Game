@@ -26,7 +26,7 @@ const MITTEN = outline([
 ], 3);
 
 const half: Vec3[] = [[0, -0.7, 0], [0.56, -0.52, 0], [0.88, 0.06, 0], [0.6, 0.62, 0.02], [0.18, 0.44, 0.07], [-0.08, 0.02, 0.08], [-0.42, -0.48, 0.1]];
-const PRETZEL = curve([...half.slice(1).reverse().map(([x, y, z]) => [-x, y, -z] as Vec3), ...half], 4);
+export const PRETZEL = curve([...half.slice(1).reverse().map(([x, y, z]) => [-x, y, -z] as Vec3), ...half], 4);
 
 /** Models a pictogram about 2 units tall around the origin, readable from both sides. */
 export function pictogram(site: Site, kind: Pictogram, color: string = PAINT.gold): void {

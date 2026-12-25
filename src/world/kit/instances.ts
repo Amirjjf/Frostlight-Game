@@ -1,12 +1,15 @@
 import { InstancedBufferAttribute, InstancedMesh, LOD, Matrix4, Quaternion, Vector3, type Camera, type Material, type Object3D } from 'three';
 import type { DistrictId, MaterialLibrary, SurfaceId, Vec3 } from '../../contracts';
 import { castCoarseShadow, isLit, linearRgb, type Builder, type MatKey } from './builder';
+import type { ContactMap } from './contact';
 
 const GLOW: Record<string, { intensity: number; twinkle?: number }> = {
   '#ffb65c': { intensity: 3 },
-  '#ff8a3c': { intensity: 3, twinkle: 0.25 },
-  '#ff5a3c': { intensity: 3, twinkle: 0.25 },
+  // Festive bulbs, coloured per instance.
+  '#ffffff': { intensity: 3, twinkle: 0.25 },
   '#ffd58a': { intensity: 3.4, twinkle: 0.5 },
+  // Lantern glass is far brighter than a bulb and blooms.
+  '#ffcc70': { intensity: 7 },
   // Back-lit clock faces must stay readable. Flicker varies by place and would show as patches on them.
   '#ffe2b0': { intensity: 0.8, twinkle: 0 },
 };
@@ -29,6 +32,8 @@ export interface InstanceOptions {
   shadow?: boolean;
   /** Level distances count in instance scales instead of metres, for one model in many sizes. */
   relative?: boolean;
+  /** Lies on the ground and takes the shade of what stands beside it. */
+  grounded?: boolean;
   /** Centre of a tall core. Parts behind it, seen from the camera, take the last level. */
   around?: Vec3;
 }
@@ -131,7 +136,7 @@ export class InstanceSet {
     this.tints.push(tint);
   }
 
-  build(materials: MaterialLibrary): Object3D {
+  build(materials: MaterialLibrary, contact: ContactMap): Object3D {
     const n = this.matrices.length;
     const source = new Float32Array(n * 16);
     this.matrices.forEach((m, i) => m.toArray(source, i * 16));
@@ -139,6 +144,7 @@ export class InstanceSet {
     if (this.tints.some((t) => t !== null)) {
       tints = new Float32Array(n * 3).fill(1);
       for (const [i, t] of this.tints.entries()) if (t) tints.set(linearRgb(t), i * 3);
+      if (this.options.grounded) for (let i = 0; i < n; i++) contact.tint(source[i * 16 + 12], source[i * 16 + 14], tints, i * 3);
     }
     const groups = this.levels.map(({ until, model, coarse }: Level): LevelMeshes => {
       // All materials of a level share one set of matrices.
@@ -156,7 +162,7 @@ export class InstanceSet {
         mesh.name = `${this.name}:${key}`;
         mesh.instanceMatrix = matrices;
         mesh.count = n;
-        if (!lit) mesh.instanceColor = colors;
+        if (!key.startsWith('window/')) mesh.instanceColor = colors;
         mesh.castShadow = casts;
         if (layered) castCoarseShadow(mesh, buffer);
         mesh.receiveShadow = !lit;
