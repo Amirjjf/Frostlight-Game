@@ -180,7 +180,7 @@ export function surfaceLight(id: Program) {
     // Keep a tight golden centre. A much fainter skirt reaches the outer
     // walks without carrying the lamp grade across the whole square.
     float radius = length(frostPosition.xz);
-    float restored = smoothstep(0.38, 1.0, treeLight);
+    float restored = 0.4 + 0.6 * smoothstep(0.38, 1.0, treeLight);
     float tree = (1.0 - smoothstep(4.0, 15.0, radius)) * restored;
     float halo = (1.0 - smoothstep(6.0, 24.0, radius)) * restored;
     outgoingLight += vec3(0.066, 0.034, 0.008) * halo * diffuseColor.rgb * max(0.0, worldN.y);
@@ -240,7 +240,7 @@ export function surfaceLight(id: Program) {
   `;
   if (id === 'tree') return /* glsl */ `
     float tree = (1.0 - smoothstep(7.0, 9.0, length(frostPosition.xz))) * smoothstep(0.5, 2.0, frostPosition.y);
-    float lit = smoothstep(0.34, 1.0, treeLight);
+    float lit = 0.38 + 0.62 * smoothstep(0.34, 1.0, treeLight);
     float wrap = 0.55 + 0.45 * worldN.y;
     outgoingLight += tree * diffuseColor.rgb * (vec3(0.038, 0.076, 0.125)
       + lit * vec3(0.75, 0.38, 0.085)) * wrap;

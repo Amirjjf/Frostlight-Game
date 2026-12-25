@@ -43,5 +43,7 @@ export const FESTIVE = { orange: '#ff8a3c', ruby: '#ff3b4e', green: '#35c46a', b
 export type BulbColor = keyof typeof BULB | keyof typeof FESTIVE;
 
 const PARTY = ['ruby', 'green', 'blue', 'pink'] as const;
-/** One bulb in four is festive, in turn; the others keep the warm colour. `start` shifts the order. */
-export const festive = (warm: BulbColor, i: number, start = 0): BulbColor => (i % 4 === 2 ? PARTY[((i >> 2) + start) % 4] : warm);
+/** Every other bulb is festive, in turn; the others keep the warm colour. `start` shifts the order. */
+export const festive = (warm: BulbColor, i: number, start = 0): BulbColor => (i % 2 ? PARTY[((i >> 1) + start) % 4] : warm);
+/** Christmas trees: mostly colours, with gold between them that holds the tree together. */
+export const PARTY_MIX: readonly BulbColor[] = ['ruby', 'gold', 'green', 'blue', 'gold', 'pink', 'orange'];

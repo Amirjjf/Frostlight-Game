@@ -12,7 +12,7 @@ import { ground, groundHeight, SETT_TOP, survey } from '../terrain';
 const DRY = linearRgb(SNOW), WET = linearRgb('#b3c1da'), HOLLOW = [0.46, 0.37, 0.2] as const;
 
 /** Distance to the edge of a tile within which it is drawn finely. Relief of a few centimetres is lost beyond. */
-export const GROUND_REACH = 6.5;
+export const GROUND_REACH = 11;
 
 /**
  * A grid of ground heights, surveyed once and then cut into tiles. Two layers share one rounded surface: packed snow

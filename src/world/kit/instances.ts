@@ -6,7 +6,7 @@ import type { ContactMap } from './contact';
 const GLOW: Record<string, { intensity: number; twinkle?: number }> = {
   '#ffb65c': { intensity: 3 },
   // Festive bulbs, coloured per instance.
-  '#ffffff': { intensity: 3, twinkle: 0.25 },
+  '#ffffff': { intensity: 3.4, twinkle: 0.6 },
   '#ffd58a': { intensity: 3.4, twinkle: 0.5 },
   // Lantern glass is far brighter than a bulb and blooms.
   '#ffcc70': { intensity: 7 },

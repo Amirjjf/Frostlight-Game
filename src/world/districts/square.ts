@@ -32,7 +32,7 @@ export function buildSquare(site: Site): void {
   for (const lot of LOTS) {
     if (lot.district !== 'square') continue;
     // These facades stand well behind the edge of their chunk.
-    house(site.chunk(lot.chunk, 9), lot.spec, { x: lot.x, z: lot.z, ry: lot.ry });
+    house(site.chunk(lot.chunk, 26), lot.spec, { x: lot.x, z: lot.z, ry: lot.ry });
     const [x, z] = lotPoint(lot, anchorsOf(lot.spec).doorX, 1.4);
     data.spot(`square-door-${lot.spec.id}`, x, z, headingOf(lot), 'square');
   }

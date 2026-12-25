@@ -6,7 +6,7 @@ import { InstanceSet } from '../kit/instances';
 import { smoothstep } from '../kit/math';
 import { ball, box, curve, lathe, tube } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
-import { BRASS, FIR, PAINT, STONE, festive } from '../palette';
+import { BRASS, FIR, PAINT, STONE, PARTY_MIX } from '../palette';
 import type { Site } from '../site';
 import { TREE } from '../layout';
 import { bough, spray, type BoughStyle } from './fir';
@@ -61,10 +61,10 @@ export function greatTree(site: Site): void {
   const kinds = (name: string, pairs: number, teeth: number, reach: number, lead: { width: number; teeth: number }, heaps: number, hidden = false) => {
     const styles: [number, BoughStyle][] = [
       // Next to the fence the needles have to stay needles, although the bough is scaled up.
-      ...(detail < 0.7 || hidden ? [] : [[7.5, { pairs: Math.ceil(pairs * 1.6), teeth: teeth * 6, snow: 'pillows', heaps: heaps * 2, load: 0.42, pad: 0.2, reach, lead: { width: lead.width * 0.8, teeth: lead.teeth * 5 }, slim: 0.15 }] as [number, BoughStyle]]),
-      [hidden ? 8 : 11, { pairs: Math.ceil(pairs * (detail < 0.7 ? 0.6 : 1.25)), teeth: teeth * 4, snow: 'pads', heaps: Math.ceil(heaps * 1.5), load: 0.45, pad: 0.27, reach, lead: { width: lead.width * 0.8, teeth: lead.teeth * (hidden ? 2 : 4) }, slim: 0.16 }],
-      [hidden ? 14 : 15.5, { pairs: Math.ceil(pairs * 1.1), teeth: hidden ? teeth : teeth * 3, snow: 'caps', heaps: Math.ceil(heaps * 1.4), load: 0.35, pad: 0.3, reach: reach * 1.02, lead: { width: lead.width * 0.85, teeth: lead.teeth * (hidden ? 1 : 3) }, slim: 0.17 }],
-      ...(hidden ? [] : [[42, { pairs: pairs, teeth: teeth * 2, snow: 'caps', heaps: heaps * 3, load: 0.3, pad: 0.15, reach: reach * 1.08, lead: { width: lead.width * 1.3, teeth: lead.teeth }, slim: 0.18 }] as [number, BoughStyle]]),
+      ...(detail < 0.7 || hidden ? [] : [[8.5, { pairs: Math.ceil(pairs * 1.6), teeth: teeth * 6, snow: 'pillows', heaps: heaps * 2, load: 0.42, pad: 0.2, reach, lead: { width: lead.width * 0.8, teeth: lead.teeth * 5 }, slim: 0.15 }] as [number, BoughStyle]]),
+      [hidden ? 8 : 14, { pairs: Math.ceil(pairs * (detail < 0.7 ? 0.6 : 1.25)), teeth: teeth * 4, snow: 'pads', heaps: Math.ceil(heaps * 1.5), load: 0.45, pad: 0.27, reach, lead: { width: lead.width * 0.8, teeth: lead.teeth * (hidden ? 2 : 4) }, slim: 0.16 }],
+      [hidden ? 16 : 24, { pairs: Math.ceil(pairs * 1.1), teeth: hidden ? teeth : teeth * 3, snow: 'caps', heaps: Math.ceil(heaps * 1.4), load: 0.35, pad: 0.3, reach: reach * 1.02, lead: { width: lead.width * 0.85, teeth: lead.teeth * (hidden ? 1 : 3) }, slim: 0.17 }],
+      ...(hidden ? [] : [[90, { pairs: pairs, teeth: teeth * 2, snow: 'caps', heaps: heaps * 3, load: 0.3, pad: 0.15, reach: reach * 1.08, lead: { width: lead.width * 1.3, teeth: lead.teeth }, slim: 0.18 }] as [number, BoughStyle]]),
       [Infinity, { pairs: Math.ceil(pairs * 0.55), teeth: 2, snow: hidden ? 'none' : 'caps', heaps: Math.ceil(heaps * 1.5), corners: 4, load: 0, pad: 0.19, reach: reach * 1.15, lead: { width: lead.width * 1.7, teeth: 3 }, slim: 0.3 }],
     ];
     return [0, 1].map((v) =>
@@ -101,7 +101,7 @@ export function greatTree(site: Site): void {
       if (detail < 0.5) continue;
       for (const side of l > 3.1 ? [-0.13, 0.15] : [dice.pick([-0.18, 0.18])]) {
         const near = new Vector3(side, boughDroop(0.7) + 0.02, dice.range(0.6, 0.92)).applyMatrix4(matrix);
-        site.bulb(near.x, near.y, near.z, festive(dice.chance(0.16) ? 'amber' : 'gold', lights++, whorl), 0.044 - t * 0.008);
+        site.bulb(near.x, near.y, near.z, PARTY_MIX[lights++ % PARTY_MIX.length], 0.056 - t * 0.01);
       }
     }
     // A shorter whorl between two long ones covers the heart where people look into the tree.
@@ -147,7 +147,7 @@ export function greatTree(site: Site): void {
 
   // Glass balls below the bough tips, larger near the bottom, and velvet bows on the longest boughs.
   const balls = assembly.set('ornament', () =>
-    new InstanceSet('ornament', 'square', [{ until: 9, model: ornament(0) }, { until: 24, model: ornament(1) }, { until: 48, model: ornament(2) }, { until: Infinity, model: ornament(3) }]));
+    new InstanceSet('ornament', 'square', [{ until: 12, model: ornament(0) }, { until: 32, model: ornament(1) }, { until: 90, model: ornament(2) }, { until: Infinity, model: ornament(3) }]));
   const colors = [PAINT.red, PAINT.gold, PAINT.red, '#c9d3e6', PAINT.gold, PAINT.wine];
   tips.forEach(({ p, a, l, t }, i) => {
     if (i % 5 === 1 || i % 5 === 3) balls.add([p.x, p.y - 0.04, p.z], (0.25 - t * 0.12) * dice.range(0.75, 1.2), a, colors[(i * 7) % colors.length]);
