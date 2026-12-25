@@ -4,6 +4,10 @@ import {
 } from 'three';
 import type { Preset } from './presets';
 
+// Keep the disc's north-west bearing. Raise the effective key to 33°
+// so the street still gets moonlight over the pitched roofs.
+export const moonAxis = new Vector3(-0.438, 0.63, -0.863).normalize();
+
 // A small HDR panorama, prefiltered by Three's PMREM cache on first use.
 // Broken rows of amber windows keep curved metal readable from either side.
 function panorama() {
@@ -43,26 +47,23 @@ export function createMoon(scene: Scene) {
   const environment = panorama();
   scene.environment = environment;
   scene.environmentIntensity = 0.16;
-  const fill = new HemisphereLight('#b7a5fa', '#7087d4', 0.21);
-  const moon = new DirectionalLight('#a2baff', 0.32);
+  const fill = new HemisphereLight('#99b7ff', '#7087d4', 0.16);
+  const moon = new DirectionalLight('#a2c2ff', 0.74);
   moon.name = 'Winter moon';
   moon.castShadow = true;
   scene.add(moon, moon.target, fill);
-  const span = 42;
+  let span = 0;
   const shadow = moon.shadow;
-  Object.assign(shadow.camera, {
-    left: -span / 2, right: span / 2, top: span / 2, bottom: -span / 2, near: 0.5, far: 84,
-  });
-  shadow.camera.updateProjectionMatrix();
-  shadow.bias = -0.00017;
-  shadow.normalBias = 0.029;
-  shadow.radius = 2.25;
+  shadow.bias = -0.00013;
+  shadow.normalBias = 0.037;
+  shadow.radius = 2;
   shadow.autoUpdate = false;
-  const axis = new Vector3(-20, 40, -25).normalize();
+  const axis = moonAxis;
   const right = new Vector3().crossVectors(moon.up, axis).normalize();
   const up = new Vector3().crossVectors(axis, right);
   const snapped = new Vector3();
   const focus = new Vector3();
+  const square = new Vector3(0, 5, 0);
   return {
     configure(preset: Preset) {
       if (shadow.mapSize.x !== preset.shadowSize) {
@@ -73,6 +74,19 @@ export function createMoon(scene: Scene) {
       shadow.needsUpdate = true;
     },
     follow(centre: Vector3) {
+      // One fixed grid covers the entire plaza, including the tree crown
+      // and the far end of its shadow even from a camera at the perimeter.
+      const plaza = centre.x * centre.x + centre.z * centre.z < 34 * 34;
+      if (plaza) centre = square;
+      const width = plaza ? 78 : 48;
+      if (width !== span) {
+        span = width;
+        Object.assign(shadow.camera, {
+          left: -span / 2, right: span / 2, top: span / 2, bottom: -span / 2, near: 0.5, far: 124,
+        });
+        shadow.camera.updateProjectionMatrix();
+        shadow.needsUpdate = true;
+      }
       // Static architecture only. Keep the same texel grid until we leave
       // the inner 3 m, so a walk down the street needs very few redraws.
       if (centre.distanceToSquared(focus) < 9 && !shadow.needsUpdate) return;
@@ -84,7 +98,7 @@ export function createMoon(scene: Scene) {
         .addScaledVector(axis, Math.round(centre.dot(axis) / texel) * texel);
       if (!moon.target.position.equals(snapped)) shadow.needsUpdate = true;
       moon.target.position.copy(snapped);
-      moon.position.copy(snapped).addScaledVector(axis, 47);
+      moon.position.copy(snapped).addScaledVector(axis, 64);
     },
     dispose() {
       scene.remove(moon, moon.target, fill);

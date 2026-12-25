@@ -6,6 +6,7 @@ import {
 import { N8AOPostPass } from 'n8ao';
 import type { Preset } from './presets';
 import { skyGradient } from './sky';
+import { moonAxis } from './moon';
 
 // Reconstruct the end of the sight line once for every opaque surface, including
 // third-party materials. Sky pixels have untouched far depth.
@@ -14,6 +15,7 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
     uniform mat4 inverseLens;
     uniform mat4 eyeToWorld;
     uniform vec3 footPosition;
+    uniform vec3 moonKey;
     ${skyGradient}
     void mainImage(const in vec4 src, const in vec2 uv, const in float depth, out vec4 dst) {
       dst = src;
@@ -25,18 +27,20 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
       vec3 direction = ray / max(metres, 0.001);
       float lake = 1.0 - smoothstep(25.0, 50.0, length(endPoint.xz - vec2(10.0, -95.0)));
       float low = exp2(-max(0.0, endPoint.y) * 0.45);
-      float density = 0.009 + low * (0.004 + 0.014 * lake);
+      float distant = smoothstep(48.0, 142.0, metres);
+      float density = 0.006 + 0.005 * distant + low * (0.002 + 0.015 * lake);
       float optical = max(0.0, metres - 3.0) * density;
       float veil = 1.0 - exp2(-optical * (0.55 + optical));
       float distanceFade = 1.0 - smoothstep(85.0, 170.0, metres);
-      vec3 tint = nightSky(direction) + vec3(0.018, 0.038, 0.078) * low * (0.6 + lake) * distanceFade;
+      vec3 tint = mix(vec3(0.021, 0.042, 0.105), nightSky(direction), distant)
+        + vec3(0.016, 0.035, 0.079) * low * (0.46 + lake) * distanceFade;
       // Contact beneath the player on any opaque receiver, including
       // uneven cobbles and low presets with screen-space AO disabled.
       vec3 foot = endPoint - footPosition;
       float contact = exp2(-dot(foot,foot) * 5.2 - abs(foot.y) * 13.0);
       // Project Pip's rounded silhouette along the moon direction. This
       // also follows the ground under a jump without dirtying the city map.
-      vec2 axis = vec2(0.50, 0.625);
+      vec2 axis = -moonKey.xz / moonKey.y;
       vec2 delta = foot.xz + foot.y * axis;
       vec2 shadow = delta - axis * clamp(dot(delta, axis) / dot(axis, axis), 0.31, 1.03);
       float penumbra = exp2(-dot(shadow, shadow) * 8.5) * (1.0 - smoothstep(0.04, 0.25, foot.y))
@@ -48,6 +52,7 @@ function mist(camera: PerspectiveCamera, feet: Vector3) {
     attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
     uniforms: new Map<string, Uniform>([
       ['footPosition', new Uniform(feet)],
+      ['moonKey', new Uniform(moonAxis)],
       ['inverseLens', new Uniform(camera.projectionMatrixInverse)],
       ['eyeToWorld', new Uniform(camera.matrixWorld)],
     ]),
@@ -60,6 +65,7 @@ const finish = /* glsl */ `
   void mainImage(const in vec4 src, const in vec2 uv, out vec4 dst) {
     vec3 c = max(src.rgb, vec3(0.0));
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c *= 0.91 + 0.13 * smoothstep(0.012, 0.24, luma);
     c *= mix(vec3(0.966, 0.992, 1.038), vec3(1.055, 1.008, 0.96), smoothstep(0.07, 0.95, luma));
     c += vec3(0.0015, 0.0025, 0.007) * (1.0 - smoothstep(0.0, 0.08, luma));
     float peak = max(c.r, max(c.g, c.b));

@@ -1,9 +1,9 @@
 import type { Vec3 } from '../../contracts';
-import type { Builder } from '../kit/builder';
-import { noise2 } from '../kit/math';
-import { arc, ball, beam, box, curve, hang, lathe, tube } from '../kit/shapes';
+import { linearRgb, type Builder } from '../kit/builder';
+import { lerp, noise2, smoothstep } from '../kit/math';
+import { arc, ball, beam, box, curve, hang, lathe, surface, tube } from '../kit/shapes';
 import { snowDome, snowMound, snowPad } from '../kit/snow';
-import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, type BulbColor } from '../palette';
+import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, festive, type BulbColor } from '../palette';
 import type { Site } from '../site';
 import { firSet, shrubSet } from './fir';
 import { garland, sprig, wreath } from './greenery';
@@ -112,7 +112,7 @@ export function barrel(site: Site, snowy = true): void {
   lathe(b, [[0.25, 0.82], [0, 0.821]], { segments: staves });
   b.use('metal', '#4a4d58');
   for (const [r, y] of [[0.288, 0.12], [0.318, 0.3], [0.315, 0.56], [0.283, 0.75]]) lathe(b, [[r - 0.01, y - 0.03], [r + 0.008, y - 0.025], [r + 0.008, y + 0.025], [r - 0.01, y + 0.03]], { segments: staves });
-  if (snowy) b.at({ y: 0.85 }, () => snowDome(b, 0.24, 0.17, dice.next() * 9, 14, 0.045));
+  if (snowy) b.at({ y: 0.85 }, () => snowDome(b, 0.24, 0.17, dice.next() * 9, 26, 0.045));
 }
 
 /** Curved wooden sledge lying on the snow, or leaning when the caller tilts it. */
@@ -173,7 +173,7 @@ export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = '
     const t = (i + 0.5) / 26;
     const a = t * Math.PI * 9;
     const r = (1 - t) ** 0.86 * height * 0.31 + 0.03;
-    site.bulb(Math.sin(a) * r, 0.36 + t * height * 0.86, Math.cos(a) * r, lights, 0.026);
+    site.bulb(Math.sin(a) * r, 0.36 + t * height * 0.86, Math.cos(a) * r, festive(lights, i, Math.round(height * 10)), 0.026);
   }
 }
 
@@ -219,7 +219,9 @@ export function well(site: Site): void {
     });
   }
   site.icicles([-1, 2.08, 0.82], [1, 2.08, 0.82], 4);
+  // Its light hangs a step in front, where it reaches the rim and the snow.
   b.at({ x: 0, y: 1.58, z: 0.42, s: 0.62 }, () => lanternBody(site));
+  site.spill(0, 1.4, 1.35, [0, 0.42], { intensity: 12, range: 8 });
 }
 
 export function woodpile(site: Site, w: number, rows: number): void {
@@ -310,7 +312,7 @@ export function festoon(site: Site, from: Vec3, to: Vec3, sag: number, colors: r
   for (let i = 1; i < count; i++) {
     const t = i / count;
     const p = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t] as const;
-    site.bulb(p[0], p[1] - (options.size ?? 0.062) - (options.fir ? 0.06 : 0), p[2], colors[i % colors.length], options.size ?? 0.062);
+    site.bulb(p[0], p[1] - (options.size ?? 0.047) - (options.fir ? 0.06 : 0), p[2], colors[i % colors.length], options.size ?? 0.047);
   }
   if (options.lantern) {
     const mid: Vec3 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 - sag, (from[2] + to[2]) / 2];
@@ -322,29 +324,49 @@ export function festoon(site: Site, from: Vec3, to: Vec3, sag: number, colors: r
 
 /** Fir standing in the snow with a drift around its foot. */
 export function gardenFir(site: Site, x: number, z: number, height: number, turn = x * 3): void {
-  firSet(site).addMatrix(site.b.toMatrix({ x, y: 0.05, z, ry: turn, s: height }));
+  const matrix = site.b.toMatrix({ x, y: 0.05, z, ry: turn, s: height });
+  firSet(site).addMatrix(matrix);
+  site.assembly.shade(matrix.elements[12], matrix.elements[14], height * 0.34, 0.75);
   site.b.at({ x, z }, () => snowMound(site.b, height * 0.27, height * 0.27, 0.12 + height * 0.05, x + z));
 }
 
 /** Clipped shrub under a hood of snow, `size` metres in radius. */
 export function gardenShrub(site: Site, x: number, z: number, size: number, turn = x * 5): void {
-  shrubSet(site).addMatrix(site.b.toMatrix({ x, y: -0.02, z, ry: turn, s: size }));
+  const matrix = site.b.toMatrix({ x, y: -0.02, z, ry: turn, s: size });
+  shrubSet(site).addMatrix(matrix);
+  site.assembly.shade(matrix.elements[12], matrix.elements[14], size * 1.25, 1);
   site.b.at({ x, z }, () => snowMound(site.b, size * 1.45, size * 1.45, 0.16, x - z, 5, 16));
 }
 
 /** Small robin, a bit of life on signs, crates and lamp arms. */
 export function robin(b: Builder): void {
-  b.use('felt', '#6b5140');
-  ball(b, 0, 0.09, -0.01, 0.062, 9, 6, 1.05);
-  ball(b, 0, 0.165, 0.03, 0.042, 8, 5);
+  // Body and head in one piece. The colours run into each other like feathers.
+  const back = linearRgb('#6b5140'), breast = linearRgb('#d0562c'), belly = linearRgb('#d8cbb6');
+  const rows = curve(([[0, 0.028], [0.03, 0.032], [0.052, 0.052], [0.063, 0.082], [0.061, 0.108], [0.05, 0.132], [0.043, 0.15], [0.044, 0.168], [0.039, 0.187], [0.024, 0.202], [0, 0.208]] as const).map(([r, y]): Vec3 => [r, y, 0]), 2);
+  const n = 28;
+  b.use('felt');
+  surface(b, n + 1, rows.length, (i, j, out) => {
+    const a = (i / n) * Math.PI * 2, [r, y] = rows[j];
+    out[0] = Math.sin(a) * r;
+    out[1] = y;
+    out[2] = Math.cos(a) * r * 1.06 + smoothstep(0.11, 0.17, y) * 0.024 - 0.012;
+  }, {
+    wrap: true,
+    shade: (i, j) => {
+      const front = Math.cos((i / n) * Math.PI * 2), y = rows[j][1];
+      const red = smoothstep(0.1, 0.6, front + (y > 0.16 ? -0.15 : 0)) * smoothstep(0.05, 0.085, y) * smoothstep(0.2, 0.18, y), pale = smoothstep(0.0, 0.7, front) * smoothstep(0.085, 0.05, y);
+      const mix = (c: 0 | 1 | 2) => lerp(lerp(back[c], belly[c], pale), breast[c], red);
+      b.rgb(mix(0), mix(1), mix(2));
+      return 1;
+    },
+  });
+  b.use('felt', '#5f4838');
   beam(b, [0, 0.09, -0.05], [0, 0.07, -0.16], 0.035, 0.014, { bevel: 0.005 });
-  for (const side of [-1, 1]) b.at({ x: side * 0.054, y: 0.095, z: -0.02, rz: side * 0.2 }, () => ball(b, 0, 0, 0, 0.038, 6, 4, 1.2));
-  b.use('felt', '#c4502e');
-  ball(b, 0, 0.105, 0.028, 0.05, 8, 5, 1.05);
+  for (const side of [-1, 1]) b.at({ x: side * 0.054, y: 0.095, z: -0.02, rz: side * 0.2 }, () => lathe(b, curve([[0, -0.048, 0], [0.013, -0.036, 0], [0.019, -0.01, 0], [0.017, 0.02, 0], [0.008, 0.038, 0], [0, 0.043, 0]], 3).map(([r, y]) => [Math.max(0, r), y] as const), { segments: 20, crease: 9, oval: 2.1 }));
   b.use('coal', '#15151c');
-  for (const side of [-1, 1]) ball(b, side * 0.026, 0.175, 0.06, 0.008, 5, 3);
+  for (const side of [-1, 1]) ball(b, side * 0.027, 0.176, 0.046, 0.0075, 10, 7);
   b.use('carrot', '#d08a3a');
-  sprig(b, [0, 0.162, 0.066], [0, -0.1, 1], 0.03, 0.009);
+  b.at({ y: 0.166, z: 0.05, rx: Math.PI / 2 + 0.1 }, () => lathe(b, [[0.0085, 0], [0.006, 0.014], [0, 0.028]], { segments: 10, crease: 9 }));
   b.use('metal', '#7a5a3a');
   for (const side of [-1, 1]) beam(b, [side * 0.02, 0, 0.01], [side * 0.02, 0.045, 0], 0.006, 0.006, { bevel: 0.001 });
 }

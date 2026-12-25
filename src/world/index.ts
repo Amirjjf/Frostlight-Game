@@ -4,10 +4,11 @@ import { buildSkyline } from './districts/skyline';
 import { buildSquare } from './districts/square';
 import { Dice, steps } from './kit/math';
 import { Assembly } from './kit/scene';
-import { ALLEY, districtAt, groundHeight, groundKind, houseColliders, STREET, streetX } from './layout';
+import { ALLEY, districtAt, houseColliders, STREET, streetX } from './layout';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
 import { DETAIL, Site, WorldData } from './site';
+import { groundHeight, groundKind } from './terrain';
 
 export async function buildWorld({ materials, lights, quality, random }: WorldInput): Promise<WorldBuild> {
   const data = new WorldData();
@@ -81,7 +82,8 @@ function walks(data: WorldData): void {
 
 function cameras(data: WorldData): void {
   const view = (name: string, position: Vec3, target: Vec3, fov?: number) => data.views.set(name, fov === undefined ? { position, target } : { position, target, fov });
-  view('menu', [2.0, 1.55, 93.0], [-0.9, 3.5, 70], 46);
+  // The title card covers the left third. Pip, the street and the tree share the rest, with the lamplighter's front as a frame.
+  view('menu', [-0.4, 1.55, 93.4], [-3.05, 3.7, 70], 46);
   view('row-start', [0.35, 1.95, 94.0], [-0.4, 4.3, 62], 50);
   view('row-mid', [1.6, 1.9, 69.5], [0.4, 4.4, 40], 50);
   view('row-shopfront', [-3.1, 1.6, 90.6], [-5.6, 1.45, 90.0], 58);
@@ -90,5 +92,5 @@ function cameras(data: WorldData): void {
   view('row-court', [15.4, 2.0, 75.0], [21.6, 1.7, 76.2], 62);
   view('square-south', [0.6, 2.2, 29.5], [0, 8.6, 0], 58);
   view('square-tree-up', [5.4, 1.4, 10.6], [0.2, 11.5, 0], 66);
-  view('square-wide', [-21, 9.5, 24], [3, 6.8, -5], 58);
+  view('square-wide', [-21, 9, 25], [1.8, 12.4, -4], 62);
 }

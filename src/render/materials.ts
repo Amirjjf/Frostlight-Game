@@ -1,4 +1,4 @@
-import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, type Texture } from 'three';
+import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, type Texture } from 'three';
 import type { DistrictId, MaterialLibrary, SurfaceId, SurfaceOptions } from '../contracts';
 import { bulb, emitterHeader, room, shop } from './emitters';
 import { createDistricts, districts } from './restoration';
@@ -15,20 +15,51 @@ const varyings = /* glsl */ `
 
 // Skip GGX for the many pooled lights that cannot reach the fragment.
 // A display spill represents an entire window. It has no sharp specular core.
+// Every CityLights slot uses inverse-square falloff with a finite range.
+// Test squared distance and backfacing normals before sampling the cube.
+const pointInfo = /* glsl */ `
+  {
+    vec3 delta = pointLight.position - geometryPosition;
+    float d2 = dot(delta, delta);
+    float limit2 = pointLight.distance * pointLight.distance;
+    directLight.visible = d2 < limit2 && dot(geometryNormal, delta) > 0.0;
+    if (directLight.visible) {
+      float f = d2 / limit2;
+      float taper = 1.0 - f * f;
+      directLight.direction = delta * inversesqrt(max(d2, 1.e-8));
+      directLight.color = pointLight.color * (taper * taper / max(d2, 0.01));
+    } else {
+      directLight.color = vec3(0.0);
+    }
+  }
+`;
+
 const lighting = ShaderChunk.lights_fragment_begin.replace(
   /getPointLightInfo\([^;]+;[\s\S]*?RE_Direct\([^;]+;/,
   block => block.replace(/RE_Direct\([^;]+;/, call => `
     if (directLight.visible) {
-      if (pointLight.distance == 5.5) {
+      #ifdef SNOW_LIGHT
+        vec3 beforeLamp = reflectedLight.directDiffuse;
+      #endif
+      // Use the material's base roughness. The perturbed value would
+      // alternate between lighting models across individual wood fibres.
+      if (pointLight.distance == 5.5 || roughness > 0.62) {
         reflectedLight.directDiffuse += BRDF_Lambert(material.diffuseContribution)
           * directLight.color * saturate(dot(geometryNormal, directLight.direction))
-          / (1.0 + 0.045 * directLight.color.r);
+          / (pointLight.distance == 5.5 ? 1.0 + 0.045 * directLight.color.r : 1.04);
       } else {
         ${call}
       }
+      #ifdef SNOW_LIGHT
+        // Only grade amber sources. Even a very weak coloured light
+        // overlapping a much stronger lantern keeps its own RGB.
+        if (pointLight.color.g > 0.21 * pointLight.color.r &&
+            pointLight.color.g < pointLight.color.r && pointLight.color.b < pointLight.color.g)
+          lantern += reflectedLight.directDiffuse - beforeLamp;
+      #endif
     }
   `),
-);
+).replace('getPointLightInfo( pointLight, geometryPosition, directLight );', pointInfo);
 
 function patch(material: MeshStandardMaterial, key: string, uniforms: Record<string, Uniform>,
   header: string, detail: string, finish = '') {
@@ -60,6 +91,8 @@ const treeCentre = [0, 7, 0] as const;
 
 export class WinterMaterials implements MaterialLibrary {
   readonly trail = new SnowTrail();
+  readonly ground = new Uniform<Texture | null>(null);
+  readonly groundCentre = new Uniform(new Vector2());
   readonly treeLight = new Uniform(0);
   readonly seconds = new Uniform(0);
   private readonly permanent = new Uniform<Texture | null>(null);
@@ -94,11 +127,15 @@ export class WinterMaterials implements MaterialLibrary {
     const material = new MeshStandardMaterial({ color: colour, vertexColors, roughness, metalness });
     // Snow volumes overlap the ground and one another. Back-face shadows
     // leave a bright gap wherever the lower shell cuts through a receiver.
-    if (id === 'snow' || id === 'snowPacked') material.shadowSide = FrontSide;
+    if (id === 'snow' || id === 'snowPacked') {
+      material.shadowSide = FrontSide;
+      material.defines = { ...material.defines, SNOW_LIGHT: 1 };
+    }
     if (id === 'cloth') material.defines = { ...material.defines, CLOTH_WEAVE: 1 };
     material.name = key;
     patch(material, id, {
       finishTile: new Uniform(texture), tileRate: new Uniform(scale), treeLight: this.treeLight,
+      groundField: this.ground, groundCentre: this.groundCentre,
       tracks: new Uniform(this.trail.texture), tracksCentre: new Uniform(this.trail.centre), showTracks: this.trail.visible,
     }, surfaceHeader, surfaceDetail(id), surfaceLight(id));
     this.cache.set(key, material);
@@ -125,7 +162,13 @@ export class WinterMaterials implements MaterialLibrary {
       treeLight: this.treeLight,
       district: this.waves[district], permanent: this.permanent, seconds: this.seconds, strength: new Uniform(intensity),
       twinkle: new Uniform(twinkle), variant: new Uniform(variant ?? 0),
-    }, emitterHeader, variant === null ? bulb : variant === 4 ? shop : room);
+    }, emitterHeader, variant === null ? bulb : variant === 4 ? shop : room, `
+      // Glass is backlit. Keep a cool sky reflection at grazing angles
+      // without eight additional GGX highlights washing out the dye.
+      float edgeLight = 1.0 - abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+      outgoingLight = totalEmissiveRadiance + diffuseColor.rgb * 0.13
+        + vec3(0.012, 0.029, 0.068) * edgeLight * edgeLight;
+    `);
     this.cache.set(key, material);
     return material;
   }

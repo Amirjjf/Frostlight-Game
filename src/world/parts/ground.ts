@@ -1,180 +1,299 @@
-import { FAR, NEAR, template, type Builder } from '../kit/builder';
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { FAR, linearRgb, NEAR, template, type Builder } from '../kit/builder';
 import { InstanceSet } from '../kit/instances';
-import { clamp, fbm2, lerp, noise2, smoothstep, steps, type Dice } from '../kit/math';
+import { fbm2, lerp, noise2, smoothstep, steps } from '../kit/math';
 import { surface } from '../kit/shapes';
 import { cushionModel, SNOW } from '../kit/snow';
-import { ALLEY, COURT, groundHeight, groundLevels, streetDistance, streetX, WALKS, wallDistance, wear } from '../layout';
+import { ALLEY, COURT, STREET, streetDistance, streetX, WALKS } from '../layout';
 import type { Site } from '../site';
+import { ground, groundHeight, SETT_TOP, survey } from '../terrain';
+
+/** Dry snow, the wet slush between bare setts, and what sky light a hollow loses by channel. */
+const DRY = linearRgb(SNOW), WET = linearRgb('#b3c1da'), HOLLOW = [0.46, 0.37, 0.2] as const;
+
+/** Distance to the edge of a tile within which it is drawn finely. Relief of a few centimetres is lost beyond. */
+export const GROUND_REACH = 6.5;
 
 /**
- * Two snow layers share one rounded surface: packed snow where people walk, loose drifts beside it.
- * Setts are stones of their own sunk into the packed snow, so only their worn tops come through.
+ * A grid of ground heights, surveyed once and then cut into tiles. Two layers share one rounded surface: packed snow
+ * where people walk, loose snow beside it. Tiles near the camera show every line of the grid. Distant ones take
+ * every `step`-th line with the heights between them averaged, and neighbours of both kinds agree along their border.
  */
-function layers(site: Site, columns: number, rows: number, at: (i: number, j: number) => readonly [number, number], drop = 0): void {
-  const { b } = site;
-  const xs = new Float32Array(columns * rows), zs = new Float32Array(columns * rows);
-  const packed = new Float32Array(columns * rows), loose = new Float32Array(columns * rows), worn = new Float32Array(columns * rows);
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < columns; i++) {
-      const k = j * columns + i;
-      const [x, z] = at(i, j);
-      xs[k] = x;
-      zs[k] = z;
-      const level = groundLevels(x, z);
-      packed[k] = level.packed;
-      loose[k] = level.loose;
-      worn[k] = wear(x, z);
+class Sheet {
+  private readonly xs: Float32Array;
+  private readonly zs: Float32Array;
+  private readonly packed: Float32Array;
+  private readonly loose: Float32Array;
+  private readonly bare: Float32Array;
+  /** How much deeper than its surroundings a place lies, 0..1. Ruts and footmarks get less light from the sky. */
+  private readonly dip: Float32Array;
+  private readonly wall: Float32Array;
+  /** Averaged layers at every `step`-th line. */
+  private readonly farPacked: Float32Array;
+  private readonly farLoose: Float32Array;
+  private readonly farDip: Float32Array;
+  private readonly farColumns: number;
+
+  constructor(
+    private readonly columns: number,
+    private readonly rows: number,
+    private readonly step: number,
+    at: (i: number, j: number) => readonly [number, number],
+    drop = 0,
+  ) {
+    if ((columns - 1) % step || (rows - 1) % step) throw new Error(`grid of ${columns} x ${rows} lines does not divide by ${step}`);
+    const n = columns * rows, out = ground();
+    const field = () => new Float32Array(n);
+    [this.xs, this.zs, this.packed, this.loose, this.bare, this.wall] = [field(), field(), field(), field(), field(), field()];
+    for (let j = 0, k = 0; j < rows; j++) {
+      for (let i = 0; i < columns; i++, k++) {
+        const [x, z] = at(i, j);
+        survey(x, z, out);
+        this.xs[k] = x;
+        this.zs[k] = z;
+        this.packed[k] = out.packed - drop;
+        this.loose[k] = out.loose - drop;
+        this.bare[k] = out.bare;
+        this.wall[k] = out.wall;
+      }
+    }
+    this.farColumns = (columns - 1) / step + 1;
+    this.farPacked = this.average(this.packed);
+    this.farLoose = this.average(this.loose);
+    this.dip = this.hollows();
+    this.farDip = this.average(this.dip);
+  }
+
+  private hollows(): Float32Array {
+    const { columns, rows, packed, loose } = this;
+    const top = packed.map((h, k) => Math.max(h, loose[k]));
+    const smooth = (from: Float32Array, stride: number) => {
+      const to = new Float32Array(from.length);
+      for (let j = 0, k = 0; j < rows; j++) {
+        for (let i = 0; i < columns; i++, k++) {
+          const at = stride === 1 ? i : j, last = (stride === 1 ? columns : rows) - 1;
+          let sum = 0;
+          for (let u = -3; u <= 3; u++) sum += from[k + (Math.min(last, Math.max(0, at + u)) - at) * stride];
+          to[k] = sum / 7;
+        }
+      }
+      return to;
+    };
+    return smooth(smooth(top, 1), columns).map((h, k) => Math.max(0, Math.min(1, (h - top[k]) / 0.038)));
+  }
+
+  private average(from: Float32Array): Float32Array {
+    const { step, columns, rows, farColumns } = this;
+    const farRows = (rows - 1) / step + 1;
+    const to = new Float32Array(farColumns * farRows);
+    for (let j = 0; j < farRows; j++) {
+      for (let i = 0; i < farColumns; i++) {
+        let sum = 0, weight = 0;
+        for (let v = 1 - step; v < step; v++) {
+          for (let u = 1 - step; u < step; u++) {
+            const c = i * step + u, r = j * step + v;
+            if (c < 0 || r < 0 || c >= columns || r >= rows) continue;
+            const w = (step - Math.abs(u)) * (step - Math.abs(v));
+            sum += from[r * columns + c] * w;
+            weight += w;
+          }
+        }
+        to[j * farColumns + i] = sum / weight;
+      }
+    }
+    return to;
+  }
+
+  /** Height of the distant version at any fine grid point on one of its lines. */
+  private between(far: Float32Array, i: number, j: number): number {
+    const { step, farColumns } = this;
+    const a = Math.floor(i / step), c = Math.floor(j / step), u = i / step - a, v = j / step - c;
+    const at = (p: number, q: number) => far[q * farColumns + p];
+    if (u) return lerp(at(a, c), at(a + 1, c), u);
+    return v ? lerp(at(a, c), at(a, c + 1), v) : at(a, c);
+  }
+
+  tile(b: Builder, i0: number, i1: number, j0: number, j1: number): void {
+    const { step } = this;
+    for (const layer of ['packed', 'loose'] as const) {
+      b.only(NEAR, () => this.draw(b, layer, i0, i1, j0, j1, 1));
+      b.only(FAR, () => this.draw(b, layer, i0, i1, j0, j1, step));
     }
   }
-  /** True when a layer lies below the other one in all four corners of a cell. */
-  const hidden = (k: number, own: Float32Array, over: Float32Array) => {
-    for (const c of [k, k + 1, k + columns, k + columns + 1]) if (own[c] > over[c] - 0.004) return false;
-    return true;
-  };
-  const deep = (k: number, step = 1) => {
-    const far = Math.min(xs.length - 1, k + (columns + 1) * step);
-    return wallDistance((xs[k] + xs[far]) / 2, (zs[k] + zs[far]) / 2) < -0.6;
-  };
-  // Both tones agree where the layers meet, so the border shows as texture and not as an outline.
-  const fresh = (k: number) => 0.93 + 0.1 * noise2(xs[k] * 0.5, zs[k] * 0.5, 72);
-  const trodden = (k: number) => {
-    const tone = 0.8 + 0.18 * fbm2(xs[k] * 0.7, zs[k] * 0.7, 71) - 0.24 * worn[k];
-    return lerp(fresh(k), tone, smoothstep(0.002, 0.035, packed[k] - loose[k]));
-  };
-  const draw = (height: Float32Array, over: Float32Array, shade: (k: number) => number) =>
-    surface(b, columns, rows, (i, j, out) => {
+
+  private draw(b: Builder, layer: 'packed' | 'loose', i0: number, i1: number, j0: number, j1: number, step: number): void {
+    const { columns, xs, zs, bare, dip, wall, farPacked, farLoose, farDip } = this;
+    const coarse = step > 1;
+    const near = layer === 'packed' ? this.packed : this.loose, far = layer === 'packed' ? farPacked : farLoose;
+    const key = layer === 'packed' ? 'snowPacked' : 'snow';
+    const height = (i: number, j: number) => {
+      if (coarse) return this.between(far, i, j);
+      // The border of a fine tile follows the coarse lines of its neighbour.
+      const border = (i === i0 || i === i1 || j === j0 || j === j1) && (i % this.step === 0 || j % this.step === 0);
+      return border ? this.between(far, i, j) : near[j * columns + i];
+    };
+    const gap = (i: number, j: number) => (coarse ? this.between(farPacked, i, j) - this.between(farLoose, i, j) : this.packed[j * columns + i] - this.loose[j * columns + i]);
+    const width = (i1 - i0) / step + 1;
+    const ids = new Int32Array(width * ((j1 - j0) / step + 1)).fill(-1);
+    const vertex = (i: number, j: number): number => {
+      const slot = ((j - j0) / step) * width + (i - i0) / step;
+      if (ids[slot] >= 0) return ids[slot];
       const k = j * columns + i;
-      out[0] = xs[k];
-      out[1] = height[k] - drop;
-      out[2] = zs[k];
-    }, {
-      skip: (i, j) => hidden(j * columns + i, height, over) || deep(j * columns + i),
-      uv: (i, j) => [xs[j * columns + i], zs[j * columns + i]],
-      shade: (i, j) => shade(j * columns + i),
-    });
-  b.only(NEAR, () => {
-    b.use('snowPacked', SNOW);
-    draw(packed, loose, trodden);
-    b.use('snow', SNOW);
-    draw(loose, packed, fresh);
-  });
-  // From afar one sheet with half the grid lines does the same job.
-  b.only(FAR, () => {
-    b.use('snowPacked', SNOW);
-    const c2 = Math.ceil((columns - 1) / 2) + 1, r2 = Math.ceil((rows - 1) / 2) + 1;
-    const index = (i: number, j: number) => Math.min(rows - 1, j * 2) * columns + Math.min(columns - 1, i * 2);
-    surface(b, c2, r2, (i, j, out) => {
-      const k = index(i, j);
-      out[0] = xs[k];
-      out[1] = Math.max(packed[k], loose[k]) - drop;
-      out[2] = zs[k];
-    }, { skip: (i, j) => deep(index(i, j), 2), uv: (i, j) => [xs[index(i, j)], zs[index(i, j)]], shade: (i, j) => Math.max(0.62, trodden(index(i, j)) - 0.1 * worn[index(i, j)]) });
-  });
-}
-
-/**
- * Domed stone whose rim lies below the snow, one unit wide and deep. The visible outline is where the snow cuts
- * the dome, so every stone shows a different soft shape, and a frosted rim blends into the snow around it.
- */
-const settModel = (corners: number) =>
-  template((b) => {
-    // Instances squeeze the unit stone to about 0.155 m, which would lay its normals flat again.
-    const flat = 0.155 * 0.155;
-    // Samples the inside of one block of the stone texture, away from that texture's joints.
-    const point = (px: number, pz: number, y: number, tilt: number, shade: number) =>
-      b.v(px, y, pz, px * tilt * flat, 1, pz * tilt * flat, (0.5 / 4 / 0.69) + px * 0.124, (0.5 / 6 / 0.69) + pz * 0.124, shade);
-    const ring = (r: number, y: number, tilt: number) => Array.from({ length: corners }, (_, k) => {
-      const a = ((k + 0.5) / corners) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      return point(Math.sign(c) * Math.abs(c) ** 0.72 * r, Math.sign(s) * Math.abs(s) ** 0.72 * r, y, tilt, 1);
-    });
-    b.use('stone', '#c9c4c4');
-    const centre = point(0, 0, 0.004, 0, 1.05);
-    const inner = corners > 6 ? ring(0.31, 0, 3.5) : null;
-    if (inner) b.use('stone', '#f0f3ff');
-    const outer = ring(0.53, -0.03, inner ? 11 : 5);
-    for (let k = 0; k < corners; k++) {
-      const n = (k + 1) % corners;
-      // The outline runs from +X towards +Z, so faces turn the other way round to look up.
-      b.tri(centre, (inner ?? outer)[n], (inner ?? outer)[k]);
-      if (inner) b.quad(inner[k], inner[n], outer[n], outer[k]);
-    }
-  });
-
-const SETT_TONES = ['#b6bbce', '#c2bdc6', '#cfc4bf', '#a8a9b8', '#d8cdc4'] as const;
-
-/** Lays one stone if its top looks out of the snow at this place. */
-function sett(site: Site, x: number, z: number, w: number, d: number, turn: number, v: number): void {
-  const level = groundLevels(x, z);
-  const top = -0.007 + (v - 0.5) * 0.016;
-  if (top < Math.max(level.packed, level.loose) + 0.0025) return;
-  const { assembly, district } = site;
-  const set = assembly.set(`sett-${district}`, () => new InstanceSet(`sett-${district}`, district, [
-    { until: 6.5, model: assembly.model('sett-near', () => settModel(12)) },
-    { until: 38, model: assembly.model('sett-far', () => settModel(6)) },
-  ]));
-  set.add([x, top, z], [w, 1, d], turn + (v > 0.5 ? Math.PI : 0), SETT_TONES[Math.floor(v * 977) % SETT_TONES.length]);
-}
-
-export function rowGround(site: Site, chunks: readonly { site: Site; z0: number; z1: number }[]): void {
-  const lines = [...steps(-9, -6.4, 0.52), ...steps(-6.4, -3.2, 0.26).slice(1), ...steps(-3.2, 3.2, 0.22).slice(1), ...steps(3.2, 6.4, 0.26).slice(1), ...steps(6.4, 9, 0.52).slice(1)];
-  for (const { site: part, z0, z1 } of chunks) {
-    const zs = steps(z1, z0, 0.3);
-    layers(part, lines.length, zs.length, (i, j) => [streetX(zs[j]) + lines[i], zs[j]]);
-    if (site.detail < 0.5) continue;
-    // Setts laid in shallow arcs, as European streets have them.
-    for (let z = z0 + 0.1, row = 0; z < z1; z += 0.17, row++) {
-      for (let d = -4.3 + (row % 2) * 0.081; d < 4.3; d += 0.162) {
-        const fan = ((d + 60) % 1.5) / 1.5 - 0.5;
-        const pz = z - fan * fan * 0.62;
-        const x = streetX(pz) + d + (noise2(d * 9, z * 9, 73) - 0.5) * 0.02;
-        const n = noise2(d * 13.1, z * 11.7, 74);
-        sett(part, x, pz, 0.15 + n * 0.018, 0.148 + n * 0.016, -fan * 0.7 + (n - 0.5) * 0.24, n);
+      const l = Math.max(0, i - step), r = Math.min(columns - 1, i + step), d = Math.max(0, j - step), u = Math.min(this.rows - 1, j + step);
+      const level = coarse ? (p: number, q: number) => this.between(far, p, q) : (p: number, q: number) => near[q * columns + p];
+      const ax = xs[j * columns + r] - xs[j * columns + l], ay = level(r, j) - level(l, j), az = zs[j * columns + r] - zs[j * columns + l];
+      const bx = xs[u * columns + i] - xs[d * columns + i], by = level(i, u) - level(i, d), bz = zs[u * columns + i] - zs[d * columns + i];
+      const x = xs[k], z = zs[k];
+      // Both tones agree where the layers meet, so the border shows as texture and not as an outline.
+      const fresh = 0.95 + 0.08 * noise2(x * 0.5, z * 0.5, 72);
+      const trodden = 0.88 + 0.12 * fbm2(x * 0.7, z * 0.7, 71);
+      const shade = layer === 'loose' ? fresh : lerp(fresh, trodden, smoothstep(0.002, 0.035, gap(i, j)));
+      const deep = coarse ? this.between(farDip, i, j) : dip[k];
+      const tone = (c: 0 | 1 | 2) => lerp(DRY[c], WET[c], bare[k]) * (1 - HOLLOW[c] * deep);
+      b.rgb(tone(0), tone(1), tone(2));
+      ids[slot] = b.v(x, height(i, j), z, ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx, x, z, shade);
+      return ids[slot];
+    };
+    b.use(key, SNOW);
+    const over = layer === 'packed' ? 1 : -1;
+    for (let j = j0; j < j1; j += step) {
+      for (let i = i0; i < i1; i += step) {
+        const m = i + step, n = j + step;
+        // Left out where the other layer covers all four corners, and inside houses.
+        if (Math.max(gap(i, j) * over, gap(m, j) * over, gap(m, n) * over, gap(i, n) * over) < -0.004) continue;
+        if (Math.max(wall[j * columns + i], wall[j * columns + m], wall[n * columns + m], wall[n * columns + i]) < -0.45) continue;
+        const [x0, z0, x1, z1] = [xs[j * columns + i], zs[j * columns + i], xs[n * columns + m], zs[n * columns + m]];
+        if (Math.abs((x1 - x0) * (z1 - z0)) < 1e-7) continue;
+        b.quad(vertex(i, j), vertex(m, j), vertex(m, n), vertex(i, n));
       }
     }
   }
 }
 
-/** The plaza: an even grid, so that shovelled banks keep their form far from the tree as well. */
+/**
+ * Domed stone, one unit wide and deep, with its top at zero. It fills one block of the cobble finish, so its rim runs
+ * into the pale packed joint of that finish. `kind` picks another block and another outline.
+ */
+const settModel = (kind: number, corners: number, rings: number) =>
+  template((b) => {
+    b.use('cobble', '#ffffff');
+    const column = [0, 2, 3][kind], row = [0, 1, 2][kind];
+    const u0 = ((column + 0.5 - row * 0.5) / 6) * 1.25, v0 = ((row + 0.5) / 8) * 1.25;
+    // Way out from the centre, height, and slope of the dome; the last ring lies below the slush.
+    const profile = [[0.26, -0.0012, 0.05], [0.42, -0.0058, 0.2], [0.505, -0.0155, 0.75], [0.54, -0.038, 1.4]] as const;
+    const used = rings === 4 ? profile : rings === 3 ? profile.slice(1) : [[0.52, -0.026, 0.4] as const];
+    const centre = b.v(0, 0, 0, 0, 1, 0, u0, v0, 1.08);
+    let last: number[] | null = null;
+    for (const [r, y, slope] of used) {
+      const ring = Array.from({ length: corners }, (_, k) => {
+        const a = ((k + 0.5) / corners) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        // Between a square and a circle, worn differently at each corner.
+        const worn = 1 + (noise2(c * 1.3 + kind * 5, s * 1.3, 76) - 0.5) * 0.17;
+        const px = Math.sign(c) * Math.abs(c) ** 0.52 * r * worn, pz = Math.sign(s) * Math.abs(s) ** 0.52 * r * worn;
+        // The model is squeezed to about 0.15 m, and its slopes grow by as much.
+        return b.v(px, y, pz, c * slope * 0.15, 1, s * slope * 0.15, u0 + px * 0.185, v0 + pz * 0.139, r < 0.45 ? 1 : 0.86);
+      });
+      for (let k = 0; k < corners; k++) {
+        const n = (k + 1) % corners;
+        // The outline runs from +X towards +Z, so faces turn the other way round to look up.
+        if (last) b.quad(last[k], last[n], ring[n], ring[k]);
+        else b.tri(centre, ring[n], ring[k]);
+      }
+      last = ring;
+    }
+  });
+
+const SETT_TONES = ['#8f9fc6', '#9ca3bf', '#aaa6b2', '#7d8cb0', '#b4adb0', '#7689b0'] as const;
+
+const place = new Vector3(), size = new Vector3(), lean = new Quaternion(), euler = new Euler();
+const spot = ground();
+
+/** Lays one stone if the snow is worn away at this place. */
+function sett(site: Site, x: number, z: number, w: number, d: number, turn: number, v: number): void {
+  survey(x, z, spot);
+  const top = SETT_TOP + 0.002 + (v - 0.5) * 0.007;
+  if (spot.wall < 0 || top - 0.006 < Math.max(spot.packed, spot.loose)) return;
+  const { assembly, district } = site;
+  const kind = Math.floor(v * 977) % 3;
+  const model = (corners: number, rings: number) => assembly.model(`sett-${kind}-${corners}`, () => settModel(kind, corners, rings));
+  const name = `sett-${district}-${kind}`;
+  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: 36, model: model(6, 1) }], { grounded: true }));
+  const tilt = (n: number) => (noise2(x * 21, z * 21, 98 + n) - 0.5) * 0.09;
+  lean.setFromEuler(euler.set(tilt(0), turn + (v > 0.5 ? Math.PI : 0), tilt(1), 'YXZ'));
+  set.addMatrix(new Matrix4().compose(place.set(x, top, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);
+}
+
+/** A course of stones of different widths from one side to the other. */
+function course(from: number, to: number, seed: number, lay: (middle: number, width: number, v: number) => void): void {
+  let d = from + noise2(seed * 1.7, 1.3, 77) * 0.12;
+  for (let i = 0; d < to; i++) {
+    const v = noise2(i * 1.37 + 0.5, seed * 1.91, 74), width = 0.108 + 0.088 * v;
+    lay(d + width / 2, width, noise2(i * 2.71, seed * 3.13, 73));
+    d += width + 0.006;
+  }
+}
+
+/** The Row in six pieces, one behind the other. */
+export function rowGround(site: Site): void {
+  const { north, south } = STREET;
+  const z0 = north + 3.4, z1 = south + 2, tiles = 6, lines = 88;
+  const across = [...steps(-9, -4.8, 0.26), ...steps(-4.8, 4.8, 0.1).slice(1), ...steps(4.8, 9, 0.26).slice(1)];
+  if (across.length % 2 === 0) throw new Error('the Row needs an odd number of lines');
+  const sheet = new Sheet(across.length, tiles * lines + 1, 2, (i, j) => {
+    const z = z1 + ((z0 - z1) * j) / (tiles * lines);
+    return [streetX(z) + across[i], z];
+  });
+  for (let t = 0; t < tiles; t++) sheet.tile(site.chunk(`row-${t}-ground`, GROUND_REACH).b, 0, across.length - 1, t * lines, (t + 1) * lines);
+  if (site.detail < 0.5) return;
+  // Setts laid in shallow arcs, as European streets have them.
+  for (let z = z0 + 0.1, row = 0; z < z1; z += 0.152, row++) {
+    course(-4.4, 4.4, row, (d, width, v) => {
+      const fan = ((d + 60) % 1.5) / 1.5 - 0.5;
+      const pz = z - fan * fan * 0.62 + (v - 0.5) * 0.014;
+      sett(site, streetX(pz) + d, pz, width, 0.136 + v * 0.014, -fan * 0.7 + (v - 0.5) * 0.16, v);
+    });
+  }
+}
+
+/** The plaza in square tiles, so that shovelled banks keep their form far from the tree as well. */
 export function squareGround(site: Site): void {
-  const lines = steps(-34.4, 34.4, 0.42);
-  layers(site, lines.length, lines.length, (i, j) => {
+  const half = 34.4, tiles = 5, lines = 96, n = tiles * lines;
+  const sheet = new Sheet(n + 1, n + 1, 3, (i, j) => {
     // Corners of the grid are pulled in to a circle; houses stand on them anyway.
-    const x = lines[i], z = lines[lines.length - 1 - j], r = Math.hypot(x, z);
+    const x = -half + (2 * half * i) / n, z = half - (2 * half * j) / n, r = Math.hypot(x, z);
     const k = r > 35 ? 35 / r : 1;
     return [x * k, z * k];
   });
+  for (let j = 0; j < tiles; j++) {
+    for (let i = 0; i < tiles; i++) sheet.tile(site.chunk(`square-${i}${j}-ground`, GROUND_REACH).b, i * lines, (i + 1) * lines, j * lines, (j + 1) * lines);
+  }
   if (site.detail < 0.5) return;
   // Rings around the tree, then straight rows on the walks.
-  for (let r = 8.7; r < 12.8; r += 0.19) {
-    const n = Math.round((Math.PI * 2 * r) / 0.175);
-    for (let i = 0; i < n; i++) {
-      const a = ((i + (Math.round(r / 0.19) % 2) * 0.5) / n) * Math.PI * 2;
-      const v = noise2(a * 40, r * 9, 75);
-      sett(site, Math.sin(a) * r, Math.cos(a) * r, 0.158 + v * 0.016, 0.166 + v * 0.016, a + (v - 0.5) * 0.18, v);
-    }
+  for (let r = 8.5, ring = 0; r < 13.1; r += 0.156, ring++) {
+    course(0, Math.PI * 2 * r - 0.1, ring + 500, (along, width, v) => {
+      const a = along / r, d = r + (v - 0.5) * 0.014;
+      sett(site, Math.sin(a) * d, Math.cos(a) * d, width, 0.14 + v * 0.014, a + (v - 0.5) * 0.16, v);
+    });
   }
-  for (const [dx, dz] of WALKS) {
+  WALKS.forEach(([dx, dz], i) => {
     const turn = Math.atan2(dx, dz);
-    for (let along = 12.9, row = 0; along < 33; along += 0.172, row++) {
-      for (let across = -1.55 + (row % 2) * 0.082; across < 1.55; across += 0.164) {
+    for (let along = 13.1, row = 0; along < 33; along += 0.152, row++) {
+      course(-2, 2, row + 900 + i * 200, (across, width, v) => {
         const x = dx * along + dz * across, z = dz * along - dx * across;
-        const v = noise2(x * 12.3, z * 12.3, 78);
-        sett(site, x, z, 0.15 + v * 0.018, 0.154 + v * 0.016, turn + (v - 0.5) * 0.24, v);
-      }
+        sett(site, x, z, width, 0.136 + v * 0.014, turn + (v - 0.5) * 0.16, v);
+      });
     }
-  }
+  });
 }
 
 export function courtGround(site: Site): void {
   // Starts below the street patch, which ends nine metres from the bent centre line.
-  const xs = steps(streetX(ALLEY.z) + 8.4, COURT.x1 + 0.4, 0.3), zs = steps(COURT.z1 + 0.4, COURT.z0 - 0.4, 0.3);
-  layers(site, xs.length, zs.length, (i, j) => [xs[i], zs[j]], 0.014);
+  const x0 = streetX(ALLEY.z) + 8.4, x1 = COURT.x1 + 0.4, z0 = COURT.z0 - 0.4, z1 = COURT.z1 + 0.4, columns = 120, rows = 106;
+  const sheet = new Sheet(columns + 1, rows + 1, 2, (i, j) => [x0 + ((x1 - x0) * i) / columns, z1 + ((z0 - z1) * j) / rows], 0.014);
+  sheet.tile(site.chunk('row-court-ground', GROUND_REACH).b, 0, columns, 0, rows);
   if (site.detail < 0.5) return;
-  for (let x = ALLEY.x0; x < COURT.x1; x += 0.166) {
-    for (let z = COURT.z0, row = 0; z < COURT.z1; z += 0.162, row++) {
-      const v = noise2(x * 12.3, z * 11.1, 80);
-      if (wear(x, z) > 0.25) sett(site, x + (row % 2) * 0.08, z, 0.15 + v * 0.016, 0.148 + v * 0.016, (v - 0.5) * 0.24, v);
-    }
+  for (let z = COURT.z0, row = 0; z < COURT.z1; z += 0.152, row++) {
+    course(x0 + 0.4, COURT.x1, row + 2000, (x, width, v) => sett(site, x, z + (v - 0.5) * 0.014, width, 0.136 + v * 0.014, (v - 0.5) * 0.16, v));
   }
 }
 
@@ -212,64 +331,5 @@ export function clods(site: Site, points: readonly (readonly [number, number])[]
         set.add([x, groundHeight(x, z) - s * 0.25, z], [s, s * dice.range(0.6, 0.95), s * dice.range(0.7, 1.1)], dice.range(0, 6));
       }
     }
-  }
-}
-
-/** Shallow print pressed into the snow: a raised rim and a shaded hollow, made of normals more than of depth. */
-function printModel(b: Builder, rx: number, rz: number): void {
-  const rings: [number, number, number, number][] = [[0, 0.002, 0, 0.66], [0.55, 0.003, -0.35, 0.68], [0.8, 0.008, -1.1, 0.8], [0.95, 0.016, 0, 1], [1.18, 0.002, 0.9, 0.98]];
-  const segments = 14;
-  b.use('snow', SNOW);
-  let last: number[] | null = null;
-  for (const [r, y, tilt, shade] of rings) {
-    const ring = Array.from({ length: segments + 1 }, (_, k) => {
-      const a = (k / segments) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
-      return b.v(s * r * rx, y, c * r * rz, s * tilt, 1, c * tilt, s * r * rx, c * r * rz, shade);
-    });
-    if (last) for (let k = 0; k < segments; k++) b.quad(ring[k], ring[k + 1], last[k + 1], last[k]);
-    last = ring;
-  }
-}
-
-/** Two rows of prints along a wandering line, for people who passed here earlier. */
-export function footprints(site: Site, dice: Dice, points: readonly (readonly [number, number])[], stride = 0.52, size = 0.12): void {
-  const { assembly, district } = site;
-  const set = assembly.set(`print-${district}`, () => new InstanceSet(`print-${district}`, district, [{ until: 17, model: assembly.model('print', () => template((b) => printModel(b, 0.78, 1.1))) }]));
-  let side = 1, carry = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [p, q] = [points[i - 1], points[i]];
-    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    const dx = (q[0] - p[0]) / l, dz = (q[1] - p[1]) / l;
-    for (; carry < l; carry += stride * dice.range(0.88, 1.12)) {
-      const x = p[0] + dx * carry + dz * side * size * 1.15 + dice.spread(0.025), z = p[1] + dz * carry - dx * side * size * 1.15 + dice.spread(0.025);
-      side = -side;
-      // The bank of a walk is too steep for a flat print.
-      const y = groundHeight(x, z);
-      if (Math.abs(groundHeight(x + 0.15, z) - y) + Math.abs(groundHeight(x, z + 0.15) - y) > 0.03) continue;
-      set.add([x, y + 0.004, z], size, Math.atan2(dx, dz) + side * -0.12);
-    }
-    carry -= l;
-  }
-}
-
-/** Pair of runner tracks left by a sled. */
-export function sledTracks(site: Site, points: readonly (readonly [number, number])[], gauge = 0.44): void {
-  const { b } = site;
-  const profile = [[-0.075, 0.003, -0.6, 0.98], [-0.05, 0.014, 0, 1], [-0.028, 0.004, 1.2, 0.74], [0, 0.002, 0, 0.66], [0.028, 0.004, -1.2, 0.74], [0.05, 0.014, 0, 1], [0.075, 0.003, 0.6, 0.98]] as const;
-  b.use('snow', SNOW);
-  for (const side of [-1, 1]) {
-    let last: number[] | null = null;
-    points.forEach(([x, z], i) => {
-      const p = points[Math.max(0, i - 1)], q = points[Math.min(points.length - 1, i + 1)];
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
-      const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
-      const fade = clamp(Math.min(i, points.length - 1 - i) / 2, 0.05, 1);
-      const ring = profile.map(([d, y, tilt, shade]) => {
-        const px = x + nx * (side * gauge * 0.5 + d), pz = z + nz * (side * gauge * 0.5 + d);
-        return b.v(px, groundHeight(px, pz) + 0.003 + y * fade, pz, nx * tilt * fade, 1, nz * tilt * fade, px, pz, lerp(1, shade, fade));
-      });
-      if (last) for (let k = 0; k < profile.length - 1; k++) b.quad(ring[k], ring[k + 1], last[k + 1], last[k]);
-      last = ring;
-    });
   }
 }

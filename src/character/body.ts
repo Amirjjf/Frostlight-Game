@@ -5,7 +5,7 @@ import { abs, clamp, cos, exp, Finish, Sculpt, sin, soften, sqrt } from './sculp
 // Cross sections from sole to crown [radius, elevation, forward offset].
 // One smooth spine through the skirt, belly, shoulders, chin and cheeks.
 const contour = new CatmullRomCurve3([
-  [0.001, -0.006, 0], [0.26, -0.006, 0], [0.327, 0.002, 0], [0.36, 0.021, 0],
+  [0.001, -0.012, 0], [0.23, -0.012, 0], [0.284, -0.004, 0], [0.319, 0.016, 0],
   [0.348, 0.042, 0], [0.397, 0.096, 0], [0.429, 0.208, 0], [0.399, 0.32, 0.003],
   [0.348, 0.415, 0.007], [0.331, 0.516, 0.012], [0.301, 0.598, 0.015],
   [0.251, 0.68, 0.021], [0.249, 0.731, 0.027], [0.295, 0.787, 0.029],
@@ -22,9 +22,9 @@ export function sculptBody(g: Sculpt, r: Rig) {
     const { x: radius, y, z } = profile[j];
     const x = radius * sin(a);
     const front = soften(cos(a) * 2);
-    const skirt = 1 - soften(y * 10);
+    const skirt = 1 - soften(y * 7.3);
     const uneven = sin(a * 3 + y * 7) + 0.55 * sin(a * 7 - y * 19) + 0.23 * sin(13 * a + y * 32);
-    const rad = radius * (1 + uneven * (0.014 + skirt * 0.034) + skirt * 0.017 * sin(a * 11));
+    const rad = radius * (1 + uneven * (0.014 + skirt * 0.006));
     const cheek = front * spot((abs(x) - 0.19) / 0.072, (y - 0.868) / 0.044);
     const socket = front * spot((abs(x) - eyeX) / 0.062, (y - eyeY) / 0.07);
     const chin = front * spot(x / 0.157, (y - 0.808) / 0.088);
@@ -34,7 +34,7 @@ export function sculptBody(g: Sculpt, r: Rig) {
     p.u *= 2;
     p.v = y;
     const shade = 0.99 - 0.45 * exp(-Math.abs(y - 0.666) * 18) - 0.34 * exp(-abs(y - 1.084) * 22)
-      - 0.34 * socket - 0.42 * button - 0.46 * skirt;
+      - 0.34 * socket - 0.42 * button - 0.65 * skirt;
     p.tint.multiplyScalar(shade);
     p.tint.r += 0.174 * cheek;
     p.tint.g *= 1 - 0.35 * cheek;

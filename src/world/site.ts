@@ -1,10 +1,11 @@
 import type { ColliderDesc, DistrictId, LampDesc, QualityLevel, Spot, Vec3 } from '../contracts';
+import { displayWakesAt, lightPlace, wakesAt } from './kit/address';
 import { type Builder, type Place, template } from './kit/builder';
 import { InstanceSet } from './kit/instances';
 import { Dice } from './kit/math';
 import type { Assembly } from './kit/scene';
-import { disc, lathe } from './kit/shapes';
-import { BULB, IRON, PAINT, type BulbColor } from './palette';
+import { disc, lathe, surface } from './kit/shapes';
+import { BULB, FESTIVE, IRON, LANTERN, PAINT, type BulbColor } from './palette';
 import { twigSet } from './parts/fir';
 
 /** Where a chimney smokes. The animated part lives in `parts/smoke.ts`. */
@@ -31,24 +32,57 @@ export class WorldData {
 export const DETAIL: Record<QualityLevel, number> = { low: 0.4, medium: 0.7, high: 1, ultra: 1.2 };
 
 /** Pear-shaped bulb, one unit in radius, hanging from its cap. */
-const bulbModel = (color: BulbColor, level: 0 | 1 | 2) =>
+const bulbModel = (color: string, level: 0 | 1 | 2 | 3) =>
   template((b) => {
-    b.use(`glow/${BULB[color]}`);
-    if (level === 2) {
+    b.use(`glow/${color}`);
+    if (level > 1) {
       // A spark of a few triangles, slightly larger so that it does not flicker between pixels.
-      lathe(b, [[0, -1.3], [1.15, 0], [0, 0.9]], { segments: 4, crease: 9 });
+      lathe(b, [[0, -1.3], [level > 2 ? 1.3 : 1.15, 0], [0, 0.9]], { segments: level > 2 ? 3 : 4, crease: 9 });
       return;
     }
-    const rows = level ? 3 : 9;
+    const rows = level ? 3 : 7;
     const profile = Array.from({ length: rows + 1 }, (_, i) => {
       const t = i / rows, a = -Math.PI / 2 + t * Math.PI * 0.86;
       return [Math.max(0, Math.cos(a)) * (1 - 0.1 * t), Math.sin(a) * 1.12 - 0.06] as const;
     });
-    lathe(b, profile, { segments: level ? 8 : 16, crease: 9 });
+    lathe(b, profile, { segments: level ? 8 : 12, crease: 9 });
     if (level) return;
     b.use('metal', IRON);
-    lathe(b, [[0.44, 0.84], [0.5, 0.92], [0.5, 1.2], [0.4, 1.34], [0.14, 1.42], [0, 1.44]], { segments: 10, crease: 0.9 });
+    lathe(b, [[0.44, 0.84], [0.5, 0.92], [0.5, 1.2], [0.4, 1.34], [0.14, 1.42], [0, 1.44]], { segments: 8, crease: 0.9 });
   });
+
+/** Six panes of a lantern, slightly wider at the top. */
+const glassModel = () =>
+  template((b) => {
+    b.use(`glow/${LANTERN}`);
+    lathe(b, [[0.085, 0.06], [0.125, 0.3]], { segments: 6, facets: true });
+  });
+
+/** Eight-pointed paper star of radius one, folded to a ridge along every ray. */
+const starModel = () =>
+  template((b) => {
+    b.use('glow/#ffd58a');
+    const n = 8;
+    for (const face of [1, -1]) {
+      const point = (i: number) => {
+        const a = (i / (n * 2)) * Math.PI * 2, r = i % 2 ? 0.4 : i % 4 ? 0.82 : 1;
+        return b.v(Math.sin(a) * r, Math.cos(a) * r, 0, Math.sin(a) * 0.6, Math.cos(a) * 0.6, face, 0, 0);
+      };
+      const heart = b.v(0, 0, 0.3 * face, 0, 0, face, 0, 0);
+      for (let i = 0; i < n * 2; i++) {
+        const p = point(i), q = point(i + 1);
+        if (face > 0) b.tri(heart, q, p);
+        else b.tri(heart, p, q);
+      }
+    }
+  });
+
+export interface Glow {
+  intensity: number;
+  range: number;
+  color?: string;
+  alwaysOn?: boolean;
+}
 
 const dialModel = () =>
   template((b) => {
@@ -58,9 +92,30 @@ const dialModel = () =>
 
 const icicleModel = (fine: boolean) =>
   template((b) => {
-    b.use('ice', '#cfe4f2');
-    if (fine) lathe(b, [[0, -1], [0.12, -0.9], [0.22, -0.74], [0.36, -0.6], [0.4, -0.5], [0.58, -0.34], [0.62, -0.24], [0.86, -0.08], [1.15, 0.03]], { segments: 9, crease: 9, shape: (a, y) => 1 + Math.sin(a * 2 + y * 5) * 0.1 });
-    else lathe(b, [[0, -1], [0.42, -0.45], [1, 0.02]], { segments: 4, crease: 9 });
+    // Frosted and white at its root, clear and blue along the core, bright again at the wet tip. The glass finish
+    // mirrors the night and keeps lamplight to a glint; the ice finish would add its own milky cracks.
+    const tone = (y: number, edge: number) => {
+      const root = Math.max(0, 1 + y * 4.5), tip = Math.max(0, -y * 5 - 4), k = Math.min(1, root + tip * 0.6 + edge * 0.7);
+      b.rgb(0.1 + 0.62 * k, 0.24 + 0.56 * k, 0.46 + 0.5 * k);
+      return 1;
+    };
+    b.use('glass');
+    if (fine) {
+      const rows = [[0, -1], [0.1, -0.93], [0.2, -0.78], [0.33, -0.62], [0.38, -0.52], [0.54, -0.36], [0.6, -0.25], [0.85, -0.08], [1.2, 0.03]] as const, n = 10;
+      surface(b, n + 1, rows.length, (i, j, out) => {
+        const a = (i / n) * Math.PI * 2, [r, y] = rows[j], k = r * (1 + Math.sin(a * 2 + y * 5) * 0.12);
+        out[0] = Math.sin(a) * k;
+        out[1] = y;
+        out[2] = Math.cos(a) * k;
+      }, { wrap: true, shade: (i, j) => tone(rows[j][1], i % 5 === 0 ? 0.45 : 0) });
+    } else {
+      surface(b, 5, 3, (i, j, out) => {
+        const a = (i / 4) * Math.PI * 2, [r, y] = ([[0, -1], [0.42, -0.45], [1, 0.02]] as const)[j];
+        out[0] = Math.sin(a) * r;
+        out[1] = y;
+        out[2] = Math.cos(a) * r;
+      }, { wrap: true, shade: (_, j) => tone([-1, -0.45, 0.02][j], 0) });
+    }
   });
 
 /**
@@ -76,20 +131,22 @@ export class Site {
     chunk: string,
     readonly dice: Dice,
     readonly detail: number,
+    reach?: number,
   ) {
-    this.b = assembly.chunk(chunk, district);
+    this.b = assembly.chunk(chunk, district, reach);
   }
 
   /** Same district and dice, drawing into another chunk. */
-  chunk(name: string): Site {
-    return new Site(this.assembly, this.data, this.district, name, this.dice, this.detail);
+  chunk(name: string, reach?: number): Site {
+    return new Site(this.assembly, this.data, this.district, name, this.dice, this.detail, reach);
   }
 
   bulb(x: number, y: number, z: number, color: BulbColor = 'amber', size = 0.05): void {
     const { assembly, district } = this;
-    const model = (level: 0 | 1 | 2) => assembly.model(`bulb-${color}-${level}`, () => bulbModel(color, level));
-    const set = assembly.set(`bulb-${district}-${color}`, () => new InstanceSet(`bulb-${district}-${color}`, district, [{ until: 4.5, model: model(0) }, { until: 17, model: model(1) }, { until: Infinity, model: model(2) }]));
-    set.add(this.b.toWorld(x, y, z), size);
+    const [kind, glass, tint] = color in FESTIVE ? ['festive', '#ffffff', FESTIVE[color as keyof typeof FESTIVE]] : [color, BULB[color as keyof typeof BULB], null];
+    const model = (level: 0 | 1 | 2 | 3) => assembly.model(`bulb-${kind}-${level}`, () => bulbModel(glass, level));
+    const set = assembly.set(`bulb-${district}-${kind}`, () => new InstanceSet(`bulb-${district}-${kind}`, district, [{ until: 3.4, model: model(0) }, { until: 12, model: model(1) }, { until: 40, model: model(2) }, { until: Infinity, model: model(3) }]));
+    set.add(this.b.toWorld(x, y, z), size, 0, tint);
   }
 
   icicle(x: number, y: number, z: number, length: number, width = 0.028): void {
@@ -110,6 +167,18 @@ export class Site {
     this.lamp(0, 0, z, 0.001, 1, { alwaysOn: true });
   }
 
+  /** Glass of a lantern. An instance, so that all six panes wake at once and at the same time as its light. */
+  glass(place: Place): void {
+    const { assembly, district } = this;
+    assembly.set(`lantern-${district}`, () => new InstanceSet(`lantern-${district}`, district, [{ until: Infinity, model: assembly.model('lantern', glassModel) }])).addMatrix(this.b.toMatrix(place));
+  }
+
+  /** Lit paper star hanging in a window. */
+  paperStar(place: Place): void {
+    const { assembly, district } = this;
+    assembly.set(`star-${district}`, () => new InstanceSet(`star-${district}`, district, [{ until: 70, model: assembly.model('star', starModel) }])).addMatrix(this.b.toMatrix(place));
+  }
+
   /** One bushy garland segment, lying along the local Z axis with its snow on top. */
   twig(place: Place): void {
     twigSet(this).addMatrix(this.b.toMatrix(place));
@@ -127,14 +196,31 @@ export class Site {
     }
   }
 
+  /** A light right at its fixture. */
   lamp(x: number, y: number, z: number, intensity: number, range: number, options: { color?: string; alwaysOn?: boolean } = {}): void {
-    this.data.lamps.push({
-      position: this.b.toWorld(x, y, z),
-      color: options.color ?? '#ffb65c',
-      intensity,
-      range,
-      district: this.district,
-      ...(options.alwaysOn ? { alwaysOn: true } : {}),
-    });
+    this.light(this.b.toWorld(x, y, z), { intensity, range, ...options });
+  }
+
+  /** A light thrown by the lantern at `from`, placed near a point in front of it. A dark lantern throws none. */
+  spill(x: number, y: number, z: number, from: readonly [number, number], glow: Glow): void {
+    const target = this.b.toWorld(x, y, z), lantern = this.b.toWorld(from[0], y, from[1]);
+    const start = glow.alwaysOn ? 0 : wakesAt(lantern[0], lantern[2]);
+    const [px, pz] = lightPlace([target[0], target[2]], [lantern[0], lantern[2]], start);
+    this.light([px, target[1], pz], glow);
+    // The lantern keeps its own address lit as well.
+    if (glow.alwaysOn) this.light(lantern, { intensity: 0.001, range: 1, alwaysOn: true });
+  }
+
+  /** Light of a shop display with its glass in the plane z = `glass`. */
+  displayLight(x: number, y: number, z: number, glass: number, glow: Glow): void {
+    const target = this.b.toWorld(x, y, z), pane = this.b.toWorld(x, y, glass);
+    const l = Math.hypot(target[0] - pane[0], target[2] - pane[2]);
+    const start = displayWakesAt(pane[0], pane[2], (target[0] - pane[0]) / l, (target[2] - pane[2]) / l);
+    const [px, pz] = lightPlace([target[0], target[2]], [pane[0], pane[2]], start);
+    this.light([px, target[1], pz], glow);
+  }
+
+  private light(position: Vec3, { color = '#ffb65c', intensity, range, alwaysOn }: Glow): void {
+    this.data.lamps.push({ position, color, intensity, range, district: this.district, ...(alwaysOn ? { alwaysOn: true } : {}) });
   }
 }
