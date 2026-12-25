@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
 import { CityLights } from './lights';
+import { groundLight } from './groundLight';
 import { mountLookdev } from './lookdev';
 import { WinterMaterials } from './materials';
 import { createMoon } from './moon';
@@ -47,6 +48,11 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const sky = createSky(scene, context.random('night-sky'));
   const snow = createSnowfall(scene, context.random('snowfall'));
   const unmount = !study && params.has('lookdev') ? mountLookdev(context, world) : null;
+  const ground = !study && director && library ? groundLight(scene, world, director) : null;
+  if (library && ground) {
+    library.ground.value = ground.texture;
+    library.groundCentre.value = ground.centre.value;
+  }
 
   let current = presets[context.quality];
   library?.trail.setEnabled(!study && current !== presets.low);
@@ -86,6 +92,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
         camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
       } else focus.copy(feet);
       moon.follow(study?.centre ?? focus);
+      ground?.draw(renderer, focus, current === presets.high || current === presets.ultra);
       post.render(dt);
     },
     resize,
@@ -107,6 +114,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       snow.dispose();
       sky.dispose();
       moon.dispose();
+      ground?.dispose();
       library?.dispose();
     },
   };
