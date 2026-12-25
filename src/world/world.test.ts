@@ -1,8 +1,10 @@
-import { LOD, MeshBasicMaterial, PerspectiveCamera, type InstancedMesh, type Mesh } from 'three';
+import { LOD, Matrix4, MeshBasicMaterial, PerspectiveCamera, type InstancedMesh, type Mesh } from 'three';
 import { beforeAll, expect, test } from 'vitest';
 import type { ColliderDesc, LampDesc, Vec3, WorldBuild } from '../contracts';
 import { createRandom } from '../core/random';
+import { lampPower, lampSeed } from '../render/restoration';
 import { buildWorld } from './index';
+import { displayWakesAt, lightPlace, turnOf, wakesAt } from './kit/address';
 import { STREET, streetX } from './layout';
 
 const material = new MeshBasicMaterial();
@@ -67,7 +69,7 @@ test('every path is free of colliders', () => {
 });
 
 test('the story finds its places in the Row and on the square', () => {
-  for (const id of ['npc.mayor', 'tree.star', 'wave.row', 'wave.square', 'present.01', 'candy.01', 'square-play', 'row-cocoa-stall', 'row-lamp-1', 'row-lamp-14']) expect(world.spots.has(id), id).toBe(true);
+  for (const id of ['npc.mayor', 'tree.star', 'wave.row', 'wave.square', 'present.01', 'candy.01', 'square-play', 'row-cocoa-stall', 'row-lamp-1', 'row-lamp-14', 'square-carol-1', 'square-carol-2', 'square-carol-3', 'square-chestnut', 'square-bench-pair-1', 'square-bench-pair-2']) expect(world.spots.has(id), id).toBe(true);
   // The mayor stands on the tree's south side, out of arm's reach of the place where the star is set.
   const [mx, , mz] = world.spots.get('npc.mayor')!.position, [sx, , sz] = world.spots.get('tree.star')!.position;
   expect(mz).toBeGreaterThan(6);
@@ -120,6 +122,57 @@ test('districts and ground follow the city map', () => {
   const kinds = new Set<string>();
   for (let z = 50; z <= 80; z += 2) for (let x = -4; x <= 4; x += 0.1) kinds.add(world.groundKind(streetX(z) + x, z));
   expect([...kinds].sort()).toEqual(['cobble', 'snow']);
+});
+
+test('people who stand together leave each other room', () => {
+  const at = (id: string) => world.spots.get(id)!.position;
+  for (const [a, b] of [['square-carol-1', 'square-carol-2'], ['square-carol-2', 'square-carol-3'], ['square-chestnut', 'square-chestnuts'], ['square-bench-pair-1', 'square-bench-pair-2']]) {
+    const gap = Math.hypot(at(a)[0] - at(b)[0], at(a)[2] - at(b)[2]);
+    expect(gap, `${a} to ${b}`).toBeGreaterThan(1.1);
+    expect(gap, `${a} to ${b}`).toBeLessThan(1.8);
+  }
+});
+
+test('lights take their turn in the same order as in the renderer', () => {
+  for (let i = 0; i < 400; i++) {
+    const x = Math.sin(i * 7.1) * 60, z = Math.cos(i * 3.7) * 100;
+    expect(turnOf(x, z)).toBe(lampSeed([x, 0, z]));
+  }
+});
+
+test('a light never wakes before the lantern it comes from', () => {
+  const lanterns: [number, number][] = [];
+  const matrix = new Matrix4();
+  world.root.traverse((o) => {
+    const mesh = o as InstancedMesh;
+    if (!mesh.isInstancedMesh || !mesh.name.startsWith('lantern-')) return;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      lanterns.push([matrix.elements[12], matrix.elements[14]]);
+    }
+  });
+  expect(lanterns.length).toBeGreaterThan(40);
+  // Shop displays (range 5.5) and the lights of the Great Tree (range 18) follow other fixtures.
+  const thrown = lamps.filter((l) => !l.alwaysOn && l.range !== 5.5 && l.range !== 18 && l.intensity > 1);
+  expect(thrown.length).toBeGreaterThan(20);
+  const early = thrown.filter(({ position: [x, , z] }) => {
+    const seed = lampSeed([x, 0, z]), near = lanterns.filter(([lx, lz]) => Math.hypot(lx - x, lz - z) < 2.6);
+    return !near.some(([lx, lz]) => [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1].every((v) => lampPower(seed, v) <= lampPower(lampSeed([lx, 0, lz]), v) + 1e-6));
+  });
+  expect(early.map((l) => l.position)).toEqual([]);
+});
+
+test('a place for a light is found beside every fixture', () => {
+  for (let i = 0; i < 200; i++) {
+    const fixture = [Math.sin(i * 2.3) * 30, Math.cos(i * 1.7) * 80] as const, a = i * 0.7;
+    const target = [fixture[0] + Math.sin(a) * 1.1, fixture[1] + Math.cos(a) * 1.1] as const;
+    for (const start of [wakesAt(...fixture), displayWakesAt(...fixture, Math.sin(a), Math.cos(a))]) {
+      const place = lightPlace(target, fixture, start);
+      const found = place[0] !== fixture[0] || place[1] !== fixture[1];
+      if (found) expect(wakesAt(...place)).toBeGreaterThanOrEqual(start);
+      expect(Math.hypot(place[0] - fixture[0], place[1] - fixture[1])).toBeLessThan(2.2);
+    }
+  }
 });
 
 /** Triangles drawn from a camera position without any frustum culling, so never fewer than on screen. */

@@ -1,12 +1,15 @@
 import type { Vec3 } from '../../contracts';
-import type { Builder } from '../kit/builder';
+import { NEAR, type Builder } from '../kit/builder';
 import { arc, ball, bar, beam, box, curve, extrude, lathe, pad, tube, type Hole } from '../kit/shapes';
 import { snowDome, snowPad } from '../kit/snow';
 import { BRASS, IRON, STONE, TIMBER, WOOD } from '../palette';
-import type { Site } from '../site';
-import { planting, wreath } from './greenery';
+import type { Glow, Site } from '../site';
+import { bow, garland, planting, wreath } from './greenery';
 
 /** Windows and doors. Origin: bottom centre of the opening on the wall surface, facing +Z. */
+
+/** What people have put into a window: candles on an arch, a paper star or a small wreath. */
+export type Dressing = 'arch' | 'star' | 'wreath';
 
 export interface WindowStyle {
   w: number;
@@ -25,6 +28,11 @@ export interface WindowStyle {
   applied?: boolean;
   snow?: boolean;
   plain?: boolean;
+  dressing?: Dressing | null;
+  /** Shutters pulled to, with a strip of light between them. */
+  closed?: boolean;
+  /** Stone hood on brackets above the window. */
+  hood?: boolean;
 }
 
 export const holeFor = (x: number, y: number, w: number, h: number): Hole => ({ x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h });
@@ -103,6 +111,8 @@ export function windowUnit(site: Site, s: WindowStyle): void {
   for (let i = 1; i <= panes; i++) bar(b, -a + f, (cross * i) / (panes + 1), a - f, (cross * i) / (panes + 1), 0.026, back, plane + 0.045);
   if (panes) for (const side of [-1, 1]) bar(b, (side * w) / 4, f, (side * w) / 4, h - f - rise * 0.15, 0.026, back, plane + 0.044);
 
+  if (s.dressing) dress(site, s, plane + 0.1);
+
   if (s.plain) return;
   // Sill with its cushion of snow, and a small drift in one corner of the frame.
   const out = s.applied ? 0.14 : 0.13;
@@ -146,9 +156,33 @@ export function windowUnit(site: Site, s: WindowStyle): void {
     b.at({ y: h + 0.12, z: 0.03 }, () => snowPad(b, w + 0.2, 0.08, 0.045, { step: 0.4 }));
   }
 
+  if (s.hood) {
+    const y = h + 0.3;
+    b.use('stone', STONE.light);
+    for (const side of [-1, 1]) beam(b, [side * (a + 0.2), y - 0.34, 0.05], [side * (a + 0.2), y - 0.04, 0.17], 0.12, 0.13, { bevel: 0.025, up: [0, 0, 1] });
+    box(b, 0, y + 0.03, 0.13, w + 0.72, 0.1, 0.36, 0.024, 2);
+    b.use('stone', STONE.light, 0.92);
+    box(b, 0, y - 0.05, 0.09, w + 0.58, 0.08, 0.24, 0.02, 2);
+    b.at({ y: y + 0.08, z: 0.14 }, () => snowPad(b, w + 0.7, 0.33, 0.17, { step: 0.26, seed: dice.next() * 9, over: 0.05 }));
+  }
+
   if (s.shutters) {
     const sw = Math.min(0.46, w * 0.47);
     for (const side of [-1, 1]) {
+      if (s.closed) {
+        b.at({ x: side * a, z: 0.035, ry: side * dice.range(0.05, 0.11) }, () => {
+          const cw = a - 0.012, cx = -side * (cw / 2);
+          b.use('paint', s.shutters!, dice.range(0.9, 1.05));
+          box(b, cx, (h - rise) / 2, 0, cw, h - rise, 0.04, 0.012);
+          b.use('paint', s.shutters!, 1.2);
+          pad(b, cx, h * 0.24, cw * 0.72, h * 0.36, 0.015, 0.036, 0.02);
+          if (h - rise > h * 0.75) pad(b, cx, h * 0.7, cw * 0.72, h * 0.4, 0.015, 0.034, 0.02);
+          heart(b, cx, (h - rise) * 0.74, 0.03, cw * 0.4, '#ece4d2');
+          b.use('metal', IRON);
+          for (const y of [0.1, 0.5]) pad(b, side * -0.14, h * y, 0.26, 0.028, 0.018, 0.04, 0.005);
+        });
+        continue;
+      }
       const open = side * dice.range(0.05, 0.3);
       // Far enough out to lie over the timbers of the wall.
       b.at({ x: side * (a + 0.03), z: 0.1, ry: -open }, () => {
@@ -156,13 +190,47 @@ export function windowUnit(site: Site, s: WindowStyle): void {
         b.use('paint', s.shutters!, dice.range(0.9, 1.05));
         box(b, cx, h / 2, 0, sw, h, 0.04, 0.012);
         b.use('paint', s.shutters!, 1.18);
-        pad(b, cx, h * 0.27, sw * 0.72, h * 0.38, 0.015, 0.036, 0.02);
-        pad(b, cx, h * 0.75, sw * 0.72, h * 0.34, 0.015, 0.036, 0.02);
+        pad(b, cx, h * 0.27, sw * 0.72, h * 0.38, 0.015, 0.046, 0.026);
+        pad(b, cx, h * 0.75, sw * 0.72, h * 0.34, 0.015, 0.046, 0.026);
+        // Frame around the panels, and slats in the upper one.
+        for (const [y, tall] of [[0.02, 0.05], [0.52, 0.06], [0.955, 0.05]] as const) pad(b, cx, h * (y + 0.01), sw * 0.97, h * tall, 0.015, 0.038, 0.01);
+        b.use('paint', s.shutters!, 0.72);
+        b.only(NEAR, () => { for (let i = 0; i < 5; i++) pad(b, cx, h * (0.64 + i * 0.055), sw * 0.56, h * 0.016, 0.04, 0.052, 0.004); });
         b.use('metal', IRON);
         for (const y of [0.13, 0.87]) pad(b, side * sw * 0.2, h * y, sw * 0.42, 0.028, 0.018, 0.034, 0.005);
         b.at({ x: cx, y: h, z: 0 }, () => snowPad(b, sw, 0.05, 0.035, { step: 0.4, over: 0.015 }));
       });
     }
+  }
+}
+
+function dress(site: Site, s: WindowStyle, z: number): void {
+  const { b } = site;
+  const { w, h } = s;
+  switch (s.dressing) {
+    case 'arch': {
+      // Candle arch as it stands in windows of the Ore Mountains: a wooden bow with seven lights.
+      const r = w * 0.31, y = s.applied ? 0.09 : 0.08, rise = r * 0.86;
+      b.use('planks', WOOD.pale);
+      box(b, 0, y, z, r * 2 + 0.08, 0.035, 0.07, 0.008);
+      const bow = arc(0, y + 0.01, r, 0, Math.PI, 12, rise);
+      for (let i = 0; i < 12; i++) bar(b, bow[i][0], bow[i][1], bow[i + 1][0], bow[i + 1][1], 0.034, z - 0.018, z + 0.018);
+      for (let i = 0; i < 7; i++) {
+        const angle = Math.PI * (0.08 + (0.84 * i) / 6), x = Math.cos(angle) * r, top = y + 0.02 + Math.sin(angle) * rise;
+        b.use('paint', '#f3ead6');
+        bar(b, x, top, x, top + 0.075, 0.02, z - 0.01, z + 0.012);
+        site.bulb(x, top + 0.105, z, 'gold', 0.019);
+      }
+      break;
+    }
+    case 'star':
+      b.use('metal', IRON);
+      bar(b, 0, h * 0.66, 0, h * 0.93, 0.008, z - 0.004, z + 0.004);
+      site.paperStar({ y: h * 0.62, z, s: Math.min(w, h) * 0.24, rz: site.dice.spread(0.15) });
+      break;
+    case 'wreath':
+      wreath(site, 0, h * 0.62, z + 0.03, w * 0.2, false);
+      break;
   }
 }
 
@@ -176,10 +244,13 @@ export interface DoorStyle {
   glazed?: boolean;
   variant?: number;
   canopy?: boolean;
+  /** Stone porch on two columns, for the houses of the square. */
+  portal?: boolean;
   wreath?: boolean;
   /** Height of the threshold above the street. */
   raise: number;
-  lantern?: boolean;
+  /** Wall lantern beside the door, with a light in front of it if one is given. */
+  lantern?: boolean | Glow;
 }
 
 /** Door in its frame, with steps, handle and optional canopy. The origin is on the threshold. */
@@ -266,24 +337,51 @@ export function doorUnit(site: Site, s: DoorStyle): void {
     });
     site.icicles([-cw / 2 + 0.1, y - 0.05, reach + 0.1], [cw / 2 - 0.1, y - 0.05, reach + 0.1], 5);
   }
+  if (s.portal) portal(site, w, h, s.raise);
   if (s.wreath) wreath(site, 0, h * (s.glazed ? 0.66 : 0.62), z + 0.09, w * 0.23, false);
-  if (s.lantern) wallLantern(site, w / 2 + 0.42, h * 0.8, 0.02);
+  if (s.lantern) wallLantern(site, w / 2 + 0.42, h * 0.8, 0.02, s.lantern === true ? undefined : s.lantern);
 }
 
-/** Small iron lantern on a curved bracket. Registers no real light: windows and street lamps do that. */
-export function wallLantern(site: Site, x: number, y: number, z: number): void {
+/** Two columns, a heavy lintel with a railing, and everything the snow has left on it. */
+function portal(site: Site, w: number, h: number, raise: number): void {
+  const { b, dice } = site;
+  const x = w / 2 + 0.46, z = 0.42, y = h + 0.34, wide = 2 * x + 0.44;
+  for (const side of [-1, 1]) {
+    b.at({ x: side * x, y: -raise, z }, () => {
+      b.use('stone', STONE.light, 0.94);
+      box(b, 0, 0.17, 0, 0.42, 0.36, 0.42, 0.03);
+      lathe(b, [[0.17, 0.35], [0.185, 0.4], [0.15, 0.46], [0.142, 0.5], [0.13, raise + y - 0.42], [0.15, raise + y - 0.38], [0.15, raise + y - 0.34], [0.19, raise + y - 0.24]], { segments: 20, crease: 0.7 });
+      box(b, 0, raise + y - 0.19, 0, 0.4, 0.1, 0.4, 0.02);
+      b.at({ x: side * 0.1, y: 0.35, z: 0.06 }, () => snowDome(b, 0.13, 0.07, side + w, 10, 0.02));
+    });
+    // Pilaster behind the column.
+    b.use('stone', STONE.light, 0.88);
+    box(b, side * x, (y - raise) / 2 - 0.1, 0.05, 0.36, y + raise - 0.2, 0.12, 0.02, 2);
+  }
+  b.use('stone', STONE.light);
+  box(b, 0, y, 0.28, wide, 0.28, 0.72, 0.03, 4);
+  b.use('stone', STONE.light, 1.06);
+  box(b, 0, y + 0.18, 0.31, wide + 0.18, 0.1, 0.84, 0.026, 4);
+  b.at({ y: y + 0.23, z: 0.31 }, () => snowPad(b, wide + 0.14, 0.8, 0.2, { step: 0.24, seed: dice.next() * 9, over: 0.055 }));
+  garland(site, [[-x, y - 0.08, z + 0.27], [-x / 2, y - 0.27, z + 0.29], [0, y - 0.1, z + 0.29], [x / 2, y - 0.27, z + 0.29], [x, y - 0.08, z + 0.27]], { radius: 0.075, bulbs: 'gold', every: 0.3 });
+  bow(b, 0, y - 0.06, z + 0.36, 0.26);
+  site.icicles([-wide / 2, y + 0.12, 0.7], [wide / 2, y + 0.12, 0.7], 2.4, 0.3);
+}
+
+/** Small iron lantern on a curved bracket. Its light, if it throws any, hangs a step out from the wall. */
+export function wallLantern(site: Site, x: number, y: number, z: number, glow?: Glow): void {
   const { b } = site;
   b.use('metal', IRON);
   box(b, x, y, z + 0.01, 0.08, 0.2, 0.03, 0.008);
   tube(b, curve([[x, y - 0.05, z], [x, y + 0.02, z + 0.12], [x, y + 0.13, z + 0.2], [x, y + 0.1, z + 0.27]], 4), 0.012, 5);
   b.at({ x, y: y - 0.2, z: z + 0.27 }, () => lanternBody(site, 0.62));
+  if (glow) site.spill(x, y, z + 1.35, [x, z + 0.27], glow);
 }
 
 /** Six-sided lantern with a glowing core. Origin at the bottom centre; about 0.5 m tall at scale 1. */
 export function lanternBody(site: Site, s = 1): void {
   const { b } = site;
-  b.use('glow/#ffb65c');
-  b.at({ s }, () => lathe(b, [[0.085, 0.06], [0.125, 0.3]], { segments: 6, facets: true }));
+  site.glass({ s });
   b.at({ s }, () => {
     b.use('metal', IRON);
     lathe(b, [[0, 0], [0.07, 0], [0.105, 0.03], [0.105, 0.06], [0.08, 0.065]], { segments: 6, facets: true });
