@@ -30,7 +30,7 @@ export function bakeryRoom({ materials }: WorldInput): InteriorBuild {
 
   return {
     id: 'bakery', root, doorSpot: 'row-door-bakery', colliders, height: HEIGHT,
-    entry: [X, 0, Z + HALF_DEPTH - 0.9], entryFacing: Math.PI, exit: [X, 0, Z + HALF_DEPTH - 0.2],
+    entry: [X, 0, Z + HALF_DEPTH - 2.6], entryFacing: Math.PI, exit: [X, 0, Z + HALF_DEPTH - 0.2],
     fire: [X + HALF_WIDTH - 0.8, 0.5, Z - 0.6],
     host: { npc: 'baker', position: [X - 1.2, 0, Z - 1.9], facing: 0.3 },
     bounds: { min: [X - HALF_WIDTH, Z - HALF_DEPTH], max: [X + HALF_WIDTH, Z + HALF_DEPTH] },

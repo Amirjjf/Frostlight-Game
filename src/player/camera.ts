@@ -2,6 +2,7 @@ import { Mesh, Vector3, type Material, type Object3D, type PerspectiveCamera } f
 import type { CameraRig, Player, Settings } from '../contracts';
 import type { RapierWorld } from '../physics/world';
 import type { CanvasInput } from './input';
+import { IndoorBoom, type Room } from './indoor';
 import { angleDifference, Spring } from './spring';
 
 const DEFAULT_PITCH = 0.21;
@@ -70,6 +71,8 @@ export class CameraOrbit {
   private targetPitch = DEFAULT_PITCH;
   private targetZoom = DEFAULT_ZOOM;
   private quietTime = 0;
+  /** Set by `snap`: the camera does not swing round behind Pip until the player has done something. */
+  private resting = false;
   private sensitivity = 1;
   private invertY = false;
 
@@ -78,7 +81,8 @@ export class CameraOrbit {
     this.invertY = settings.invertY;
   }
 
-  snap(heading: number): void {
+  snap(heading: number, resting = false): void {
+    this.resting = resting;
     this.targetYaw = heading;
     this.targetPitch = DEFAULT_PITCH;
     this.quietTime = 0;
@@ -88,6 +92,10 @@ export class CameraOrbit {
   }
 
   update(dt: number, input: CanvasInput, player: Player): void {
+    if (this.resting && (input.lookX !== 0 || input.lookY !== 0 || input.moveX !== 0 || input.moveZ !== 0)) {
+      this.resting = false;
+      this.quietTime = 0;
+    }
     if (input.lookX !== 0 || input.lookY !== 0) {
       this.quietTime = 0;
       this.targetYaw -= input.lookX * MOUSE_RADIANS * this.sensitivity;
@@ -97,7 +105,7 @@ export class CameraOrbit {
     } else {
       this.quietTime += dt;
       // Avoid steering the player's movement while they strafe or back up.
-      if (this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
+      if (!this.resting && this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
         this.targetYaw += angleDifference(player.heading, this.targetYaw) * (1 - Math.exp(-1.3 * dt));
       }
     }
@@ -187,6 +195,9 @@ export class FollowCamera implements CameraRig {
   private airborne = false;
   /** The height Pip last stood at. */
   private floor = 0;
+  /** The room Pip is in, which has a calmer camera of its own. */
+  private room: Room | null = null;
+  private readonly indoors = new IndoorBoom();
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -215,9 +226,18 @@ export class FollowCamera implements CameraRig {
     this.reducedMotion = settings.reducedMotion;
   }
 
-  snap(): void {
+  /** Null is outdoors. Call `snap` afterwards. */
+  setInterior(room: Room | null): void {
+    this.room = room;
+  }
+
+  /**
+   * Behind Pip, or looking the way `yaw` says when behind them is no place for a camera. It then stays there
+   * until the player moves or looks.
+   */
+  snap(yaw?: number): void {
     this.lastTeleport = this.player.teleportCount ?? 0;
-    this.orbit.snap(this.player.heading);
+    this.orbit.snap(yaw ?? this.player.heading, yaw !== undefined);
     this.x.snap(this.player.position.x);
     this.y.snap(this.player.position.y);
     this.z.snap(this.player.position.z);
@@ -269,6 +289,13 @@ export class FollowCamera implements CameraRig {
     const own = clamp(this.orbit.pitch.value, MIN_PITCH, MAX_PITCH);
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
+    if (this.room) {
+      this.probe.set(this.x.value, this.y.value, this.z.value);
+      this.indoors.place(this.camera, this.room, this.physics,
+        { smooth: this.probe, feet: position, yaw, pitch: own, zoom: this.orbit.zoom.value }, dt);
+      this.showPip(dt);
+      return;
+    }
     this.anchor.set(position.x, position.y + ANCHOR_HEIGHT, position.z);
     this.rise(own, this.orbit.zoom.value, sin, cos, dt);
     const across = this.stepAside(sin, cos);

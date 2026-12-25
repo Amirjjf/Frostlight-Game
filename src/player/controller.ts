@@ -47,6 +47,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
   private coyote = 0;
   private jumpBuffer = 0;
   private enabled = true;
+  private held = false;
   private disposed = false;
 
   constructor(
@@ -87,6 +88,22 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.interpolate(1);
   }
 
+  /**
+   * Pip stands and ignores the controls, as during the fade at a door. Unlike `setEnabled`, the mouse stays
+   * captured, so letting go of it is not mistaken for a pause.
+   */
+  setHeld(held: boolean): void {
+    if (this.held === held) return;
+    this.held = held;
+    this.velocityX = 0;
+    this.velocityZ = 0;
+    this.jumpBuffer = 0;
+  }
+
+  get isHeld(): boolean {
+    return this.held;
+  }
+
   teleport(position: Vec3, heading = this.facing): void {
     this.reset(position, heading);
   }
@@ -124,8 +141,8 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.previousFeet.copy(this.feet);
     this.previousFacing = this.facing;
 
-    const moveX = this.input.moveX;
-    const moveZ = this.input.moveZ;
+    const moveX = this.held ? 0 : this.input.moveX;
+    const moveZ = this.held ? 0 : this.input.moveZ;
     const inputLength = Math.hypot(moveX, moveZ);
     const ice = this.motion.grounded && this.terrain.groundKind(this.feet.x, this.feet.z) === 'ice';
     const speed = this.input.running ? RUN_SPEED : WALK_SPEED;
@@ -139,7 +156,8 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.velocityX += (targetX - this.velocityX) * blend;
     this.velocityZ += (targetZ - this.velocityZ) * blend;
 
-    if (this.input.takeJump()) this.jumpBuffer = JUMP_BUFFER;
+    // Taken even while held, so a press made then does not make Pip hop later.
+    if (this.input.takeJump() && !this.held) this.jumpBuffer = JUMP_BUFFER;
     if (this.motion.grounded) this.coyote = COYOTE_TIME;
     if (this.jumpBuffer > 0 && this.coyote > 0) {
       this.verticalVelocity = JUMP_SPEED;

@@ -5,6 +5,7 @@ import { dialogue } from '../npc/dialogue';
 import { defaultSummary, gameStore } from '../state';
 import { FoilDefs } from './art/Ornaments';
 import { Dialogue } from './Dialogue';
+import { Fade } from './Fade';
 import { focusFirst, moveFocus } from './focus';
 import { Hud } from './Hud';
 import { Journal } from './Journal';
@@ -144,6 +145,8 @@ function Screens({ game }: { game: GameHandle | null }) {
       )}
       {inGame && <Hud visible={phase === 'playing' && !talking} />}
       {phase === 'playing' && <Dialogue />}
+      {/* Under the pause card and its pages, over everything else of the game. */}
+      {inGame && <Fade />}
       {phase === 'paused' && <div className="fl-scrim" />}
       {phase === 'paused' && !layer && (
         <PauseMenu

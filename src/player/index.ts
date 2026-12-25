@@ -1,4 +1,4 @@
-import type { CameraRig, GameContext, Player, Snowfolk, WorldBuild } from '../contracts';
+import type { GameContext, Player, Snowfolk, WorldBuild } from '../contracts';
 import { RapierWorld } from '../physics/world';
 import { CameraOrbit, FollowCamera } from './camera';
 import { SnowmanController } from './controller';
@@ -17,6 +17,10 @@ class CanvasPlayer extends SnowmanController {
 
   override update(dt: number, _time?: number): void {
     if (!this.canvasInput.enabled || dt <= 0) return;
+    if (this.isHeld) {
+      this.canvasInput.clearLook();
+      return;
+    }
     this.orbit.update(dt, this.canvasInput, this);
     this.movementHeading = this.orbit.yaw.value;
   }
@@ -41,7 +45,7 @@ export function createPlayer(context: GameContext, world: WorldBuild, body: Snow
   return new CanvasPlayer(context.physics, context.renderer.domElement, world, body, freeAim);
 }
 
-export function createCameraRig(context: GameContext, player: Player): CameraRig {
+export function createCameraRig(context: GameContext, player: Player): FollowCamera {
   if (!(context.physics instanceof RapierWorld)) throw new Error('The camera requires a Rapier world.');
   const orbit = player instanceof CanvasPlayer ? player.orbit : new CameraOrbit();
   return new FollowCamera(context.camera, player, context.physics, orbit);

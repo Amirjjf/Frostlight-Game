@@ -9,6 +9,8 @@ export interface Speaker {
   name: string;
   /** Variations of their own, taken in the same order as the story's: the first once, then the rest in turn. */
   lines?: readonly Speech[];
+  /** Lines to use in place of their usual ones, as indoors. What the story needs still comes first. */
+  key?: string;
 }
 
 /** What a neighbour with lines of their own says after `heard` earlier tellings. */
@@ -23,9 +25,10 @@ export function createConversations(events: EventBus, dialogue: Dialogue, save: 
     /** `onEnd` runs after the last line. Returns false when there is nothing to say. */
     begin(speaker: Speaker, onEnd: () => void): boolean {
       // Story characters say what the story needs; everyone else has lines of their own.
-      const key = conversation(readStory(save()), speaker.id)?.key ?? speaker.id;
+      const story = conversation(readStory(save()), speaker.id)?.key;
+      const key = story ?? speaker.key ?? speaker.id;
       const times = heard.get(key) ?? 0;
-      const said = speaker.lines ? own(speaker.lines, times) : speech(key, times);
+      const said = speaker.lines && !story && !speaker.key ? own(speaker.lines, times) : speech(key, times);
       const lines = said.map((line) => (typeof line === 'string' ? { text: line } : { text: line[0], reply: line[1] }));
       if (!lines.length) return false;
       events.emit('dialogue:open', { npc: speaker.id });

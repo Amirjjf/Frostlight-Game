@@ -6,6 +6,7 @@ import { roster } from '../npc/roster';
 import { gameStore } from '../state';
 import { CityCues, ListenerSpace, point } from './city';
 import { bindSnowballCues, bindStoryCues, DialogueCues, PipCues, type Play, type Point } from './cues';
+import { IndoorCues, type IndoorState } from './indoors';
 import { bindInterface } from './interface';
 import { Mixer, type AudioSettings } from './mixer';
 import { soundIds, sounds, type SoundId } from './sounds';
@@ -21,6 +22,7 @@ export function createAudio(
   pip: Snowfolk,
   npcs: Npcs,
   lamps: readonly LampDesc[],
+  indoors: IndoorState,
 ): AudioSystem {
   const chance = random('audio:variation');
   const listener = new ListenerSpace(camera);
@@ -54,6 +56,7 @@ export function createAudio(
   };
 
   const city = new CityCues(world, lamps, roster, camera, listener, (district) => lights.getRestoration(district), play, random('audio:city'));
+  const room = new IndoorCues(play, random('audio:indoors'));
   const storySpots = new Map<string, Point>();
   for (const [id, spot] of world.spots) storySpots.set(id, point(spot.position));
   const setPaused = (next: boolean) => {
@@ -66,7 +69,10 @@ export function createAudio(
       (district, seconds, origin) => city.restore(district, seconds, origin), setPaused, player.position),
     bindSnowballCues(events, play, active, (x, z) => world.groundHeight(x, z)),
     gameStore.subscribe((state, before) => {
-      if (state.phase === 'menu' && before.phase !== 'menu') city.reset();
+      if (state.phase === 'menu' && before.phase !== 'menu') {
+        city.reset();
+        room.reset();
+      }
     }),
   ];
 
@@ -136,7 +142,8 @@ export function createAudio(
     update(dt) {
       if (disposed || paused || dt <= 0) return;
       const inGame = active();
-      city.update(dt, mixer, player.position, player.motion, inGame);
+      city.update(dt, mixer, player.position, player.motion, inGame, indoors.room !== null);
+      room.update(dt, indoors, player.position, mixer);
       const from = npcs.speaker;
       if (from && inGame) {
         speaker.set(from.x, from.y + from.height * 0.72, from.z);
