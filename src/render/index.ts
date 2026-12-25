@@ -100,6 +100,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
         camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
       } else focus.copy(feet);
       moon.follow(study?.centre ?? focus);
+      sky.draw(renderer);
       ground?.draw(renderer, camera, focus, current === presets.high || current === presets.ultra);
       post.render(dt);
     },
