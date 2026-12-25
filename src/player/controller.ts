@@ -1,5 +1,6 @@
 import { ColliderDesc, RigidBodyDesc, type Collider, type KinematicCharacterController, type RigidBody } from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
+import type { createSnowfolk } from '../character';
 import type { Motion, Player, Snowfolk, Vec3, WorldBuild } from '../contracts';
 import { STATIC_SOLIDS, type PhysicsPlayer, type RapierWorld } from '../physics/world';
 import type { MovementInput } from './input';
@@ -19,6 +20,7 @@ const JUMP_BUFFER = 0.13;
 const FALL_LIMIT = -25;
 
 type Terrain = Pick<WorldBuild, 'groundKind' | 'spots'>;
+export type PlayerModel = Snowfolk & Partial<Pick<ReturnType<typeof createSnowfolk>, 'poseSnowball' | 'snowballHand'>>;
 
 export class SnowmanController implements Player, PhysicsPlayer {
   readonly position = new Vector3();
@@ -41,6 +43,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
   private readonly displacement = new Vector3();
   private facing = 0;
   private previousFacing = 0;
+  private aiming = false;
   private velocityX = 0;
   private velocityZ = 0;
   private verticalVelocity = 0;
@@ -52,7 +55,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
   constructor(
     private readonly physics: RapierWorld,
     private readonly terrain: Terrain,
-    private readonly model: Snowfolk,
+    private readonly model: PlayerModel,
     private readonly input: MovementInput,
   ) {
     const spawn = terrain.spots.get('start');
@@ -70,6 +73,31 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.controller.setMinSlopeSlideAngle(Math.PI / 4 + 0.001);
     this.controller.enableSnapToGround(0.22);
     this.reset(this.origin, this.originHeading);
+  }
+
+  get modelRoot() { return this.model.root; }
+
+  poseSnowball(heading: number, weight: number, stroke: number, dt: number): void {
+    if (weight > 0) {
+      const turn = angleDifference(heading, this.heading) * (1 - Math.exp(-23 * dt));
+      this.heading += turn;
+      this.previousFacing = this.facing = this.heading;
+      this.model.root.rotation.y = this.heading;
+      this.motion.turn = dt > 0 ? turn / dt : 0;
+    }
+    if (weight > 0 || this.aiming) this.model.poseSnowball?.(weight, stroke);
+    this.aiming = weight > 0;
+  }
+
+  snowballHand(out: Vector3, predictRelease = false): boolean {
+    if (!this.model.snowballHand) return false;
+    this.model.snowballHand(out, predictRelease);
+    return true;
+  }
+
+  snowballContact(from: Vector3, direction: Vector3, distance: number, radius: number,
+    normal?: Vector3, point?: Vector3): number {
+    return this.physics.sphereCast(from, direction, distance, radius, normal, point);
   }
 
   setEnabled(enabled: boolean): void {
@@ -93,6 +121,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
 
   private reset(position: Vec3, heading: number): void {
     this.teleportCount++;
+    this.poseSnowball(heading, 0, 0, 0);
     this.feet.set(position[0], position[1], position[2]);
     this.previousFeet.copy(this.feet);
     this.facing = heading;
@@ -169,7 +198,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.motion.skating = grounded && this.terrain.groundKind(this.feet.x, this.feet.z) === 'ice';
     this.motion.speed = Math.hypot(this.displacement.x, this.displacement.z) / dt;
 
-    if (this.motion.speed > 0.08 && (inputLength > 0 || ice)) {
+    if (!this.aiming && this.motion.speed > 0.08 && (inputLength > 0 || ice)) {
       const desiredHeading = Math.atan2(this.displacement.x, this.displacement.z);
       this.facing += angleDifference(desiredHeading, this.facing) * (1 - Math.exp(-13 * dt));
     }
