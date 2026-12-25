@@ -7,6 +7,7 @@ import { Assembly } from './kit/scene';
 import { ALLEY, districtAt, houseColliders, STREET, streetX } from './layout';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
+import { buildInteriors, roomAt } from './interiors';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
@@ -39,7 +40,19 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   const smoke = createSmoke(data.smoke, random('world:smoke'), lights);
   root.add(smoke.mesh);
 
-  return { root, colliders: data.colliders, spots: data.spots, paths: data.paths, views: data.views, groundHeight, groundKind, districtAt, update: (_dt, time) => smoke.update(time) };
+  const interiors = buildInteriors({ materials, lights, quality, random });
+  for (const room of interiors.values()) for (const lamp of room.lamps) lights.addLamp(lamp);
+
+  return {
+    root, interiors, spots: data.spots, paths: data.paths, views: data.views, districtAt,
+    colliders: [...data.colliders, ...[...interiors.values()].flatMap((room) => room.colliders)],
+    groundHeight: (x, z) => (roomAt(interiors, x, z) ? 0 : groundHeight(x, z)),
+    groundKind: (x, z) => (roomAt(interiors, x, z) ? 'wood' : groundKind(x, z)),
+    update(dt, time) {
+      smoke.update(time);
+      for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);
+    },
+  };
 }
 
 /** Places the story asks for in the Row and on the square, see docs/STORY_IDS.md. */

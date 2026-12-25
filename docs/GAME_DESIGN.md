@@ -40,6 +40,15 @@ After the finale the whole city stays open in full celebration.
 - Small discoveries: ringing bells, a snow angel spot, a bench with the best view, a music box, a shy fox, a wishing well.
 - Cosmetics (hats, scarves, mittens, buttons) unlock from presents, candy canes and side goals.
 
+## Homes Pip can enter
+Asked for by the user on 2026-12-25. First Crumble's bakery, then the cocoa house and one family home.
+- E at the door, a short fade with the shop bell, and Pip stands inside. The host is there and greets them.
+- Inside everything is golden: honey-coloured wood, candle and lamp light, bread, a big stone fireplace with a living fire, blue night in the windows.
+- Pip melts a little if they stay: nothing for the first 20 seconds, then slowly over about 90 seconds, up to three times faster close to the fire.
+  Pip gets lower and rounder, shines wet, drips, and stands in a small puddle; hat and carrot droop. It stops at "a little" and stays cute. It never fails, hurts or ends anything.
+- The host notices and jokes about it. Outside, Pip freezes back within about 15 seconds, with a crisp little sparkle.
+- No snowball throwing indoors.
+
 ## Snowfolk
 At least 14, each with a place, a routine and a reason to be there: baker, postmistress, tinker, mayor, skaters, carollers (silent, gesturing),
 children building a snowman, lamplighter, cocoa seller, stargazer. They look at Pip and greet when close. Dialogue is short, warm and a little funny.
