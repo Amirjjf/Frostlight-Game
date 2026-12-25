@@ -5,7 +5,7 @@ import { InstanceSet } from './kit/instances';
 import { Dice } from './kit/math';
 import type { Assembly } from './kit/scene';
 import { disc, lathe, surface } from './kit/shapes';
-import { BULB, IRON, LANTERN, PAINT, type BulbColor } from './palette';
+import { BULB, FESTIVE, IRON, LANTERN, PAINT, type BulbColor } from './palette';
 import { twigSet } from './parts/fir';
 
 /** Where a chimney smokes. The animated part lives in `parts/smoke.ts`. */
@@ -32,9 +32,9 @@ export class WorldData {
 export const DETAIL: Record<QualityLevel, number> = { low: 0.4, medium: 0.7, high: 1, ultra: 1.2 };
 
 /** Pear-shaped bulb, one unit in radius, hanging from its cap. */
-const bulbModel = (color: BulbColor, level: 0 | 1 | 2 | 3) =>
+const bulbModel = (color: string, level: 0 | 1 | 2 | 3) =>
   template((b) => {
-    b.use(`glow/${BULB[color]}`);
+    b.use(`glow/${color}`);
     if (level > 1) {
       // A spark of a few triangles, slightly larger so that it does not flicker between pixels.
       lathe(b, [[0, -1.3], [level > 2 ? 1.3 : 1.15, 0], [0, 0.9]], { segments: level > 2 ? 3 : 4, crease: 9 });
@@ -143,9 +143,10 @@ export class Site {
 
   bulb(x: number, y: number, z: number, color: BulbColor = 'amber', size = 0.05): void {
     const { assembly, district } = this;
-    const model = (level: 0 | 1 | 2 | 3) => assembly.model(`bulb-${color}-${level}`, () => bulbModel(color, level));
-    const set = assembly.set(`bulb-${district}-${color}`, () => new InstanceSet(`bulb-${district}-${color}`, district, [{ until: 3.4, model: model(0) }, { until: 12, model: model(1) }, { until: 40, model: model(2) }, { until: Infinity, model: model(3) }]));
-    set.add(this.b.toWorld(x, y, z), size);
+    const [kind, glass, tint] = color in FESTIVE ? ['festive', '#ffffff', FESTIVE[color as keyof typeof FESTIVE]] : [color, BULB[color as keyof typeof BULB], null];
+    const model = (level: 0 | 1 | 2 | 3) => assembly.model(`bulb-${kind}-${level}`, () => bulbModel(glass, level));
+    const set = assembly.set(`bulb-${district}-${kind}`, () => new InstanceSet(`bulb-${district}-${kind}`, district, [{ until: 3.4, model: model(0) }, { until: 12, model: model(1) }, { until: 40, model: model(2) }, { until: Infinity, model: model(3) }]));
+    set.add(this.b.toWorld(x, y, z), size, 0, tint);
   }
 
   icicle(x: number, y: number, z: number, length: number, width = 0.028): void {

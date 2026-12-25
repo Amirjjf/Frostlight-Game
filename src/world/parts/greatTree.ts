@@ -6,7 +6,7 @@ import { InstanceSet } from '../kit/instances';
 import { smoothstep } from '../kit/math';
 import { ball, box, curve, lathe, tube } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
-import { BRASS, FIR, PAINT, STONE } from '../palette';
+import { BRASS, FIR, PAINT, STONE, festive } from '../palette';
 import type { Site } from '../site';
 import { TREE } from '../layout';
 import { bough, spray, type BoughStyle } from './fir';
@@ -78,7 +78,7 @@ export function greatTree(site: Site): void {
   const position = new Vector3(), scale = new Vector3(), turn = new Quaternion(), euler = new Euler(0, 0, 0, 'YXZ');
   // Everything that hangs in the tree hangs from a real bough tip.
   const tips: { p: Vector3; a: number; l: number; t: number }[] = [];
-  let whorl = 0;
+  let whorl = 0, lights = 0;
   for (let y = BASE; y < TOP - 0.35; whorl++) {
     const t = (y - BASE) / (TOP - BASE);
     const reach = outlineRadius(y);
@@ -101,7 +101,7 @@ export function greatTree(site: Site): void {
       if (detail < 0.5) continue;
       for (const side of l > 3.1 ? [-0.13, 0.15] : [dice.pick([-0.18, 0.18])]) {
         const near = new Vector3(side, boughDroop(0.7) + 0.02, dice.range(0.6, 0.92)).applyMatrix4(matrix);
-        site.bulb(near.x, near.y, near.z, dice.chance(0.16) ? 'orange' : 'gold', 0.044 - t * 0.008);
+        site.bulb(near.x, near.y, near.z, festive(dice.chance(0.16) ? 'amber' : 'gold', lights++, whorl), 0.044 - t * 0.008);
       }
     }
     // A shorter whorl between two long ones covers the heart where people look into the tree.

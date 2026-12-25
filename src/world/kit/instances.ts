@@ -5,8 +5,8 @@ import type { ContactMap } from './contact';
 
 const GLOW: Record<string, { intensity: number; twinkle?: number }> = {
   '#ffb65c': { intensity: 3 },
-  '#ff8a3c': { intensity: 3, twinkle: 0.25 },
-  '#ff5a3c': { intensity: 3, twinkle: 0.25 },
+  // Festive bulbs, coloured per instance.
+  '#ffffff': { intensity: 3, twinkle: 0.25 },
   '#ffd58a': { intensity: 3.4, twinkle: 0.5 },
   // Lantern glass is far brighter than a bulb and blooms.
   '#ffcc70': { intensity: 7 },
@@ -162,7 +162,7 @@ export class InstanceSet {
         mesh.name = `${this.name}:${key}`;
         mesh.instanceMatrix = matrices;
         mesh.count = n;
-        if (!lit) mesh.instanceColor = colors;
+        if (!key.startsWith('window/')) mesh.instanceColor = colors;
         mesh.castShadow = casts;
         if (layered) castCoarseShadow(mesh, buffer);
         mesh.receiveShadow = !lit;

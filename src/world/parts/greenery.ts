@@ -2,7 +2,7 @@ import type { Vec3 } from '../../contracts';
 import { FAR, NEAR, type Builder } from '../kit/builder';
 import type { Dice } from '../kit/math';
 import { ball, curve, hang, surface, tube } from '../kit/shapes';
-import { FIR, PAINT, type BulbColor } from '../palette';
+import { FIR, PAINT, festive, type BulbColor } from '../palette';
 import type { Site } from '../site';
 import { TWIG } from './fir';
 
@@ -100,7 +100,9 @@ export function garland(site: Site, path: readonly Vec3[], options: { radius?: n
   const { radius = 0.065, bulbs = 'amber', every = 0.3 } = options;
   const s = Math.max(0.5, radius / 0.075);
   const pitch = TWIG * 0.78 * s;
-  let toTwig = pitch * 0.5, toBulb = every * 0.5;
+  let toTwig = pitch * 0.5, toBulb = every * 0.5, n = 0;
+  // Neighbouring garlands begin with different colours.
+  const start = Math.floor(Math.abs(path[0][0] * 7 + path[0][1] * 5));
   for (let i = 1; i < path.length; i++) {
     const p = path[i - 1], q = path[i];
     const d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
@@ -113,7 +115,7 @@ export function garland(site: Site, path: readonly Vec3[], options: { radius?: n
     if (!bulbs) continue;
     for (; toBulb < l; toBulb += every) {
       const c = at(toBulb / l);
-      site.bulb(c.x, c.y - radius * 1.1, c.z + radius * 1.25, bulbs, 0.028);
+      site.bulb(c.x, c.y - radius * 1.1, c.z + radius * 1.25, festive(bulbs, n++, start), 0.028);
     }
     toBulb -= l;
   }

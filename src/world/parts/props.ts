@@ -3,7 +3,7 @@ import { linearRgb, type Builder } from '../kit/builder';
 import { lerp, noise2, smoothstep } from '../kit/math';
 import { arc, ball, beam, box, curve, hang, lathe, surface, tube } from '../kit/shapes';
 import { snowDome, snowMound, snowPad } from '../kit/snow';
-import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, type BulbColor } from '../palette';
+import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, festive, type BulbColor } from '../palette';
 import type { Site } from '../site';
 import { firSet, shrubSet } from './fir';
 import { garland, sprig, wreath } from './greenery';
@@ -173,7 +173,7 @@ export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = '
     const t = (i + 0.5) / 26;
     const a = t * Math.PI * 9;
     const r = (1 - t) ** 0.86 * height * 0.31 + 0.03;
-    site.bulb(Math.sin(a) * r, 0.36 + t * height * 0.86, Math.cos(a) * r, lights, 0.026);
+    site.bulb(Math.sin(a) * r, 0.36 + t * height * 0.86, Math.cos(a) * r, festive(lights, i, Math.round(height * 10)), 0.026);
   }
 }
 
