@@ -1,4 +1,5 @@
-import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, type Texture } from 'three';
+import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Texture } from 'three';
+import { withFire } from './moon';
 import type { DistrictId, MaterialLibrary, SurfaceId, SurfaceOptions } from '../contracts';
 import { bulb, emitterHeader, room, shop } from './emitters';
 import { createDistricts, districts } from './restoration';
@@ -60,6 +61,7 @@ const lighting = ShaderChunk.lights_fragment_begin.replace(
     }
   `),
 ).replace('getPointLightInfo( pointLight, geometryPosition, directLight );', pointInfo);
+const roomLighting = withFire(lighting);
 
 function patch(material: MeshStandardMaterial, key: string, uniforms: Record<string, Uniform>,
   header: string, detail: string, finish = '') {
@@ -88,8 +90,10 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
         if (length(transformed) > 0.7) frostAnchor = frostPosition;
       #endif
     `);
-    shader.fragmentShader = varyings + header + shader.fragmentShader
-      .replace('#include <lights_fragment_begin>', lighting)
+    // Leave the large street surfaces on their original outdoor path.
+    const street = key === 'snow' || key === 'cobble' || key === 'ice';
+    shader.fragmentShader = varyings + (street ? '' : 'uniform vec4 hearth;\n') + header + shader.fragmentShader
+      .replace('#include <lights_fragment_begin>', street ? lighting : roomLighting)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + detail)
       .replace('#include <opaque_fragment>', finish + '\n#include <opaque_fragment>');
   };
@@ -101,6 +105,7 @@ const treeCentre = [0, 7, 0] as const;
 export class WinterMaterials implements MaterialLibrary {
   environment?: Texture;
   readonly trail = new SnowTrail();
+  readonly hearth = new Uniform(new Vector4(0, 0, 0, 0));
   readonly ground = new Uniform<Texture | null>(null);
   readonly bulbReflections = new Uniform<Texture | null>(null);
   readonly groundCentre = new Uniform(new Vector2());
@@ -147,7 +152,7 @@ export class WinterMaterials implements MaterialLibrary {
     material.name = key;
     const program = surfaceProgram(id);
     patch(material, program, {
-      finishTile: new Uniform(texture), tileRate: new Uniform(scale), treeLight: this.treeLight,
+      hearth: this.hearth, finishTile: new Uniform(texture), tileRate: new Uniform(scale), treeLight: this.treeLight,
       groundField: this.ground, groundCentre: this.groundCentre, bulbReflections: this.bulbReflections,
       tracks: new Uniform(this.trail.texture), tracksCentre: new Uniform(this.trail.centre), showTracks: this.trail.visible,
     }, surfaceHeader, surfaceDetail(program), surfaceLight(program));
@@ -172,7 +177,7 @@ export class WinterMaterials implements MaterialLibrary {
     material.name = key;
     if (variant === null && color === '#ffb65c') material.defines = { ...material.defines, AMBER_GLASS: 1 };
     patch(material, kind, {
-      treeLight: this.treeLight,
+      hearth: this.hearth, treeLight: this.treeLight,
       district: this.waves[district], permanent: this.permanent, seconds: this.seconds, strength: new Uniform(intensity),
       twinkle: new Uniform(twinkle), variant: new Uniform(variant ?? 0),
     }, emitterHeader, variant === null ? bulb : variant === 4 ? shop : room, `

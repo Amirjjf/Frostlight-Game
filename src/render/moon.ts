@@ -1,12 +1,29 @@
 import {
   DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping, HalfFloatType,
-  HemisphereLight, LinearFilter, LinearSRGBColorSpace, RGBAFormat, Vector3, type Scene, type Texture,
+  HemisphereLight, LinearFilter, LinearSRGBColorSpace, PerspectiveCamera, RGBAFormat, Vector3,
+  type LightShadow, type Scene, type Texture,
 } from 'three';
+import type { InteriorBuild } from '../contracts';
 import type { Preset } from './presets';
 
 // Keep the disc's north-west bearing. Raise the effective key to 33°
 // so the street still gets moonlight over the pitched roofs.
 export const moonAxis = new Vector3(-0.438, 0.63, -0.863).normalize();
+const firePower = 6.35;
+
+// Keep one light layout and one PCF sampler. Inside, project the map from the
+// hearth and use a finite, radial source instead of parallel rays. The small
+// soft core bounds irradiance even when Pip leans against the fireguard.
+export function withFire(source: string) {
+  return source.replace('getDirectionalLightInfo( directionalLight, directLight );', /* glsl */ `$&
+    if (hearth.w > 0.0) {
+      vec3 toFire = (viewMatrix * hearth).xyz - geometryPosition;
+      float d2 = dot(toFire, toFire);
+      directLight.direction = toFire * inversesqrt(max(d2, 0.0001));
+      directLight.color *= (1.0 - smoothstep(25.0, 60.0, d2)) / (0.65 + d2);
+    }
+  `);
+}
 
 // A small HDR panorama, prefiltered by Three's PMREM cache on first use.
 // Broken rows of amber windows keep curved metal readable from either side.
@@ -54,6 +71,8 @@ export function createMoon(scene: Scene, sharedEnvironment?: Texture) {
   scene.add(moon, moon.target, fill);
   let span = 0;
   const shadow = moon.shadow;
+  const outsideLens = shadow.camera;
+  const fireLens = new PerspectiveCamera(133, 1, 0.12, 12);
   shadow.bias = -0.00013;
   shadow.normalBias = 0.037;
   shadow.radius = 2;
@@ -65,6 +84,36 @@ export function createMoon(scene: Scene, sharedEnvironment?: Texture) {
   const focus = new Vector3();
   const square = new Vector3(0, 5, 0);
   return {
+    setInterior(room: InteriorBuild | null, shadows: boolean) {
+      const indoors = room !== null;
+      scene.environmentIntensity = indoors ? 0 : 0.16;
+      fill.color.set(indoors ? '#ffdcc5' : '#99b7ff');
+      fill.groundColor.set(indoors ? '#b6755c' : '#7087d4');
+      fill.intensity = indoors ? 0.255 : 0.16;
+      moon.color.set(indoors ? '#ffaf56' : '#a2c2ff');
+      moon.intensity = indoors ? firePower : 0.74;
+      // LightShadow projects either camera through the same homogeneous matrix.
+      const projection: LightShadow = shadow;
+      projection.camera = indoors ? fireLens : outsideLens;
+      shadow.autoUpdate = indoors && shadows;
+      shadow.needsUpdate = !indoors || shadows || !shadow.map;
+      shadow.intensity = indoors ? (shadows ? 0.86 : 0) : 1;
+      shadow.bias = indoors ? -0.00042 : -0.00013;
+      shadow.normalBias = indoors ? 0.014 : 0.037;
+      shadow.radius = indoors ? shadow.mapSize.x * 0.0058 : 2;
+      if (room) {
+        const dx = room.entry[0] - room.fire[0], dz = room.entry[2] - room.fire[2];
+        // Stand just clear of the arch, centred above the grate.
+        moon.position.fromArray(room.fire);
+        moon.position.y += 0.32;
+        if (Math.abs(dx) > Math.abs(dz)) moon.position.x += Math.sign(dx) * 0.32;
+        else moon.position.z += Math.sign(dz) * 0.32;
+        moon.target.position.fromArray(room.entry);
+        moon.target.position.y = 0.64;
+      }
+    },
+    get position() { return moon.position; },
+    flicker(scale: number) { moon.intensity = firePower * scale; },
     configure(preset: Preset) {
       if (shadow.mapSize.x !== preset.shadowSize) {
         shadow.map?.dispose();

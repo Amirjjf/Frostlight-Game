@@ -1,8 +1,10 @@
 import {
-  MeshBasicMaterial, NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, Scene,
+  Mesh, MeshBasicMaterial, NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, Scene,
   type PerspectiveCamera,
 } from 'three';
-import type { GameContext, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
+import type { GameContext, InteriorBuild, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
+import { gameStore } from '../state';
+import { createFire, warmCasters } from './fire';
 import { CityLights } from './lights';
 import { groundLight } from './groundLight';
 import { mountLookdev } from './lookdev';
@@ -84,7 +86,42 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const focus = new Vector3();
   resize(width, height, ratio);
 
+  // Core compiles even hidden children before the menu. Attach all the room
+  // programs now, never while crossing a threshold.
+  const fires = new Map<InteriorBuild, ReturnType<typeof createFire>>();
+  if (!study) for (const room of world.interiors.values()) {
+    fires.set(room, createFire(room, context.random('hearth:' + room.id)));
+    room.root.traverse(object => {
+      if (object instanceof Mesh && object.material.isMeshStandardMaterial) {
+        object.receiveShadow = true;
+        object.castShadow = !object.name.startsWith('shell:');
+      }
+    });
+  }
+  const releaseCasters = fires.size ? warmCasters(scene) : null;
+  let room: InteriorBuild | null = null;
+  let timeNow = 0;
+  function setInterior(next: InteriorBuild | null) {
+    room = next;
+    const shadows = current === presets.high || current === presets.ultra;
+    moon.setInterior(next, shadows);
+    director?.setInterior(next);
+    sky.setVisible(!next);
+    snow.setVisible(!next);
+    post.setInterior(next);
+    if (library) {
+      const p = moon.position;
+      library.hearth.value.set(p.x, p.y, p.z, next ? 1 : 0);
+    }
+    for (const actor of scene.children) {
+      if (actor.name === 'Pip' || actor.name === 'Snowfolk') actor.traverse(object => {
+        if (object instanceof Mesh && object.material.name === 'Snowfolk') object.castShadow = !!next && shadows;
+      });
+    }
+  }
+
   return {
+    setInterior,
     prepare() {
       if (study) return;
       sky.draw(renderer);
@@ -103,14 +140,24 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     },
     update(dt, time) {
       study?.update(dt, time);
-      library?.trail.update(dt, player, world);
+      timeNow = time;
       library?.update(time);
+      if (room) return;
+      library?.trail.update(dt, player, world);
       let sum = 0;
       for (let i = 0; i < districts.length; i++) sum += lights.getRestoration(districts[i]);
       sky.update(time, sum / districts.length);
       snow.update(time);
     },
     render(dt) {
+      if (room) {
+        const power = fires.get(room)?.update(timeNow, gameStore.getState().settings.reducedMotion,
+          renderer.domElement.height) ?? 1;
+        moon.flicker(power);
+        director?.place(dt, power);
+        post.render(dt);
+        return;
+      }
       if (study) study.aim();
       else director?.place(dt);
       // Follow the player in play and the actual subject in remote views.
@@ -130,9 +177,13 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       post.dispose();
       post = createPost(renderer, scene, camera, current, feet);
       moon.configure(current);
+      if (room) setInterior(room);
       resize(width, height, ratio);
     },
     dispose() {
+      if (room) setInterior(null);
+      for (const fire of fires.values()) fire.dispose();
+      releaseCasters?.();
       unmount?.();
       study?.dispose();
       if (director) director.deferred = false;
