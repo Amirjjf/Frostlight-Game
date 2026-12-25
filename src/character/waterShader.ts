@@ -41,7 +41,9 @@ export const waterFragment = /* glsl */ `
     float edge = 1.0 - smoothstep(0.85-aa, 0.85+aa, r);
     if (edge < 0.001) discard;
     float lip = smoothstep(0.79, 0.85, r);
-    vec2 slope = p * lip * 0.22 + 0.016 * sin(at.zx * 52.0 + clock * 3.5);
+    // Rings from the drips in the middle, bent so that they never line up into a grid.
+    float wobble = 1.7 * sin(at.x * 11.0 + at.z * 6.0) + 1.3 * sin(at.z * 13.0 - at.x * 4.0);
+    vec2 slope = p * lip * 0.22 + normalize(p + 1e-4) * 0.011 * sin(r * 17.0 + wobble - clock * 3.1) * smoothstep(0.1, 0.4, r);
     vec3 n = normalize(vec3(slope.x, 1., -slope.y));
     vec3 ray = reflect(normalize(at - cameraPosition), n);
     // Reflect the lower snowball and red collar as soft volumes. The
