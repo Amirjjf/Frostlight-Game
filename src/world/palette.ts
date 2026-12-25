@@ -36,6 +36,12 @@ export const FIR = { deep: '#1d4a38', mid: '#2a6147', light: '#3d7757' } as cons
 /** Glass of lanterns, brighter than any bulb. */
 export const LANTERN = '#ffcc70';
 
-/** Bulb colours. Few, because each is its own material. */
-export const BULB = { amber: '#ffb65c', orange: '#ff8a3c', red: '#ff5a3c', gold: '#ffd58a' } as const;
-export type BulbColor = keyof typeof BULB;
+/** Warm bulbs, the clear majority. Few, because each is its own material. */
+export const BULB = { amber: '#ffb65c', gold: '#ffd58a' } as const;
+/** Festive bulbs. They tint one shared white material, so a new colour costs no draw call. */
+export const FESTIVE = { orange: '#ff8a3c', ruby: '#ff3b4e', green: '#35c46a', blue: '#3f8cff', pink: '#ff7fb0' } as const;
+export type BulbColor = keyof typeof BULB | keyof typeof FESTIVE;
+
+const PARTY = ['ruby', 'green', 'blue', 'pink'] as const;
+/** One bulb in four is festive, in turn; the others keep the warm colour. `start` shifts the order. */
+export const festive = (warm: BulbColor, i: number, start = 0): BulbColor => (i % 4 === 2 ? PARTY[((i >> 2) + start) % 4] : warm);

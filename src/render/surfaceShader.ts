@@ -6,6 +6,13 @@ export const surfaceHeader = /* glsl */ `
   uniform sampler2D tracks;
   uniform bool showTracks;
   uniform vec3 tracksCentre;
+  uniform sampler2D groundField;
+  uniform vec2 groundCentre;
+  vec4 groundAt(vec3 p) {
+    vec2 uv = (p.xz - groundCentre) / 96.0;
+    float fade = 1.0 - smoothstep(0.415, 0.495, max(abs(uv.x), abs(uv.y)));
+    return textureLod(groundField, uv + 0.5, 0.0) * fade * (1.0 - smoothstep(0.24, 0.66, p.y));
+  }
 `;
 
 // Preserve Three's vertex colour, instancing, environment and shadow paths.
@@ -85,8 +92,9 @@ export function surfaceDetail(id: SurfaceId) {
       vec3 slope = w.x * vec3(0.0, a.g - 0.5, a.r - 0.5)
         + w.y * vec3(b.r - 0.5, 0.0, b.g - 0.5)
         + w.z * vec3(c.r - 0.5, c.g - 0.5, 0.0);
-      normal = normalize(normal + mat3(viewMatrix) * slope * 1.2);
+      normal = normalize(normal + mat3(viewMatrix) * slope * 1.64);
       diffuseColor.rgb *= field.b * 1.72;
+      vec3 lantern = vec3(0.0);
       roughnessFactor = clamp(roughnessFactor + field.a - 0.753, 0.44, 1.0);
 
       // One inset crystal per jittered cell. Invert the local screen-to-snow
@@ -106,7 +114,7 @@ export function surfaceDetail(id: SurfaceId) {
         vec3 eye = (cameraPosition - frostPosition) / max(metres, 0.001);
         float flash = fract(h.z + dot(eye, h.xyz * 2.0 - 1.0) * 1.7);
         sparkAngle = abs(flash - 0.5);
-        glitter = exp2(-dot(px, px) * 1.35) * (1.0 - smoothstep(0.085, 0.17, footprint))
+        glitter = exp2(-dot(px, px) * 0.95) * (1.0 - smoothstep(0.10, 0.21, footprint))
           * (1.0 - smoothstep(6.0, 11.0, metres)) * smoothstep(0.6, 0.85, worldN.y);
       }
     `;
@@ -116,20 +124,20 @@ export function surfaceDetail(id: SurfaceId) {
 
 export function surfaceLight(id: SurfaceId) {
   if (id === 'snow' || id === 'snowPacked') return /* glsl */ `
-    // Pass through near-neutral ivory before the amber core. The blue
-    // channel rolls off with green so the edges don't turn yellow.
     float grazing = 1.0 - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0.0, 1.0);
-    outgoingLight += vec3(0.007, 0.015, 0.032) * (0.55 + grazing * grazing);
+    outgoingLight -= lantern;
+    vec4 ground = groundAt(frostPosition);
+    outgoingLight += ground.rgb * diffuseColor.rgb * max(0.0, worldN.y);
+    outgoingLight += vec3(0.008, 0.023, 0.058) * (0.48 + grazing * grazing);
     float tree = (1.0 - smoothstep(4.0, 13.0, length(frostPosition.xz))) * smoothstep(0.38, 1.0, treeLight);
-    outgoingLight += vec3(0.26, 0.15, 0.045) * tree * diffuseColor.rgb * (0.7 + 0.3 * worldN.y);
-    float warmth = max(0.0, outgoingLight.r - outgoingLight.b * 0.49);
-    float neutral = smoothstep(0.014, 0.116, warmth);
-    float gold = smoothstep(0.085, 0.49, warmth);
-    vec3 cream = mix(vec3(1.0, 0.969, 0.941), vec3(1.0, 0.638, 0.372), gold);
-    cream.b += 0.13 * smoothstep(0.72, 1.45, warmth);
-    float value = max(outgoingLight.r, outgoingLight.b * 0.94);
-    outgoingLight = mix(outgoingLight, cream * value, neutral);
-    outgoingLight.g = max(outgoingLight.g, min(outgoingLight.b, outgoingLight.r) * 0.99);
+    lantern += vec3(0.26, 0.15, 0.045) * tree * diffuseColor.rgb * (0.7 + 0.3 * worldN.y);
+    // At the feathered edge the crystals still reflect mostly blue sky.
+    // Bring out pale gold in the pool and soften the brightest highlights.
+    float warmth = lantern.r;
+    float gold = smoothstep(0.11, 0.32, warmth);
+    vec3 scatter = mix(vec3(0.28, 0.55, 1.0), vec3(1.0, 0.69, 0.255), gold);
+    scatter.b += 0.17 * smoothstep(0.52, 1.38, warmth);
+    outgoingLight += scatter * warmth;
     // Broad snowfield bounce on the sides of small snow sculptures and
     // drift edges. Leave contact at the base and upward-facing paths alone.
     float reflectedSky = smoothstep(0.04, 0.27, frostPosition.y) * (1.0 - smoothstep(1.0, 2.4, frostPosition.y));
@@ -145,8 +153,9 @@ export function surfaceLight(id: SurfaceId) {
       float mask = (1.0 - smoothstep(6.0, 8.0, range)) * smoothstep(0.55, 0.9, worldN.y);
       outgoingLight *= 1.0 + (slopeLight * 0.56 - vec3(0.83, 0.68, 0.46) * (128.0 / 255.0 - height)) * mask;
     }
-    glitter *= 1.0 - smoothstep(0.0, 0.037 + 0.10 * neutral, sparkAngle);
-    outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.22 + 0.60 * neutral);
+    glitter *= 1.0 - smoothstep(0.0, 0.06 + 0.18 * gold, sparkAngle);
+    outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.32 + 0.7 * gold);
+    outgoingLight *= 1.0 - vec3(0.84, 0.77, 0.59) * ground.a;
     // Keep even point-blank lamp reflections below the bloom extraction knee.
     float brightest = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
     outgoingLight *= min(1.0, (0.94 + 0.38 * smoothstep(0.94, 2.6, brightest)) / max(brightest, 0.001));
@@ -165,6 +174,11 @@ export function surfaceLight(id: SurfaceId) {
       + vec3(0.134, 0.184, 0.282) * side * side);
     float grey = dot(reflected, vec3(0.213, 0.715, 0.072));
     outgoingLight += plaza * mix(reflected, grey * vec3(0.87, 0.98, 1.27), 0.34);
+    ${id === 'stone' ? `
+      vec4 ground = groundAt(frostPosition);
+      outgoingLight += ground.rgb * diffuseColor.rgb * max(0.0, worldN.y);
+      outgoingLight *= 1.0 - vec3(0.84, 0.77, 0.59) * ground.a;
+    ` : ''}
   `;
   if (id === 'paint' || id === 'pine') return /* glsl */ `
     float tree = (1.0 - smoothstep(7.0, 9.0, length(frostPosition.xz))) * smoothstep(0.5, 2.0, frostPosition.y);

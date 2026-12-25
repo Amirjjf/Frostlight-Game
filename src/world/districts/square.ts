@@ -77,7 +77,7 @@ function lampsAndBenches(site: Site): void {
   });
   for (let i = 0; i < ring.length; i++) {
     const p = ring[i], q = ring[(i + 1) % ring.length];
-    if (Math.hypot(p[0] - q[0], p[2] - q[2]) < 16.5) festoon(site, p, q, 0.75, ['gold', 'amber'], { every: 0.55 });
+    if (Math.hypot(p[0] - q[0], p[2] - q[2]) < 16.5) festoon(site, p, q, 0.75, ['gold', 'amber', 'ruby', 'amber', 'gold', 'amber', 'blue', 'amber', 'gold', 'amber', 'green', 'amber'], { every: 0.55 });
   }
 }
 

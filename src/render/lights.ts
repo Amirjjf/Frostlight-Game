@@ -8,6 +8,7 @@ export class Lamp {
   readonly seed: number;
   readonly colour: Color;
   power = 0;
+  real = 0;
   score = 0;
   assigned = false;
 
@@ -47,7 +48,8 @@ class Slot {
   release(step: number) {
     if (!this.lamp) return;
     this.fade = Math.max(0, this.fade - step);
-    this.light.intensity = this.lamp.desc.intensity * this.lamp.power * smooth(this.fade);
+    this.lamp.real = smooth(this.fade);
+    this.light.intensity = this.lamp.desc.intensity * this.lamp.power * this.lamp.real;
     if (!this.fade) {
       this.lamp.assigned = false;
       this.lamp = null;
@@ -63,7 +65,8 @@ class Slot {
       this.light.distance = lamp.desc.range;
     }
     this.fade = Math.min(1, this.fade + step);
-    this.light.intensity = lamp.desc.intensity * lamp.power * smooth(this.fade);
+    lamp.real = smooth(this.fade);
+    this.light.intensity = lamp.desc.intensity * lamp.power * lamp.real;
   }
 }
 
@@ -74,8 +77,10 @@ export class CityLights implements LightDirector {
   private readonly addresses = new Uint8Array(256 * 256);
   readonly permanent = new DataTexture(this.addresses, 256, 256, RedFormat);
   private readonly lamps: Lamp[] = [];
+  get sources(): readonly Lamp[] { return this.lamps; }
   private readonly best: Lamp[] = [];
   private readonly slots = Array.from({ length: limit }, () => new Slot());
+  key: Lamp | null = null;
   // Core aims named cameras after system updates. The view requests the final
   // selection just before drawing, while standalone directors update directly.
   deferred = false;
@@ -133,6 +138,10 @@ export class CityLights implements LightDirector {
         }
       }
     }
+    // Hold near ties to keep the cached ground projection stable.
+    const first = this.best[0];
+    if (!first || !this.key || !this.best.includes(this.key) || first.score > this.key.score * 1.32)
+      this.key = first ?? null;
   }
 
   dispose() {
@@ -142,6 +151,7 @@ export class CityLights implements LightDirector {
       slot.light.dispose();
     }
     this.lamps.length = this.best.length = 0;
+    this.key = null;
     this.permanent.dispose();
   }
 }

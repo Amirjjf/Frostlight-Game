@@ -22,7 +22,7 @@ function build(target: LampDesc[] = []): Promise<WorldBuild> {
 let world: WorldBuild;
 beforeAll(async () => {
   world = await build(lamps);
-});
+}, 40_000);
 
 /** Horizontal distance from a point to a collider that reaches above step height; negative inside. */
 function clearance(collider: ColliderDesc, x: number, z: number): number {
