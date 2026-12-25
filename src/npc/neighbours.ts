@@ -8,7 +8,7 @@ import type { WorldBuild } from '../contracts';
 import type { Board } from './board';
 import type { CastMember } from './cast';
 import type { Task } from './folk';
-import { at, AURORA, busy, carry, eye, gestures, go, PARCEL_DOOR, PARCEL_POST, PARCEL_STEP, stay, toward } from './places';
+import { at, AURORA, busy, carry, eye, gestures, go, LOOKING, PARCEL_DOOR, PARCEL_POST, PARCEL_STEP, stay, toward } from './places';
 import type { Point } from './steering';
 
 interface Place extends Point {
@@ -231,7 +231,7 @@ function courier(board: Board): CastMember {
       carry({ hold: 'parcel' }, at(0.15, 52), at(0.4, 56.5), at(2.0, 60.6), PARCEL_STEP),
       stay(2.2, 2.4, { pose: 'knock', heading: door }),
       go(PARCEL_POST),
-      stay(0.3, 0.4, { heading: back, look: eye(PARCEL_DOOR, 1), start: () => board.raise('knock'), until: () => board.take('answered'), patience: 14 }),
+      stay(0.3, 0.4, { heading: back, look: eye(PARCEL_DOOR, 1), start: () => board.raise('knock'), until: () => board.take('answered'), patience: 14, fidget: LOOKING }),
       stay(1.2, 1.3, { pose: 'offer', heading: back, look: eye(PARCEL_STEP, 1), end: () => board.raise('given') }),
       stay(2.4, 2.8, { hold: null, heading: back, look: eye(PARCEL_STEP, 1), gestures: gestures('wave', 'nod') }),
       go(at(2.0, 60.6), at(0.4, 56.5), at(0.15, 52), pick),

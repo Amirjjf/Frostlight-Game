@@ -107,8 +107,8 @@ test('as the light spreads over the square, the later neighbours walk in to thei
   const { scene, camera, npcs, physics, restoration } = await street();
   camera.position.set(0, 2, 30);
   npcs.update(1 / 20, 0);
-  // Twenty-six from the first evening, one of them behind her door waiting for a knock.
-  expect(bodies(scene)).toBe(25);
+  // Thirty-eight from the first evening, one of them behind her door waiting for a knock.
+  expect(bodies(scene)).toBe(37);
   // Out of reach until then.
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
 
@@ -154,12 +154,12 @@ test('a lit square that is simply loaded has everyone in place at once, and a ne
   restoration.square = 1;
   // Frozen time, as for screenshots.
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(27);
+  expect(bodies(scene)).toBe(39);
   for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.05);
 
   restoration.square = 0.3;
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(25);
+  expect(bodies(scene)).toBe(37);
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
   npcs.dispose();
   expect(roster.size).toBe(0);

@@ -20,6 +20,21 @@ export interface Errand {
   start?: () => void;
   /** Played as the step begins. */
   gesture?: Gesture;
+  /** Called out as the step begins, for whoever is near enough to read it. */
+  say?: string;
+  /** The step is left out of this round unless this is true when it comes up. */
+  when?: () => boolean;
+}
+
+/** One small thing to do while waiting. They are taken in turn. */
+export interface Fidget {
+  /** Arms, if the hands are empty. */
+  pose?: Pose;
+  gesture?: Gesture;
+  /** Radians to look round, from the way the step faces. */
+  turn?: number;
+  /** Little hops. */
+  hop?: boolean;
 }
 
 /** Where something else is carrying somebody: a sledge, or a dancing partner. */
@@ -55,6 +70,8 @@ export type Task =
       /** The stay goes on until this is true, or `patience` seconds are up. */
       until?: () => boolean;
       patience?: number;
+      /** Something to be at meanwhile. */
+      fidget?: readonly Fidget[];
       /** Indoors: nobody to be seen until the stay is over. */
       hidden?: boolean;
       /** Height above the ground, below zero to duck. */
@@ -159,6 +176,9 @@ export class Folk {
   looking = false;
 
   private gesture: Gesture | null = null;
+  private fidget: Fidget | null = null;
+  private fidgetClock = 0;
+  private fidgetIndex = 0;
   private step = -1;
   private waypoint = 0;
   private left = 0;
@@ -179,6 +199,8 @@ export class Folk {
   private drive = 0;
   private stuck = 0;
   private closest = Infinity;
+  /** Seconds spent trying to get back to the spot they were pushed from. */
+  private returning = 0;
   private clock: number;
   private readonly phase: number;
   private reaction: Reaction | null = null;
@@ -222,7 +244,7 @@ export class Folk {
     const carried = this.hold ? POSE_FOR[this.hold] : null;
     // While greeting or talking the hands are free, unless they are full.
     if (this.interrupt !== 'none' || this.reaction || this.errand) return carried;
-    return this.config.routine[this.step]?.pose ?? carried;
+    return (this.hold ? undefined : this.fidget?.pose) ?? this.config.routine[this.step]?.pose ?? carried;
   }
 
   private begin(): void {
@@ -503,12 +525,24 @@ export class Folk {
   }
 
   private next(): void {
-    this.step = (this.step + 1) % this.config.routine.length;
+    const { routine } = this.config;
+    // Hopping ends with the wait it filled.
+    const before = routine[this.step];
+    if (this.fidget?.hop && before && 'do' in before) this.lift = before.lift ?? 0;
+    this.fidget = null;
+    this.fidgetClock = 0.7;
+    this.fidgetIndex = 0;
+    // Bounded, should every step ever ask to be left out.
+    for (let tried = 0; tried < routine.length; tried++) {
+      this.step = (this.step + 1) % routine.length;
+      if (routine[this.step]!.when?.() !== false) break;
+    }
     this.waypoint = 0;
     this.stuck = 0;
     this.closest = Infinity;
-    const task = this.config.routine[this.step]!;
+    const task = routine[this.step]!;
     this.stepTime = 0;
+    if (task.say !== undefined) this.greeted = task.say;
     this.hidden = 'do' in task && task.hidden === true;
     if (task.hold !== undefined) this.hold = task.hold;
     task.start?.();
@@ -546,17 +580,35 @@ export class Folk {
     // Pushed aside, by Pip perhaps: go back once there is room.
     const away = Math.hypot(this.anchor.x - this.position.x, this.anchor.z - this.position.z);
     if (this.config.perch === undefined && !this.config.mount && !this.hidden && away > (this.activity === 'walk' ? 0.12 : 0.35) && !crowded(this.anchor, this, around)) {
-      this.activity = 'walk';
-      this.walk(this.anchor, away, true, dt, around);
-      return;
+      this.returning += dt;
+      if (this.returning < STUCK_AFTER) {
+        this.activity = 'walk';
+        this.walk(this.anchor, away, true, dt, around);
+        return;
+      }
+      // Round and round a neighbour is no way back: here will do.
+      this.anchor.x = this.position.x;
+      this.anchor.z = this.position.z;
     }
+    this.returning = 0;
     this.activity = task.do;
+    if (task.fidget) {
+      this.fidgetClock -= dt;
+      if (this.fidgetClock <= 0) {
+        this.fidget = task.fidget[this.fidgetIndex++ % task.fidget.length]!;
+        this.fidgetClock = 1.5 + this.random() * 0.7;
+        if (this.fidget.gesture) this.play(this.fidget.gesture);
+      }
+    }
     if (task.heading !== undefined) {
       const swing = task.sweep ? Math.sin(this.clock * 2.3 + this.phase) * task.sweep : 0;
-      this.face(task.heading + swing, dt);
+      this.face(task.heading + swing + (this.fidget?.turn ?? 0), dt);
     }
     this.halt(dt);
-    if (this.config.perch === undefined) this.lift += clamp((task.lift ?? 0) - this.lift, -1.6 * dt, 1.6 * dt);
+    if (this.config.perch === undefined) {
+      const hop = this.fidget?.hop ? Math.abs(Math.sin(this.clock * 7)) * 0.07 : 0;
+      this.lift += clamp((task.lift ?? 0) + hop - this.lift, -1.6 * dt, 1.6 * dt);
+    }
     this.gestureClock -= dt;
     if (task.gestures && this.gestureClock <= 0) {
       this.play(task.gestures[this.gestureIndex++ % task.gestures.length]!);

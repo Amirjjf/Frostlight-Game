@@ -1,7 +1,7 @@
 /** Where the errands happen, and the few words their scripts are written with. */
 import type { ColliderDesc, Gesture, Vec3 } from '../contracts';
 import { SEAT_HEIGHT } from './props/sizes';
-import type { Errand, Task } from './folk';
+import type { Errand, Fidget, Task } from './folk';
 import { headingTo, type Point } from './steering';
 
 export const at = (x: number, z: number): Point => ({ x, z });
@@ -19,6 +19,15 @@ type Extra = Omit<Stay, 'do' | 'time'>;
 export const stay = (min: number, max: number, extra: Extra = {}): Task => ({ do: 'stand', time: [min, max], ...extra });
 export const busy = (min: number, max: number, extra: Extra = {}): Task => ({ do: 'work', time: [min, max], ...extra });
 export const gestures = (...list: Gesture[]) => list;
+
+/** What people do while they wait: warm their mittens, look about, hop. */
+export const WARMING: readonly Fidget[] = [{ pose: 'clap' }, { turn: 0.6, gesture: 'think' }, { hop: true }, { turn: -0.5, gesture: 'nod' }];
+/** The same for somebody whose hands are spoken for. */
+export const LOOKING: readonly Fidget[] = [{ turn: 0.45, gesture: 'think' }, { hop: true }, { turn: -0.45, gesture: 'nod' }, { gesture: 'talk' }];
+/** A child cannot stand still at all. */
+export const CHILD: readonly Fidget[] = [{ hop: true }, { turn: 0.8, gesture: 'point' }, { pose: 'clap', hop: true }, { turn: -0.8, gesture: 'cheer' }];
+/** Down behind a snow wall: patting, with a peep to either side. */
+export const PEEKING: readonly Fidget[] = [{ gesture: 'work' }, { turn: 0.5 }, { gesture: 'work' }, { turn: -0.5 }];
 
 /** The stand the baker fills, out in front of the bakery. */
 export const BREAD_STAND = at(-2.65, 86.6);

@@ -137,7 +137,7 @@ export function stall(site: Site, kind: StallGoods): void {
   tube(b, [[0, RIDGE - 0.1, front - 0.12], [0, STALL_PEAK, front - 0.12]], 0.022, 6);
   ball(b, 0, STALL_PEAK, front - 0.12, 0.04, 8, 5);
 
-  awning(site, W, WALL - 0.02, D / 2 + 0.05, look.cloth, 0.72, 0.3);
+  awning(site, W, WALL - 0.02, D / 2 + 0.05, look.cloth, 0.58, 0.1);
   garland(site, hang([-W / 2, WALL + 0.03, D / 2 + 0.12], [W / 2, WALL + 0.03, D / 2 + 0.12], 0.05, 8), { radius: 0.075, every: 0.22, bulbs: 'gold' });
   garland(site, hang([-W / 2, TOP - 0.13, D / 2 + 0.1], [0, TOP - 0.13, D / 2 + 0.1], 0.16, 6).concat(hang([0, TOP - 0.13, D / 2 + 0.1], [W / 2, TOP - 0.13, D / 2 + 0.1], 0.16, 6).slice(1)), { radius: 0.06, every: 0.24, bulbs: 'amber' });
   for (const x of [-W / 2, 0, W / 2]) bow(b, x, TOP - 0.12, D / 2 + 0.17, 0.15);

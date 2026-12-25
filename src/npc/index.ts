@@ -8,7 +8,7 @@ import { createBoard, type Item } from './board';
 import { cast, type CastMember } from './cast';
 import { createConversations } from './conversations';
 import { mingle } from './crowd';
-import { type Detail, simplify } from './detail';
+import { type Detail, inSight, simplify } from './detail';
 import { dialogue } from './dialogue';
 import { Folk, type PipState, type Surroundings } from './folk';
 import { hut } from './neighbours';
@@ -54,6 +54,8 @@ const HALF_RATE = 16;
 const QUARTER_RATE = 34;
 /** Steam shows this close. */
 const STEAM_SEEN = 22;
+/** What is in somebody's hands is too small to see beyond this, but for the lamplighter's flame. */
+const HELD_SEEN = 28;
 
 export interface SpeakerPlace {
   x: number;
@@ -159,7 +161,10 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     x: centre.x + Math.sin(turn) * 1.45,
     z: centre.z + Math.cos(turn) * 1.45,
   });
-  const bubbles = createBubbles(folk.map((person) => person.member.greeting).filter((name): name is string => !!name));
+  const bubbles = createBubbles(
+    folk.map((person) => person.member.greeting).filter((name): name is string => !!name),
+    folk.flatMap((person) => person.member.routine.flatMap((task) => (task.say ? [task.say] : []))),
+  );
   scene.add(scenery.root, bubbles.root);
   roots.add(scenery.root).add(bubbles.root);
   // Everything that will ever be drawn is loaded now, the people who are indoors or still to come included.
@@ -220,7 +225,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     for (let i = 0; i < steps; i++) brain.update(person.owed / steps, surroundings);
     if (brain.hidden !== person.away) indoors(person, brain.hidden);
     if (brain.greeted !== null) {
-      bubbles.say(brain.greeted, body.root, person.member.height, person.distance);
+      const { height, card } = person.member;
+      bubbles.say(brain.greeted, body.root, height, person.distance, card?.x, card?.z);
       brain.greeted = null;
     }
     const gesture = brain.takeGesture();
@@ -235,7 +241,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     // After the character's own animation, so that full hands stay where the things are.
     const moment = time + person.member.height * 11;
     person.arms?.apply(brain.pose, moment, person.owed, !!person.member.look.prop);
-    person.held?.update(brain.hold, brain.pose, moment);
+    const small = person.distance > HELD_SEEN && brain.hold !== 'pole';
+    person.held?.update(small ? null : brain.hold, brain.pose, moment);
     person.owed = 0;
   };
 
@@ -365,7 +372,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.body.root.visible = true;
     person.held?.update(null, null, 0);
     person.body.setMotion(brain.motion);
+    person.distance = 0;
     person.detail.setDistance(0);
+    person.detail.setSeen(true);
     place(person);
     return host;
   };
@@ -469,9 +478,11 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         const distance = Math.hypot(dx, dz);
         person.distance = distance;
         person.detail.setDistance(distance);
-        // Far away or behind the camera, a few updates a second look the same.
+        const seen = inSight(person.brain.position.x, person.brain.position.z, camera.position);
+        person.detail.setSeen(seen);
+        // Out of sight or behind the camera, a few updates a second look the same.
         const behind = distance > 10 && dx * forward.x + dz * forward.z < 0;
-        const every = person === talking ? 1 : behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
+        const every = person === talking ? 1 : !seen || behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
         if ((frame + i) % every === 0) step(person, time, save.finished);
         const { hold } = person.brain;
         if (distance < STEAM_SEEN && !person.away && person.arms && (hold === 'mug' || hold === 'cone')) {
@@ -481,6 +492,11 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         }
       }
       scenery.update(time);
+      for (let i = 0; i < scenery.stands.length; i++) {
+        const stand = scenery.stands[i]!;
+        stand.visible = inSight(stand.position.x, stand.position.z, camera.position);
+      }
+      snowpal.root.visible = inSight(SNOWPAL.x, SNOWPAL.z, camera.position);
       bubbles.update(dt);
     },
 

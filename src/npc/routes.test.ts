@@ -8,6 +8,7 @@ import { createBoard } from './board';
 import { cast, type CastMember } from './cast';
 import { mingle } from './crowd';
 import { BODY_RADIUS, Folk, type Surroundings } from './folk';
+import { stalls } from './market';
 import { SOLIDS } from './places';
 import { createObstacles, type Obstacles } from './steering';
 import { tow } from './tow';
@@ -37,13 +38,75 @@ const walked = (member: CastMember) => [
   ...(member.arrives ? [member.arrives] : []),
 ];
 
-test('twenty-six out from the first evening, twenty-eight by the light, each with a name and a look of their own', () => {
-  expect(members.length).toBe(28);
-  expect(members.filter((m) => !m.arrives).length).toBe(26);
-  expect(new Set(members.map((m) => m.id)).size).toBe(28);
-  expect(new Set(members.map((m) => m.name)).size).toBe(28);
-  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(28);
+test('thirty-eight out from the first evening, forty by the light, each with a name and a look of their own', () => {
+  expect(members.length).toBe(40);
+  expect(members.filter((m) => !m.arrives).length).toBe(38);
+  expect(new Set(members.map((m) => m.id)).size).toBe(40);
+  expect(new Set(members.map((m) => m.name)).size).toBe(40);
+  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(40);
 });
+
+test('nobody waits with nothing to do', () => {
+  const still = members.flatMap(({ id, routine }) =>
+    routine.flatMap((task) => ('do' in task && task.until && !task.hidden && !task.fidget && !task.pose ? [id] : [])),
+  );
+  expect(still).toEqual([]);
+});
+
+test('the market: a seller who stays in at every stall, and somebody in front of four or more', () => {
+  const board = createBoard();
+  const own = cast(world, world.colliders, obstacles, board);
+  const chance = createRandom(1224);
+  const folk = own.map((member) => new Folk(member, chance(`npc:${member.id}`)));
+  const around: Surroundings = { pip: null, folk: [], obstacles };
+  const puller = folk.find((f) => f.id === 'hazel')!;
+  const mingling = chance('npc:mingle');
+  const market = stalls(world.spots);
+  const sellers = ['mirabel', 'hattie', 'whittle', 'clementine', 'purl', 'tallow'].map((id) => folk.find((f) => f.id === id)!);
+  const shoppers = folk.filter((f) => !sellers.includes(f));
+  const fronts = market.map((stall) => stall.spot(0, 1.85));
+  const bought = new Map<string, Set<string>>();
+  const visited = new Map<string, Set<number>>();
+  let strayed = 0;
+  let frames = 0;
+  let busy = 0;
+  let fewest = 6;
+
+  for (let frame = 0; frame < 20 * 60 * 30; frame++) {
+    board.time += 1 / 30;
+    tow(board, puller);
+    around.folk = folk.filter((f) => !f.hidden);
+    mingle(around.folk, null, mingling);
+    for (const f of folk) f.update(1 / 30, around);
+    sellers.forEach((f, k) => {
+      strayed = Math.max(strayed, Math.hypot(f.position.x - market[k]!.home.x, f.position.z - market[k]!.home.z));
+    });
+    let covered = 0;
+    fronts.forEach((front, k) => {
+      let here = false;
+      for (const f of shoppers) {
+        if (Math.hypot(f.position.x - front.x, f.position.z - front.z) > 1.7) continue;
+        here = true;
+        (visited.get(f.id) ?? visited.set(f.id, new Set()).get(f.id)!).add(k);
+        if (f.hold) (bought.get(f.id) ?? bought.set(f.id, new Set()).get(f.id)!).add(f.hold);
+      }
+      if (here) covered++;
+    });
+    frames++;
+    if (covered >= 4) busy++;
+    fewest = Math.min(fewest, covered);
+  }
+
+  console.log(`market: four or more stalls busy ${((busy / frames) * 100).toFixed(1)}% of the time, fewest ${fewest}`);
+  // Sellers step along their own counter and no further.
+  expect(strayed).toBeLessThan(0.7);
+  expect(busy / frames).toBeGreaterThan(0.97);
+  for (const id of ['bramwell', 'drift', 'sleet', 'plume', 'hugo']) expect(visited.get(id)!.size, id).toBeGreaterThanOrEqual(2);
+  for (const id of ['stroller', 'rosa']) expect(visited.get(id)!.size, id).toBeGreaterThanOrEqual(1);
+  // Each of the buyers really gets the goods of both their stalls, and the child is given them too.
+  const wares = { bramwell: ['horse', 'pretzel'], nib: ['horse', 'pretzel'], drift: ['candle', 'horse'], sleet: ['bauble', 'pretzel'], plume: ['cane', 'scarf'], hugo: ['scarf', 'cane'] };
+  for (const [id, things] of Object.entries(wares)) for (const thing of things) expect([...(bought.get(id) ?? [])], id).toContain(thing);
+}, 90_000);
 
 test('the newcomers each have two or three short lines of their own', () => {
   // The rest are known to the story's lines.
