@@ -11,10 +11,10 @@ import { OcclusionGrid } from './occlusion';
 const NO_SHADOW: ReadonlySet<string> = new Set(['cobble', 'snowPacked', 'ice', 'paint', 'pine']);
 
 /** Distance from the box of a chunk beyond which its coarse version is drawn. */
-const FAR_FROM_EDGE = 13;
+const FAR_FROM_EDGE = 26;
 
 /** Beyond this distance parts in these materials are only a few pixels large and are left out. */
-const MINOR_UNTIL = 44;
+const MINOR_UNTIL = 90;
 const MINOR: ReadonlySet<string> = new Set(['cloth', 'metal', 'ice', 'felt', 'knit', 'coal', 'carrot', 'bark']);
 
 /** Snow and paving receive the shade of things and do not count as things. */

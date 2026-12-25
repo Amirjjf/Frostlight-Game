@@ -197,7 +197,7 @@ test('geometry is finite and repeatable, and distant chunks switch to their coar
   const gate = drawn(world, world.views.get('menu')!.position);
   expect(Number.isFinite(gate.size)).toBe(true);
   // The whole city without culling. What a view really draws is measured in the game, shadows included.
-  expect(gate.triangles).toBeLessThan(1_700_000);
+  expect(gate.triangles).toBeLessThan(2_000_000);
   expect(drawn(world, [0, 2, 400]).triangles).toBeLessThan(gate.triangles * 0.8);
   const again = await build();
   expect(drawn(again, again.views.get('menu')!.position)).toEqual(gate);

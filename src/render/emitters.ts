@@ -34,12 +34,13 @@ export const bulb = /* glsl */ `
   float seed = lampHash(frostAnchor);
   vec2 address = floor(frostAnchor.xz + 0.5);
   float keep = texture2D(permanent, (address + 128.5) / 256.0).r;
-  float power = max(keep, lit(frostAnchor, seed, 0.35));
+  float tree = 1.0 - step(70.0, dot(frostAnchor.xz, frostAnchor.xz));
+  // Christmas has begun already: most strings glow before their district is restored, and all of them after.
+  float power = max(keep, lit(frostAnchor, seed, mix(0.62, 0.8, tree)));
   float phase = fract(seed + dot(frostAnchor, vec3(0.271, 0.435, 0.196)));
   float facing = max(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0);
   vec3 glass = diffuseColor.rgb;
   float drive = strength * power * flicker(phase) * (0.82 + phase * 0.36);
-  float tree = 1.0 - step(70.0, dot(frostAnchor.xz, frostAnchor.xz));
   if (isFixture < 0.5 && strength > 1.0) {
     // Let the coloured glass itself clear the bloom threshold. A white
     // filament smaller than a pixel otherwise turns distant reds pink.
@@ -49,7 +50,7 @@ export const bulb = /* glsl */ `
     float gain = clamp(0.61 / max(0.12, luma), 0.86, 2.45);
     float lens = 0.052 + 0.31 * facing + 1.57 * pow(facing, 5.0);
     float flux = mix(lens, 1.18, far) * gain;
-    flux *= mix(1.0, 0.36 + 1.74 * smoothstep(0.32, 1.0, treeLight), tree);
+    flux *= mix(1.0, 1.15 + 0.95 * smoothstep(0.32, 1.0, treeLight), tree);
     totalEmissiveRadiance = drive * (glass * flux + core * 1.65);
   } else {
     totalEmissiveRadiance = glass * drive * (0.23 + 0.55 * facing + 0.94 * pow(facing, 28.0));

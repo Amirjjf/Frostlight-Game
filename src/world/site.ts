@@ -152,7 +152,7 @@ export class Site {
   icicle(x: number, y: number, z: number, length: number, width = 0.028): void {
     const { assembly, district } = this;
     const model = (fine: boolean) => assembly.model(`icicle-${fine}`, () => icicleModel(fine));
-    const set = assembly.set(`icicle-${district}`, () => new InstanceSet(`icicle-${district}`, district, [{ until: 9, model: model(true) }, { until: 60, model: model(false) }]));
+    const set = assembly.set(`icicle-${district}`, () => new InstanceSet(`icicle-${district}`, district, [{ until: 18, model: model(true) }, { until: 100, model: model(false) }]));
     set.add(this.b.toWorld(x, y, z), [width, length, width], x * 7);
   }
 

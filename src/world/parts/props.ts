@@ -3,7 +3,7 @@ import { linearRgb, type Builder } from '../kit/builder';
 import { lerp, noise2, smoothstep } from '../kit/math';
 import { arc, ball, beam, box, curve, hang, lathe, surface, tube } from '../kit/shapes';
 import { snowDome, snowMound, snowPad } from '../kit/snow';
-import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, festive, type BulbColor } from '../palette';
+import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, PARTY_MIX, type BulbColor } from '../palette';
 import type { Site } from '../site';
 import { firSet, shrubSet } from './fir';
 import { garland, sprig, wreath } from './greenery';
@@ -169,11 +169,17 @@ export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = '
   b.at({ y: 0.3 }, () => snowDome(b, 0.17, 0.08, dice.next() * 9, 10));
   firSet(site).addMatrix(b.toMatrix({ y: 0.24, ry: dice.range(0, 6), s: height }));
   if (!lights) return;
-  for (let i = 0; i < 26; i++) {
-    const t = (i + 0.5) / 26;
-    const a = t * Math.PI * 9;
-    const r = (1 - t) ** 0.86 * height * 0.31 + 0.03;
-    site.bulb(Math.sin(a) * r, 0.36 + t * height * 0.86, Math.cos(a) * r, festive(lights, i, Math.round(height * 10)), 0.026);
+  firLights(site, height, 0.36, 44, 0.027, lights);
+}
+
+/** A string of coloured lights wound round a fir that stands at the origin of the builder. */
+function firLights(site: Site, height: number, foot: number, count: number, size: number, warm: BulbColor): void {
+  const start = Math.round(height * 10);
+  for (let i = 0; i < count; i++) {
+    // Even spacing along the wire: more of them low down, where the turns are long.
+    const t = 1 - Math.sqrt(1 - (i + 0.5) / count), a = Math.sqrt(count) * 1.5 * t * Math.PI * 2 + start;
+    const r = (1 - t) ** 0.86 * height * 0.31 + 0.03, color = PARTY_MIX[(i + start) % PARTY_MIX.length];
+    site.bulb(Math.sin(a) * r, foot + t * height * 0.86, Math.cos(a) * r, color === 'gold' ? warm : color, size);
   }
 }
 
@@ -327,7 +333,10 @@ export function gardenFir(site: Site, x: number, z: number, height: number, turn
   const matrix = site.b.toMatrix({ x, y: 0.05, z, ry: turn, s: height });
   firSet(site).addMatrix(matrix);
   site.assembly.shade(matrix.elements[12], matrix.elements[14], height * 0.34, 0.75);
-  site.b.at({ x, z }, () => snowMound(site.b, height * 0.27, height * 0.27, 0.12 + height * 0.05, x + z));
+  site.b.at({ x, z }, () => {
+    snowMound(site.b, height * 0.27, height * 0.27, 0.12 + height * 0.05, x + z);
+    firLights(site, height, 0.05 + height * 0.12, Math.round(30 + height * 22), 0.03 + height * 0.004, 'gold');
+  });
 }
 
 /** Clipped shrub under a hood of snow, `size` metres in radius. */

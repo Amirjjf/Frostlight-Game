@@ -205,7 +205,7 @@ export function firSet({ assembly, dice, district }: Site, backdrop = false): In
     const model = (level: keyof typeof FIR_STYLES) => assembly.model(`fir-${level}`, () => fir(dice, level));
     const levels: Level[] = backdrop
       ? [{ until: 5, model: model('far') }, { until: Infinity, model: model('distant') }]
-      : [{ until: 1.45, model: model('near') }, { until: 2.9, model: model('mid') }, { until: 7.5, model: model('far') }, { until: Infinity, model: model('distant') }];
+      : [{ until: 2, model: model('near') }, { until: 6, model: model('mid') }, { until: 20, model: model('far') }, { until: Infinity, model: model('distant') }];
     return new InstanceSet(name, district, levels, { relative: true, shadow: !backdrop });
   });
 }
@@ -320,5 +320,5 @@ function twig(dice: Dice, level: 0 | 1 | 2 | 3): Builder {
 
 export function twigSet({ assembly, dice, district }: Site): InstanceSet {
   const model = (level: 0 | 1 | 2 | 3) => assembly.model(`twig-${level}`, () => twig(dice, level));
-  return assembly.set(`twig-${district}`, () => new InstanceSet(`twig-${district}`, district, [{ until: 2.3, model: model(0) }, { until: 4.7, model: model(1) }, { until: 9.5, model: model(2) }, { until: 45, model: model(3) }]));
+  return assembly.set(`twig-${district}`, () => new InstanceSet(`twig-${district}`, district, [{ until: 3, model: model(0) }, { until: 8, model: model(1) }, { until: 20, model: model(2) }, { until: 90, model: model(3) }]));
 }
