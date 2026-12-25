@@ -25,13 +25,17 @@ export class OcclusionGrid {
     this.occupied = new Uint8Array(this.fill.length);
   }
 
-  /** Marks the cells that triangles pass through, weighted by area so that thin parts count little. */
-  add(buffer: MeshBuffer): void {
+  /**
+   * Marks the cells that triangles pass through, weighted by area so that thin parts count little.
+   * With `every` above 1 it is quicker: of the triangles that fit in a cell only each such one counts, for its
+   * neighbours as well, and large ones are sampled once per cell.
+   */
+  add(buffer: MeshBuffer, every = 1): void {
     const { pos, idx, indices } = buffer;
     const { cell, nx, ny, nz, fill, occupied, min } = this;
     const plane = nx * ny;
     const full = cell * cell * 0.8;
-    const spacing = cell * 0.7;
+    const spacing = cell * (every > 1 ? 1 : 0.7);
     for (let t = 0; t < indices; t += 3) {
       const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
       const ax = pos[a], ay = pos[a + 1], az = pos[a + 2];
@@ -42,7 +46,8 @@ export class OcclusionGrid {
       if (area === 0) continue;
       const longest = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz));
       const n = Math.min(24, Math.ceil(longest / spacing));
-      const share = area / ((n * (n + 1)) / 2) / full;
+      if (n === 1 && t % (3 * every)) continue;
+      const share = (area * (n === 1 ? every : 1)) / ((n * (n + 1)) / 2) / full;
       for (let i = 0; i < n; i++) {
         const s = (i + 0.33) / n;
         const px = ax + ux * s, py = ay + uy * s, pz = az + uz * s;
@@ -66,7 +71,14 @@ export class OcclusionGrid {
     }
   }
 
-  private sample(x: number, y: number, z: number): number {
+  /** How full the cells around a point are, 0..1. */
+  sample(px: number, py: number, pz: number): number {
+    const { cell, min } = this;
+    return this.read((px - min[0]) / cell, (py - min[1]) / cell, (pz - min[2]) / cell);
+  }
+
+  /** The same for a point counted in cells from the corner of the grid. */
+  private read(x: number, y: number, z: number): number {
     const { nx, ny, nz, fill, occupied } = this;
     if (x < 0 || y < 0 || z < 0 || x >= nx - 1 || y >= ny - 1 || z >= nz - 1) return 0;
     const i = x | 0, j = y | 0, k = z | 0;
@@ -105,11 +117,11 @@ export class OcclusionGrid {
         const w = ring ? 0.55 : 1;
         const a = ring ? a1 : a0;
         sum += w * (
-          this.sample(x + nx * d, y + ny * d, z + nz * d) * 1.2 +
-          this.sample(x + (nx + tx) * a, y + (ny + ty) * a, z + (nz + tz) * a) +
-          this.sample(x + (nx - tx) * a, y + (ny - ty) * a, z + (nz - tz) * a) +
-          this.sample(x + (nx + sx) * a, y + (ny + sy) * a, z + (nz + sz) * a) +
-          this.sample(x + (nx - sx) * a, y + (ny - sy) * a, z + (nz - sz) * a)
+          this.read(x + nx * d, y + ny * d, z + nz * d) * 1.2 +
+          this.read(x + (nx + tx) * a, y + (ny + ty) * a, z + (nz + tz) * a) +
+          this.read(x + (nx - tx) * a, y + (ny - ty) * a, z + (nz - tz) * a) +
+          this.read(x + (nx + sx) * a, y + (ny + sy) * a, z + (nz + sz) * a) +
+          this.read(x + (nx - sx) * a, y + (ny - sy) * a, z + (nz - sz) * a)
         );
       }
       const open = 1 / (1 + sum * 0.62 * strength);

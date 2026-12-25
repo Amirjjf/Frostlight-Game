@@ -18,7 +18,8 @@ export const rod = (a: Vec3, c: Vec3, r: number): Field => {
   const [dx, dy, dz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], l = dx * dx + dy * dy + dz * dz;
   return (x, y, z) => {
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / l));
-    return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - r;
+    const px = x - a[0] - dx * t, py = y - a[1] - dy * t, pz = z - a[2] - dz * t;
+    return Math.sqrt(px * px + py * py + pz * pz) - r;
   };
 };
 
@@ -39,8 +40,10 @@ export function blob(b: Builder, field: Field, min: Vec3, max: Vec3, cell: numbe
   const nz = Math.ceil((max[2] - min[2]) / cell) + 1;
   const plane = nx * ny;
   const values = new Float32Array(plane * nz);
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    values[k * plane + j * nx + i] = field(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx;) {
+    const d = field(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
+    // A distance says how far the surface is at least, so the points before it only need its sign.
+    for (let skip = Math.max(1, Math.floor(Math.abs(d) / cell)); skip > 0 && i < nx; skip--) values[k * plane + j * nx + i++] = d;
   }
   const strides = [1, nx, plane];
   const edges = strides.flatMap((stride, axis) => {

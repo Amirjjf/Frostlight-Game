@@ -295,6 +295,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const compiled = renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(null);
   mark('shaders-queued');
+  aim(fixedView ?? 'menu', 0);
+  camera.updateMatrixWorld();
+  view.prepare?.();
+  mark('prepared');
   await compiled;
   target.dispose();
   mark('shaders');

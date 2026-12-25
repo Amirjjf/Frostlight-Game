@@ -97,9 +97,9 @@ export function pictogram(site: Site, kind: Pictogram, color: string = PAINT.gol
 }
 
 /** Round clock face towards +Z with ticks and hands. */
-export function clockFace(site: Site, r: number, z: number, hour: number, minute: number, glow = false): void {
+export function clockFace(site: Pick<Site, 'b'> & Partial<Pick<Site, 'dial'>>, r: number, z: number, hour: number, minute: number, glow = false): void {
   const { b } = site;
-  if (glow) site.dial(z, r);
+  if (glow && site.dial) site.dial(z, r);
   else {
     b.use('paint', PAINT.cream);
     disc(b, r, z);
