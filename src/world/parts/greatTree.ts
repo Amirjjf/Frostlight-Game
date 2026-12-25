@@ -59,17 +59,20 @@ export function greatTree(site: Site): void {
 
   // Boughs. Needles and heaps keep their size, whatever the length of the bough.
   const kinds = (name: string, pairs: number, teeth: number, reach: number, lead: { width: number; teeth: number }, heaps: number, hidden = false) => {
+    // One plan for all levels: the side twigs of the finest one, thinned out and broadened with the distance.
+    const total = Math.ceil(pairs * 1.6), load = 0.4, snow = { heaps: Math.ceil(heaps * 1.5), load, reach };
     const styles: [number, BoughStyle][] = [
       // Next to the fence the needles have to stay needles, although the bough is scaled up.
-      ...(detail < 0.7 || hidden ? [] : [[8.5, { pairs: Math.ceil(pairs * 1.6), teeth: teeth * 6, snow: 'pillows', heaps: heaps * 2, load: 0.42, pad: 0.2, reach, lead: { width: lead.width * 0.8, teeth: lead.teeth * 5 }, slim: 0.15 }] as [number, BoughStyle]]),
-      [hidden ? 8 : 14, { pairs: Math.ceil(pairs * (detail < 0.7 ? 0.6 : 1.25)), teeth: teeth * 4, snow: 'pads', heaps: Math.ceil(heaps * 1.5), load: 0.45, pad: 0.27, reach, lead: { width: lead.width * 0.8, teeth: lead.teeth * (hidden ? 2 : 4) }, slim: 0.16 }],
-      [hidden ? 16 : 24, { pairs: Math.ceil(pairs * 1.1), teeth: hidden ? teeth : teeth * 3, snow: 'caps', heaps: Math.ceil(heaps * 1.4), load: 0.35, pad: 0.3, reach: reach * 1.02, lead: { width: lead.width * 0.85, teeth: lead.teeth * (hidden ? 1 : 3) }, slim: 0.17 }],
-      ...(hidden ? [] : [[90, { pairs: pairs, teeth: teeth * 2, snow: 'caps', heaps: heaps * 3, load: 0.3, pad: 0.15, reach: reach * 1.08, lead: { width: lead.width * 1.3, teeth: lead.teeth }, slim: 0.18 }] as [number, BoughStyle]]),
-      [Infinity, { pairs: Math.ceil(pairs * 0.55), teeth: 2, snow: hidden ? 'none' : 'caps', heaps: Math.ceil(heaps * 1.5), corners: 4, load: 0, pad: 0.19, reach: reach * 1.15, lead: { width: lead.width * 1.7, teeth: 3 }, slim: 0.3 }],
+      ...(detail < 0.7 || hidden ? [] : [[8.5, { ...snow, pairs: total, teeth: teeth * 6, snow: 'pillows', pad: 0.25, lead: { width: lead.width * 0.8, teeth: lead.teeth * 5 }, slim: 0.15 }] as [number, BoughStyle]]),
+      [hidden ? 8 : 14, { ...snow, pairs: Math.ceil(pairs * (detail < 0.7 ? 0.6 : 1.3)), teeth: teeth * 4, snow: 'pads', pad: 0.26, lead: { width: lead.width * 0.8, teeth: lead.teeth * (hidden ? 2 : 4) }, slim: 0.16 }],
+      [hidden ? 16 : 24, { ...snow, pairs: Math.ceil(pairs * 1.15), teeth: hidden ? teeth : teeth * 3, snow: 'caps', pad: 0.27, lead: { width: lead.width * 0.85, teeth: lead.teeth * (hidden ? 1 : 3) }, slim: 0.17 }],
+      ...(hidden ? [] : [[90, { ...snow, pairs, teeth: teeth * 2, snow: 'caps', pad: 0.27, lead: { width: lead.width * 1.3, teeth: lead.teeth }, slim: 0.18 }] as [number, BoughStyle]]),
+      [Infinity, { pairs: Math.ceil(pairs * 0.55), teeth: 2, snow: hidden ? 'none' : 'caps', ...snow, corners: 5, load: 0, pad: 0.27, lead: { width: lead.width * 1.7, teeth: 3 }, slim: 0.3 }],
     ];
+    const seed = name.length * 31;
     return [0, 1].map((v) =>
       assembly.set(`bough-${name}-${v}`, () =>
-        new InstanceSet(`bough-${name}-${v}`, 'square', styles.map(([until, style]) => ({ until, model: template((t) => bough(t, dice, style, 1.55)) })), { shadow: !hidden, around: [0, 0, 0] })));
+        new InstanceSet(`bough-${name}-${v}`, 'square', styles.map(([until, style]) => ({ until, model: template((t) => bough(t, dice, { ...style, plan: { pairs: total, seed: seed + v } }, 1.55)) })), { shadow: !hidden, around: [0, 0, 0] })));
   };
   // Long boughs are scaled up to seven metres, so their leading twig has to be slim.
   const long = kinds('long', 14, 4, 0.33, { width: 0.045, teeth: 12 }, 6), short = kinds('short', 8, 3, 0.5, { width: 0.1, teeth: 6 }, 4);

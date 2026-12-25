@@ -29,8 +29,8 @@ export function buildSkyline(site: Site): void {
 
   const colors = Object.values(PLASTER), roofs = Object.values(ROOF), beams = Object.values(TIMBER);
   for (const [x, z, ry, row] of places) {
-    // Both sides of the street are in view together, so they share their draw calls.
-    const part = site.chunk(z < 0 ? 'skyline-north' : 'skyline-south');
+    // Both sides of the street are in view together, so they share their draw calls. Its southern end is seen alone.
+    const part = site.chunk(z < 0 ? 'skyline-north' : z > 102 ? 'skyline-end' : 'skyline-south');
     const { b } = part;
     b.backdrop = true;
     const w = dice.range(6.8, 9.6), depth = dice.range(8, 11), storey = 2.7;
@@ -133,7 +133,7 @@ export function buildSkyline(site: Site): void {
   }
 
   // A church spire for the horizon in the south-west.
-  const { b } = site.chunk('skyline-south');
+  const { b } = site.chunk('skyline-end');
   b.object({ x: -40, z: 104 }, null, () => {
     b.use('stone', '#837668', 0.9);
     box(b, 0, 9, 0, 5, 18, 5, 0.08, 4);

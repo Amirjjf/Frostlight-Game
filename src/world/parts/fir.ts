@@ -1,6 +1,6 @@
 import { FAR, NEAR, template, type Builder } from '../kit/builder';
 import { InstanceSet, type Level } from '../kit/instances';
-import { noise2, smoothstep, type Dice } from '../kit/math';
+import { kept, noise2, seeded, smoothstep, type Dice } from '../kit/math';
 import { ball, lathe, surface, tube } from '../kit/shapes';
 import { SNOW } from '../kit/snow';
 import { FIR, PAINT } from '../palette';
@@ -92,9 +92,10 @@ function clump(b: Builder, x: number, at: number, rx: number, rz: number, height
 }
 
 /** The load of a whole bough: a few heaps of different sizes with green between them. */
-function boughSnow(b: Builder, dice: Dice, count: number, width: number, thick: number, segments: number, rings: number): void {
+function boughSnow(b: Builder, roll: (part: number) => Dice, count: number, width: number, thick: number, segments: number, rings: number): void {
   b.use('snow', SNOW);
   for (let i = 0; i < count; i++) {
+    const dice = roll(i);
     const t = 0.14 + (0.74 * (i + dice.range(0.15, 0.85))) / count;
     // Broad near the trunk, narrow where the bough gives way under its load.
     const body = (1 - 0.62 * t) * dice.range(0.55, 1.15);
@@ -104,6 +105,11 @@ function boughSnow(b: Builder, dice: Dice, count: number, width: number, thick: 
 
 export interface BoughStyle {
   pairs: number;
+  /**
+   * Side twigs of the finest version and the seed of the bough. Versions that share both have their twigs and their
+   * snow in the same places, a coarser one only fewer of them, so that nobody sees a bough change its level.
+   */
+  plan?: { pairs: number; seed: number };
   /** Needle pairs on the longest side twig; short twigs get fewer, so needles keep their size. */
   teeth: number;
   snow: 'pillows' | 'pads' | 'caps' | 'none';
@@ -129,6 +135,8 @@ export function bough(b: Builder, dice: Dice, s: BoughStyle, shade = 1): void {
     b.only(NEAR, () => spray(b, length, width, teeth));
     b.only(FAR, () => spray(b, length, width * 0.9, 1));
   };
+  const { plan } = s, total = plan?.pairs ?? s.pairs;
+  const roll = plan ? (part: number) => seeded(plan.seed * 1009 + part) : () => dice;
   b.use('pine', FIR.mid, shade);
   needles(1, s.lead.width, s.lead.teeth);
   if (s.snow === 'caps' && !s.heaps) {
@@ -136,11 +144,13 @@ export function bough(b: Builder, dice: Dice, s: BoughStyle, shade = 1): void {
     b.at({ y: 0.014 }, () => sprayCap(b, 0.8, s.reach * 0.2, 0.026));
   } else if (s.snow !== 'none') {
     const [segments, rings] = s.snow === 'pillows' ? [10, 4] : s.snow === 'pads' ? [8, 3] : [s.corners ?? 6, 1];
-    b.at({ y: 0.008 }, () => boughSnow(b, dice, s.heaps ?? 5, s.reach * (s.pad ?? 0.24), s.snow === 'pillows' ? 0.032 : 0.036, segments, rings));
+    b.at({ y: 0.008 }, () => boughSnow(b, roll, s.heaps ?? 5, s.reach * (s.pad ?? 0.24), s.snow === 'pillows' ? 0.032 : 0.036, segments, rings));
   }
-  for (let i = 0; i < s.pairs; i++) {
+  for (let i = 0; i < total; i++) {
     for (const side of [-1, 1]) {
-      const t = 0.16 + (0.74 * (i + (side > 0 ? 0.45 : 0))) / s.pairs;
+      if (!kept(i, s.pairs, total, side > 0 ? 0.5 : 0)) continue;
+      const dice = roll(100 + i * 2 + (side > 0 ? 1 : 0));
+      const t = 0.16 + (0.74 * (i + (side > 0 ? 0.45 : 0))) / total;
       const l = s.reach * (1 - 0.68 * t) * dice.range(0.78, 1.18);
       const turn = side * dice.range(0.62, 1.02);
       b.at({ y: droopAt(t), z: t, ry: turn, rx: dice.range(-0.1, 0.32), rz: -side * dice.range(0.02, 0.4) }, () => {
@@ -155,17 +165,19 @@ export function bough(b: Builder, dice: Dice, s: BoughStyle, shade = 1): void {
   }
 }
 
-const FIR_STYLES: Record<'near' | 'mid' | 'far' | 'distant', { tiers: number; around: number; style: BoughStyle }> = {
-  near: { tiers: 17, around: 9, style: { pairs: 8, teeth: 11, snow: 'pads', heaps: 4, load: 0.36, pad: 0.24, reach: 0.42, lead: { width: 0.05, teeth: 26 }, slim: 0.14 } },
-  mid: { tiers: 14, around: 8, style: { pairs: 6, teeth: 5, snow: 'caps', heaps: 4, load: 0.25, pad: 0.24, reach: 0.44, lead: { width: 0.07, teeth: 9 }, slim: 0.18 } },
-  far: { tiers: 12, around: 7, style: { pairs: 3, teeth: 2, snow: 'caps', heaps: 2, load: 0.2, pad: 0.24, reach: 0.5, lead: { width: 0.12, teeth: 4 }, slim: 0.26 } },
-  distant: { tiers: 10, around: 7, style: { pairs: 0, teeth: 2, snow: 'caps', reach: 0.8, lead: { width: 0.4, teeth: 3 }, slim: 0.3 } },
+/** Every level draws the same fir. `share` is the part of its boughs that a coarser one still draws, each a little larger. */
+const FIR_STYLES: Record<'near' | 'mid' | 'far' | 'distant', { share: number; grow: number; style: BoughStyle }> = {
+  near: { share: 1, grow: 1, style: { pairs: 8, teeth: 11, snow: 'pads', heaps: 4, load: 0.36, pad: 0.24, reach: 0.42, lead: { width: 0.05, teeth: 26 }, slim: 0.14 } },
+  mid: { share: 0.8, grow: 1.02, style: { pairs: 5, teeth: 4, snow: 'caps', heaps: 4, load: 0.3, pad: 0.25, reach: 0.43, lead: { width: 0.07, teeth: 8 }, slim: 0.2 } },
+  far: { share: 0.62, grow: 1.05, style: { pairs: 3, teeth: 2, snow: 'caps', heaps: 4, corners: 5, load: 0, pad: 0.33, reach: 0.47, lead: { width: 0.13, teeth: 4 }, slim: 0.3 } },
+  distant: { share: 0.5, grow: 1.08, style: { pairs: 0, teeth: 2, snow: 'caps', heaps: 4, corners: 4, pad: 0.24, reach: 0.8, lead: { width: 0.4, teeth: 3 }, slim: 0.3 } },
 };
 
 /** Fir of height one with layered skirts of drooping boughs. */
-function fir(dice: Dice, level: keyof typeof FIR_STYLES): Builder {
-  const { tiers, around, style } = FIR_STYLES[level];
-  const spread = 0.3;
+function fir(level: keyof typeof FIR_STYLES): Builder {
+  const { share, grow, style } = FIR_STYLES[level], { pairs } = FIR_STYLES.near.style;
+  const spread = 0.3, tiers = 17;
+  let n = 0;
   return template((b) => {
     b.use('pine', BARK);
     lathe(b, [[0.028, -0.03], [0.02, 0.2], [0.006, 0.96]], { segments: 6, grainUp: true });
@@ -175,7 +187,7 @@ function fir(dice: Dice, level: keyof typeof FIR_STYLES): Builder {
     // Inner twigs hide its smooth outline.
     const inner = level === 'near' ? 240 : level === 'mid' ? 110 : level === 'far' ? 40 : 0;
     for (let i = 0; i < inner; i++) {
-      const f = ((i + 0.5) / inner) ** 1.35, a = i * 2.399, r = spread * 0.24 * (1 - f) * 0.92;
+      const dice = seeded(i), f = ((i + 0.5) / inner) ** 1.35, a = i * 2.399, r = spread * 0.24 * (1 - f) * 0.92;
       b.use('pine', dice.chance(0.5) ? FIR.light : FIR.mid, dice.range(0.7, 1.05));
       b.only(NEAR, () => b.at({ x: Math.sin(a) * r, y: 0.1 + 0.78 * f, z: Math.cos(a) * r, ry: a + dice.spread(0.5), rx: dice.range(-0.1, 0.75), rz: dice.spread(0.6) }, () => spray(b, (0.17 - f * 0.09) * dice.range(0.8, 1.2), level === 'near' ? 0.015 : level === 'mid' ? 0.026 : 0.045, level === 'near' ? 11 : level === 'mid' ? 5 : 2)));
     }
@@ -183,14 +195,17 @@ function fir(dice: Dice, level: keyof typeof FIR_STYLES): Builder {
       const f = k / (tiers - 0.35);
       const y = 0.09 + 0.85 * f ** 0.94;
       const reach = spread * (1 - f) ** 0.86 + 0.035;
-      const count = Math.max(5, Math.round(around - f * 4));
+      const count = Math.max(5, Math.round(9 - f * 4));
       const offset = k * 2.4;
       // Every other whorl is shorter and fills the gap behind the long one.
-      const inset = level === 'near' && k % 2 ? 0.78 : 1;
+      const inset = k % 2 ? 0.78 : 1;
       for (let i = 0; i < count; i++) {
+        const id = n++;
+        if (!kept(id, share * 1000, 1000)) continue;
+        const dice = seeded(id + 5000), plan = { pairs, seed: id };
         const a = offset + ((i + dice.spread(0.2)) / count) * Math.PI * 2;
         // Low boughs hang under their load, the crown reaches up.
-        b.at({ y: y + dice.spread(0.012), ry: a, rx: 0.3 - f * 0.85 + dice.spread(0.07), rz: dice.spread(0.14), s: reach * inset * dice.range(0.86, 1.14) }, () => bough(b, dice, style, dice.range(0.9, 1.1)));
+        b.at({ y: y + dice.spread(0.012), ry: a, rx: 0.3 - f * 0.85 + dice.spread(0.07), rz: dice.spread(0.14), s: reach * inset * grow * dice.range(0.86, 1.14) }, () => bough(b, dice, { ...style, plan }, dice.range(0.9, 1.1)));
       }
     }
     b.use('pine', FIR.light);
@@ -199,13 +214,13 @@ function fir(dice: Dice, level: keyof typeof FIR_STYLES): Builder {
 }
 
 /** Firs of one district. Distances are in tree heights, so small potted firs refine as late as they should. */
-export function firSet({ assembly, dice, district }: Site, backdrop = false): InstanceSet {
+export function firSet({ assembly, district }: Site, backdrop = false): InstanceSet {
   const name = backdrop ? 'fir-skyline' : `fir-${district}`;
   return assembly.set(name, () => {
-    const model = (level: keyof typeof FIR_STYLES) => assembly.model(`fir-${level}`, () => fir(dice, level));
+    const model = (level: keyof typeof FIR_STYLES) => assembly.model(`fir-${level}`, () => fir(level));
     const levels: Level[] = backdrop
       ? [{ until: 5, model: model('far') }, { until: Infinity, model: model('distant') }]
-      : [{ until: 2, model: model('near') }, { until: 6, model: model('mid') }, { until: 20, model: model('far') }, { until: Infinity, model: model('distant') }];
+      : [{ until: 2, model: model('near') }, { until: 6, model: model('mid') }, { until: 12, model: model('far') }, { until: Infinity, model: model('distant') }];
     return new InstanceSet(name, district, levels, { relative: true, shadow: !backdrop });
   });
 }
@@ -268,57 +283,49 @@ export function shrubSet({ assembly, dice, district }: Site): InstanceSet {
 /** Length of one garland segment at scale one. */
 export const TWIG = 0.24;
 
-/** Bushy piece of fir garland along Z with berries and a dusting of snow on its upper side. One material. */
-function twig(dice: Dice, level: 0 | 1 | 2 | 3): Builder {
+/** A little snow on a twig in the distance: two sloping leaves. */
+function flake(b: Builder, length: number, width: number, thick: number): void {
+  const a = b.v(0, thick, 0, 0, 1, 0, 0, 0), c = b.v(0, thick * 0.6, length, 0, 1, 0.2, length, 0);
+  const l = b.v(-width, 0, length * 0.5, -0.6, 0.8, 0, 0, width), r = b.v(width, 0, length * 0.5, 0.6, 0.8, 0, 0, width);
+  b.tri(a, l, c);
+  b.tri(a, c, r);
+}
+
+/**
+ * Bushy piece of fir garland along Z with berries and a dusting of snow on its upper side. One material. The shoots
+ * stand in the same places at every level: a coarser one has fewer of them, with fewer and broader needles.
+ */
+function twig(level: 0 | 1 | 2 | 3 | 4): Builder {
   return template((b) => {
-    const h = TWIG / 2;
-    if (level === 3) {
-      // From across the street a few fat tufts give the same ragged outline.
-      for (let i = 0; i < 7; i++) {
-        b.use('pine', i % 3 ? FIR.mid : FIR.light, dice.range(0.75, 1.1));
-        b.at({ z: -h * 1.2 + (TWIG * i) / 6, rz: i * 2.4 }, () => b.at({ y: -0.01, rx: -dice.range(0.4, 0.8) }, () => spike(b, dice.range(0.14, 0.18), 0.055)));
-      }
-      b.use('pine', '#c3cfe2');
-      b.at({ y: 0.055 }, () => clump(b, 0, 0, 0.032, 0.09, 0.02, dice.next() * 9, 5, 1));
-      return;
-    }
-    if (level === 2) {
-      // A thin dark core that vanishes among swept needles on every side.
-      b.use('pine', FIR.deep, 0.7);
-      tube(b, [[0, 0, -h * 1.1], [0, 0, h * 1.1]], 0.024, 3);
-      for (let i = 0; i < 11; i++) {
-        b.use('pine', i % 3 ? FIR.mid : FIR.light, dice.range(0.8, 1.25));
-        b.at({ z: -h + (TWIG * i) / 11, rz: i * 2.4 }, () => b.at({ y: 0.01, rx: -dice.range(0.55, 1.05), ry: dice.spread(0.4) }, () => spike(b, dice.range(0.1, 0.155), 0.021)));
-      }
-      b.use('pine', '#c3cfe2');
-      // Frosted needles instead of a heap, which would repeat along a wreath like a row of beads.
-      for (const [z, roll] of [[-h * 0.9, 0.5], [-h * 0.1, -0.6], [h * 0.5, 0.1]]) b.at({ z, rz: roll }, () => b.at({ y: 0.022, rx: -0.5 }, () => spike(b, 0.12, 0.021)));
-      return;
-    }
+    const h = TWIG / 2, total = 24, every = [1, 1, 2, 3, 6][level];
     b.use('pine', FIR.deep, 0.6);
-    tube(b, [[0, 0, -h * 1.05], [0, 0, h * 1.05]], level ? 0.03 : 0.022, 5);
-    const count = level ? 12 : 22;
-    for (let i = 0; i < count; i++) {
-      const z = -h + (TWIG * (i + dice.next())) / count - 0.02;
+    if (level < 2) tube(b, [[0, 0, -h * 1.05], [0, 0, h * 1.05]], level ? 0.027 : 0.022, 5);
+    else b.at({ rx: Math.PI / 2 }, () => lathe(b, [[0.029, -h * 1.05], [0.029, h * 1.05]], { segments: 3 }));
+    for (let i = 0; i < total; i += every) {
+      const dice = seeded(i + 300), z = -h + (TWIG * (i + dice.next())) / total - 0.02;
       b.at({ z, rz: i * 2.4 + dice.spread(0.3) }, () => b.at({ y: 0.008, rx: -dice.range(0.4, 1.05), rz: dice.spread(0.7), ry: dice.spread(0.25) }, () => {
         b.use('pine', dice.pick([FIR.mid, FIR.light, FIR.mid, FIR.deep]), dice.range(0.85, 1.3));
-        spray(b, dice.range(0.1, 0.165), level ? 0.043 : 0.028, level ? 3 : 8);
+        spray(b, dice.range(0.1, 0.165), [0.028, 0.034, 0.05, 0.062, 0.095][level], [8, 2, 1, 1, 1][level]);
       }));
     }
     b.use('pine', '#c2262f', 1.1);
-    for (let i = 0; i < (level ? 1 : 3); i++) {
-      const a = 0.5 + i * 0.55, z = 0.02 + dice.spread(0.02);
+    for (let i = 0; i < [3, 2, 1, 0, 0][level]; i++) {
+      const a = 0.5 + i * 0.55, z = 0.02 + seeded(i + 60).spread(0.02);
       ball(b, Math.cos(a) * 0.075, Math.sin(a) * 0.055, z + i * 0.012, 0.014, level ? 4 : 7, level ? 2 : 5);
     }
-    b.use('pine', level ? '#b4c1d6' : '#dfe8f6');
-    for (let i = 0; i < (level ? 2 : 5); i++) {
-      const z = -h + (TWIG * i) / (level ? 2 : 5);
-      b.at({ x: dice.spread(0.035), y: 0.062, z, ry: dice.spread(0.9), rx: 0.04 }, () => sprayCap(b, dice.range(0.07, 0.11), dice.range(0.018, 0.03) * (level ? 0.65 : 1), 0.012));
+    b.use('pine', level ? '#cbd6e8' : '#dfe8f6');
+    for (let i = 0; i < 3; i += [1, 1, 1, 2, 2][level]) {
+      const dice = seeded(i + 80), z = -h + (TWIG * (i + dice.spread(0.25))) / 3;
+      b.at({ x: dice.spread(0.035), y: 0.062, z, ry: dice.spread(0.9), rx: 0.04 }, () => {
+        const length = dice.range(0.07, 0.11), width = dice.range(0.018, 0.03);
+        if (level < 2) sprayCap(b, length, width * (level ? 0.9 : 1), 0.012);
+        else flake(b, length, width * 1.05, 0.014);
+      });
     }
   });
 }
 
-export function twigSet({ assembly, dice, district }: Site): InstanceSet {
-  const model = (level: 0 | 1 | 2 | 3) => assembly.model(`twig-${level}`, () => twig(dice, level));
-  return assembly.set(`twig-${district}`, () => new InstanceSet(`twig-${district}`, district, [{ until: 3, model: model(0) }, { until: 8, model: model(1) }, { until: 20, model: model(2) }, { until: 90, model: model(3) }]));
+export function twigSet({ assembly, district }: Site): InstanceSet {
+  const model = (level: 0 | 1 | 2 | 3 | 4) => assembly.model(`twig-${level}`, () => twig(level));
+  return assembly.set(`twig-${district}`, () => new InstanceSet(`twig-${district}`, district, [{ until: 3, model: model(0) }, { until: 8, model: model(1) }, { until: 16, model: model(2) }, { until: 34, model: model(3) }, { until: 90, model: model(4) }]));
 }

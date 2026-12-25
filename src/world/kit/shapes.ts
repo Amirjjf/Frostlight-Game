@@ -46,10 +46,8 @@ export function bar(b: Builder, x0: number, y0: number, x1: number, y1: number, 
     b.v(x - sx * inner, y - sy * inner, z1, -sx * 0.35, -sy * 0.35, 1, u, h + inner), b.v(x - sx * h, y - sy * h, z0, -sx, -sy, 0.25, u, width),
   ];
   const p = row(x0, y0, x0 + y0), q = row(x1, y1, x0 + y0 + l);
-  b.quad(p[1], q[1], q[2], p[2]);
-  b.only(NEAR, () => {
-    for (const i of [0, 2]) b.quad(p[i], q[i], q[i + 1], p[i + 1]);
-  });
+  // Whole in the distance as well: without its sides a bar loses half its width, and windows change when they come near.
+  for (let i = 0; i < 3; i++) b.quad(p[i], q[i], q[i + 1], p[i + 1]);
 }
 
 /** Raised block on a wall in the XY plane, chamfered towards the front, without a back: ten triangles. */
@@ -339,7 +337,7 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
     }
     return;
   }
-  let previous: number[] | null = null;
+  let previous: number[] | null = null, lastRadius = 1;
   const circle = Array.from({ length: segments + 1 }, (_, k) => {
     const angle = from + ((to - from) * k) / segments;
     return { angle, s: Math.sin(angle), c: Math.cos(angle) };
@@ -352,11 +350,13 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
       ring.push(b.v(s * r, row.y, c * r * oval, s * row.nr, row.ny, (c * row.nr) / oval, grainUp ? row.v : around, grainUp ? around : row.v));
     }
     if (previous && row.joined) {
-      const low = previous;
+      const low = previous, flat = !lastRadius;
       const band = (step: number) => {
         for (let k = 0; k < segments; k += step) {
           const m = Math.min(segments, k + step);
-          b.quad(low[k], low[m], ring[m], ring[k]);
+          // Rows without radius are a single point and need one triangle instead of two.
+          if (!flat) b.tri(low[k], low[m], ring[m]);
+          if (row.r) b.tri(low[k], ring[m], ring[k]);
         }
       };
       if (segments < 7) band(1);
@@ -366,6 +366,7 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
       }
     }
     previous = ring;
+    lastRadius = row.r;
   }
 }
 
@@ -513,8 +514,8 @@ export function surface(
     uv?: (i: number, j: number) => Point2;
     /** First and last column coincide. */
     wrap?: boolean;
-    /** Every second grid line is enough in the distance. */
-    coarse?: boolean;
+    /** Every second grid line is enough in the distance, and those named here, by column and row. */
+    coarse?: boolean | readonly [columns: (i: number) => boolean, rows: (j: number) => boolean];
   } = {},
 ): void {
   const at = new Float64Array(columns * rows * 3);
@@ -538,6 +539,7 @@ export function surface(
     for (let i = 1; i < columns; i++) us[i] = us[i - 1] + gap(middle + i, middle + i - 1);
     for (let j = 1; j < rows; j++) vs[j] = vs[j - 1] + gap(j * columns + centre, (j - 1) * columns + centre);
   }
+  const same = (p: number, q: number) => at[p * 3] === at[q * 3] && at[p * 3 + 1] === at[q * 3 + 1] && at[p * 3 + 2] === at[q * 3 + 2];
   const ids = new Int32Array(columns * rows).fill(-1);
   const vertex = (i: number, j: number) => {
     const slot = j * columns + i;
@@ -561,17 +563,23 @@ export function surface(
     );
     return ids[slot];
   };
-  const cells = (step: number) => {
-    for (let j = 0; j < rows - 1; j += step) {
-      const n = Math.min(rows - 1, j + step);
-      for (let i = 0; i < columns - 1; i += step) {
+  const lines = (count: number, keep?: (i: number) => boolean) => Array.from({ length: count }, (_, i) => i).filter((i) => !keep || i % 2 === 0 || i === count - 1 || keep(i));
+  const cells = (is: readonly number[], js: readonly number[]) => {
+    for (let q = 0; q < js.length - 1; q++) {
+      const j = js[q], n = js[q + 1];
+      for (let p = 0; p < is.length - 1; p++) {
+        const i = is[p], m = is[p + 1];
         if (options.skip?.(i, j)) continue;
-        const m = Math.min(columns - 1, i + step);
-        b.quad(vertex(i, j), vertex(m, j), vertex(m, n), vertex(i, n));
+        // Domes and heaps end in rows that collapse into one point.
+        const a = vertex(i, j), c = vertex(m, n);
+        if (!same(j * columns + i, j * columns + m)) b.tri(a, vertex(m, j), c);
+        if (!same(n * columns + m, n * columns + i)) b.tri(a, c, vertex(i, n));
       }
     }
   };
-  if (!options.coarse) return cells(1);
-  b.only(NEAR, () => cells(1));
-  b.only(FAR, () => cells(2));
+  const { coarse } = options;
+  if (!coarse) return cells(lines(columns), lines(rows));
+  b.only(NEAR, () => cells(lines(columns), lines(rows)));
+  const [i2, j2] = coarse === true ? [() => false, () => false] : coarse;
+  b.only(FAR, () => cells(lines(columns, i2), lines(rows, j2)));
 }
