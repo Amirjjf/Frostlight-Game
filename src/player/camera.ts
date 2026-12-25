@@ -41,6 +41,21 @@ const WHISKER_REACH = 0.68;
 const LOOK_AHEAD = 1.2;
 const LOOK_DROP = 0.3;
 const LOOK_HEIGHT = 1.48;
+/**
+ * Over a hop the picture stays at the height Pip jumped from, rising with only this share of the jump, so that
+ * the ground stays in it. Higher than `HOP_ROOM` metres the camera goes up with them all the way.
+ */
+const HOP_SHARE = 0.12;
+const HOP_ROOM = 1.3;
+/**
+ * Falling below where they stood, the camera aims this many seconds ahead of Pip, which makes up most of its
+ * own lag. It never trails above them by more than `FALL_LAG` metres.
+ */
+const FALL_LEAD = 0.14;
+const FALL_LAG = 0.2;
+/** Metres a second the camera may still be sinking as Pip lands: it comes to rest softly, with no bob. */
+const SETTLE_SPEED = 1;
+const HEIGHT_FREQUENCY = 13;
 /** Pip is gone when the lens is this close to their body or hat, and solid again this far from it. */
 const FADE_GONE = 0.35;
 const FADE_SOLID = 1.05;
@@ -169,6 +184,9 @@ export class FollowCamera implements CameraRig {
   private reducedMotion = false;
   private initialized = false;
   private lastTeleport = -1;
+  private airborne = false;
+  /** The height Pip last stood at. */
+  private floor = 0;
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -204,6 +222,8 @@ export class FollowCamera implements CameraRig {
     this.y.snap(this.player.position.y);
     this.z.snap(this.player.position.z);
     this.fov.snap(this.defaultFov);
+    this.airborne = false;
+    this.floor = this.player.position.y;
     this.initialized = true;
     this.place(0);
   }
@@ -216,9 +236,30 @@ export class FollowCamera implements CameraRig {
     }
     const position = this.player.position;
     this.x.update(position.x, 15, dt);
-    this.y.update(position.y, 13, dt);
+    this.follow(dt);
     this.z.update(position.z, 15, dt);
     this.place(dt);
+  }
+
+  /** Height. A hop happens within the picture; a fall the camera keeps up with. */
+  private follow(dt: number): void {
+    const { position, motion } = this.player;
+    if (motion.grounded) this.floor = position.y;
+    const rise = position.y - this.floor;
+    // A little below is only the rounding of a landing.
+    const falling = !motion.grounded && motion.verticalSpeed < 0 && rise < -0.1;
+    const target = rise > 0
+      ? this.floor + rise * HOP_SHARE + Math.max(0, rise - HOP_ROOM) * (1 - HOP_SHARE)
+      : position.y + (falling ? motion.verticalSpeed * FALL_LEAD : 0);
+    this.y.update(target, HEIGHT_FREQUENCY, dt);
+    const behind = this.y.value > position.y + FALL_LAG;
+    if (behind) this.y.value = position.y + FALL_LAG;
+    if (behind || (this.airborne && motion.grounded)) {
+      // No faster than a critically damped spring can stop from here, so it never dips and bobs back.
+      const soft = Math.min(SETTLE_SPEED, HEIGHT_FREQUENCY * Math.max(0, this.y.value - position.y));
+      this.y.velocity = Math.max(this.y.velocity, -soft);
+    }
+    this.airborne = !motion.grounded;
   }
 
   /** `dt` of 0 puts everything where it belongs at once. */

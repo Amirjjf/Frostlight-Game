@@ -22,15 +22,18 @@ export async function createContext(world: WorldBuild) {
   const physics = await createPhysics();
   physics.addColliders(world.colliders);
   const materials = new WinterMaterials();
+  /** Set `square` to light it, as the story or a load would. */
+  const restoration = { square: 0 };
   const context = {
     scene: new Scene(),
     camera: new PerspectiveCamera(50, 16 / 9, 0.1, 600),
     events: createEventBus(),
     materials,
+    lights: { getRestoration: (district: string) => (district === 'square' ? restoration.square : 1) },
     physics,
     random: createRandom(1224),
   } as unknown as GameContext & { physics: typeof physics };
-  return context;
+  return Object.assign(context, { restoration });
 }
 
 export const noInteractions = { add: () => () => {}, update() {}, dispose() {} };

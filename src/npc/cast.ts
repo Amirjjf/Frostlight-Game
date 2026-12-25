@@ -1,14 +1,23 @@
 /**
- * The seven snowfolk of Gingerbread Row and Star Square: looks, temper and daily round. Places come from the
- * world's spots and paths where it has them; the rest are chosen on open ground (tests check every route).
+ * The snowfolk of Gingerbread Row and Star Square: looks, temper and daily round. Places come from the world's
+ * spots and paths where it has them; the rest are chosen on open ground (tests check every route).
  */
 import type { Gesture, Mood, SnowfolkLook, Vec3, WorldBuild } from '../contracts';
+import type { Speech } from '../quests/lines';
 import type { FolkConfig, Task } from './folk';
+import { hut, neighbours } from './neighbours';
 import { headingTo, type Obstacles, type Point } from './steering';
 
 export interface CastMember extends FolkConfig {
   name: string;
   look: SnowfolkLook;
+  /** What they say, for those the story's own lines do not know. */
+  lines?: readonly Speech[];
+  /**
+   * Only about once the square has its light back, and this is the way they walk in. The last point is their
+   * place, or, for those who sit, the spot they sit down from.
+   */
+  arrives?: readonly Point[];
 }
 
 /** The little snowman the children are building. */
@@ -252,6 +261,10 @@ function stroller(places: Places): CastMember {
     return [go(...via, stop), stand(5, 8, { heading: facing, look, gestures: ['think', 'nod'], mood: 'curious' })];
   };
   const home = at(0.4, 68.5);
+  // Now and then up to the square, for chestnuts and a look at the tree.
+  const { counter } = hut(places.spots);
+  const stall = at(counter.x, counter.z);
+  const north = [at(-0.7, 58.5), at(0, 50), at(0, 47.4), at(-0.4, 42), at(0.3, 37), at(-0.6, 31), at(-1.2, 27), at(-1.2, 24.1), at(-3.6, 24.1), at(-7, 23.2)];
   return {
     id: 'stroller',
     name: 'Mr. Thimble',
@@ -272,10 +285,14 @@ function stroller(places: Places): CastMember {
       go(at(-3, 81.5), at(-0.9, 80.3)),
       stand(3, 4, { heading: toward(at(-0.9, 80.3), at(0.85, 79.7)), gestures: ['wave'], mood: 'happy' }),
       go(at(-0.6, 75), home),
+      stand(3, 5, { heading: Math.PI, look: [0, 12, 0], gestures: ['think'], mood: 'curious' }),
+      go(...north, stall),
+      stand(35, 50, { heading: counter.facing, gestures: ['nod', 'talk', 'think'], mood: 'happy' }),
+      go(...north.slice().reverse(), home),
     ],
   };
 }
 
 export function cast(places: Places, colliders: WorldBuild['colliders'], obstacles: Obstacles): CastMember[] {
-  return [baker(), lamplighter(places, colliders, obstacles), mayor(), pim(), dot(), cocoa(), stroller(places)];
+  return [baker(), lamplighter(places, colliders, obstacles), mayor(), pim(), dot(), cocoa(), stroller(places), ...neighbours(places.spots)];
 }
