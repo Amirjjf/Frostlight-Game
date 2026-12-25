@@ -90,14 +90,20 @@ export function anchorsOf(s: HouseSpec): HouseAnchors {
 function crooked(s: HouseSpec, a: HouseAnchors): Warp {
   const lean = s.lean ?? 0.012;
   const phase = s.seed * 1.7;
+  const leanX = Math.sin(phase), leanZ = Math.cos(phase * 1.3);
   const ridgeAlongZ = s.front === 'gable';
+  const rise = a.top - a.eaves, halfDepth = s.depth / 2, spanWidth = s.width / 2 + 0.3;
   return (p) => {
     const y = Math.max(0, p.y);
-    const up = Math.max(0, (y - a.eaves) / (a.top - a.eaves));
-    const span = ridgeAlongZ ? (p.z + s.depth / 2) / (s.depth / 2 + 0.6) : p.x / (s.width / 2 + 0.3);
-    p.y -= up * 0.28 * Math.max(0, 1 - span * span);
-    p.x += lean * y * Math.sin(phase) + Math.sin(y * 0.55 + phase) * 0.03 * Math.min(1, y / 2);
-    p.z += lean * 0.7 * y * Math.cos(phase * 1.3) + Math.sin(p.x * 0.6 + phase) * 0.025 * Math.min(1, y / 2);
+    if (y === 0) return;
+    if (y > a.eaves) {
+      const up = (y - a.eaves) / rise;
+      const span = ridgeAlongZ ? (p.z + halfDepth) / (halfDepth + 0.6) : p.x / spanWidth;
+      p.y -= up * 0.28 * Math.max(0, 1 - span * span);
+    }
+    const low = Math.min(1, y / 2);
+    p.x += lean * y * leanX + Math.sin(y * 0.55 + phase) * 0.03 * low;
+    p.z += lean * 0.7 * y * leanZ + Math.sin(p.x * 0.6 + phase) * 0.025 * low;
   };
 }
 

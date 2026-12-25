@@ -1,8 +1,9 @@
-import { Box3, Group, Mesh, type BufferGeometry } from 'three';
+import { Box3, Group, Mesh, Vector3, type BufferGeometry } from 'three';
 import type { DistrictId, MaterialLibrary, Vec3 } from '../../contracts';
 import { BoxLevels } from './boxLevels';
-import { Builder, castCoarseShadow, isLit, type MatKey } from './builder';
+import { Builder, castCoarseShadow, isLit, type MatKey, type ShadeBuffer } from './builder';
 import { ContactMap } from './contact';
+import type { DetailBake } from './detailBake';
 import { resolveMaterial, type InstanceSet } from './instances';
 import { OcclusionGrid } from './occlusion';
 
@@ -51,7 +52,11 @@ export class Assembly {
     return found;
   }
 
-  finish(materials: MaterialLibrary, region: { min: Vec3; max: Vec3 }): Group {
+  finish(
+    materials: MaterialLibrary,
+    region: { min: Vec3; max: Vec3 },
+    menu?: { eye: Vec3; sway: number; detail: DetailBake },
+  ): Group {
     const grid = new OcclusionGrid(region.min, region.max);
     const contact = new ContactMap(region.min, region.max);
     const root = new Group();
@@ -64,6 +69,7 @@ export class Assembly {
     }
     for (const [x, z, radius, strength] of this.shades) contact.disc(x, z, radius, strength);
     contact.soften();
+    const eye = menu && new Vector3(...menu.eye);
     for (const [name, { builder, district, reach }] of this.chunks) {
       const near = new Group(), far = new Group(), minor: Mesh[] = [];
       const bounds = new Box3();
@@ -75,16 +81,44 @@ export class Assembly {
         group.add(mesh);
         return mesh;
       };
+      const meshes = [];
       for (const [key, buffer] of builder.buffers) {
         if (buffer.vertices === 0) continue;
-        if (!isLit(key)) {
-          grid.apply(buffer);
-          contact.apply(buffer, GROUND.has(key));
-        }
         const layered = !builder.backdrop && buffer.indices > 0 && buffer.farIndices > 0;
         const geometry = buffer.toGeometry(!isLit(key), layered);
-        geometry.computeBoundingBox();
         bounds.union(geometry.boundingBox!);
+        meshes.push({ key, buffer, geometry, layered });
+      }
+      // The title camera can only sway within this distance. Its far meshes use the same
+      // indices, attributes and shadow casters as a fully baked scene.
+      const distant = menu && eye && !builder.backdrop && name !== 'outer' && bounds.distanceToPoint(eye) > reach + menu.sway;
+      for (const { key, buffer, geometry, layered } of meshes) {
+        if (!isLit(key)) {
+          const ground = GROUND.has(key);
+          const color = geometry.getAttribute('color');
+          // Keep the final attribute arrays for background shading, so the build buffers
+          // and their spare capacity can be released as soon as the meshes are made.
+          const vertices = buffer.vertices;
+          const shade: ShadeBuffer = {
+            pos: geometry.getAttribute('position').array as Float32Array,
+            nor: geometry.getAttribute('normal').array as Float32Array,
+            col: color.array as Float32Array,
+            vertices,
+          };
+          const bake = (from: number, to: number, mask?: Uint8Array, selected = 1) => {
+            grid.apply(shade, 1, from, to, mask, selected);
+            contact.apply(shade, ground, from, to, mask, selected);
+          };
+          if (distant) {
+            const coarse = new Uint8Array(vertices);
+            for (let i = 0; i < buffer.farIndices; i++) coarse[buffer.far[i]] = 1;
+            bake(0, vertices, coarse);
+            menu.detail.add(vertices, (from, to) => {
+              bake(from, to, coarse, 0);
+              if (to === vertices) color.needsUpdate = true;
+            });
+          } else bake(0, vertices);
+        }
         if (buffer.indices) {
           const mesh = put(near, key, geometry);
           if (layered && mesh.castShadow) castCoarseShadow(mesh, buffer);

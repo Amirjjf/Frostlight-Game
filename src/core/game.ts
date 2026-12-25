@@ -13,6 +13,7 @@ import { createQuests } from '../quests';
 import { createLights, createMaterials, createRenderer, createView } from '../render';
 import { gameStore, loadSave } from '../state';
 import { buildWorld } from '../world';
+import { DetailBake } from '../world/kit/detailBake';
 import { createEventBus } from './events';
 import { createInteractions } from './interactions';
 import { createFrameMeter } from './meter';
@@ -42,6 +43,7 @@ export interface GameDebug extends DebugApi {
 export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   mark('begin');
   const params = new URLSearchParams(location.search);
+  const detailBake = params.has('view') || params.has('play') || params.has('lookdev') ? undefined : new DetailBake();
   const settings = gameStore.getState().settings;
   const quality = (params.get('quality') as QualityLevel | null) ?? settings.quality;
   const random = createRandom(Number(params.get('seed') ?? DEFAULT_SEED));
@@ -52,24 +54,29 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const renderer = createRenderer(canvas, quality);
   const materials = createMaterials(renderer, quality);
   const lights = createLights(scene, camera, quality);
-  const physics = await createPhysics();
-  mark('physics');
-  const context: GameContext = { scene, camera, renderer, events, materials, lights, physics, quality, random };
   mark('foundation');
-
-  // World building blocks the page, so let the loading screen paint first.
-  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
   const lamps: LampDesc[] = [];
-  const world = await buildWorld({
-    materials, quality, random,
-    lights: {
-      addLamp(lamp) { lights.addLamp(lamp); lamps.push(lamp); },
-      setRestoration: lights.setRestoration.bind(lights),
-      getRestoration: lights.getRestoration.bind(lights),
-      update: lights.update.bind(lights),
-      dispose: lights.dispose.bind(lights),
-    },
-  });
+  const [physics, world] = await Promise.all([
+    createPhysics().then((physics) => { mark('physics'); return physics; }),
+    // Let the loading screen paint and the render module queue the warmup.
+    // World construction can run while Rapier's WASM initializes.
+    new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve))).then(async () => {
+      mark('world-begin');
+      const world = await buildWorld({
+        materials, quality, random,
+        lights: {
+          addLamp(lamp) { lights.addLamp(lamp); lamps.push(lamp); },
+          setRestoration: lights.setRestoration.bind(lights),
+          getRestoration: lights.getRestoration.bind(lights),
+          update: lights.update.bind(lights),
+          dispose: lights.dispose.bind(lights),
+        },
+      }, detailBake);
+      mark('world-built');
+      return world;
+    }),
+  ]);
+  const context: GameContext = { scene, camera, renderer, events, materials, lights, physics, quality, random };
   scene.add(world.root);
   // Rooms stand apart from the city, hidden until Pip is inside one.
   for (const room of world.interiors.values()) scene.add(room.root);
@@ -206,6 +213,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   resize();
 
   let last = performance.now();
+  let pendingStart: boolean | undefined;
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     last = now;
@@ -228,7 +236,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     world.update(dt, time);
     if (!freeCamera) {
       if (fixedView !== null) aim(fixedView, 0);
-      else if (phase === 'menu') aim('menu', gameStore.getState().settings.reducedMotion ? 0 : time);
+      else if (phase === 'menu' || pendingStart !== undefined) aim('menu', gameStore.getState().settings.reducedMotion ? 0 : time);
     }
     audio.update(dt, time);
     view.render(dt);
@@ -246,15 +254,26 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     events.emit('quality:changed', { quality: level });
   };
 
+  const start = (fresh: boolean) => {
+    const save = fresh ? gameStore.getState().resetSave() : gameStore.getState().save;
+    pip.setLook(save.look);
+    places.reset();
+    spawn(fresh ? undefined : save.position);
+    setPhase('playing');
+    canvas.focus();
+  };
+  // Keep the existing loading artwork available if the player starts while detail is baking.
+  const ui = detailBake?.pending ? document.getElementById('ui') : null;
+  const loading = ui?.querySelector('.fl-loading')?.cloneNode(true);
   const handle: GameHandle = {
     events,
     start(fresh) {
-      const save = fresh ? gameStore.getState().resetSave() : gameStore.getState().save;
-      pip.setLook(save.look);
-      places.reset();
-      spawn(fresh ? undefined : save.position);
-      setPhase('playing');
-      canvas.focus();
+      if (pendingStart !== undefined) return;
+      if (detailBake?.pending) {
+        pendingStart = fresh;
+        if (loading) ui?.append(loading);
+        setPhase('loading');
+      } else start(fresh);
     },
     pause: () => gameStore.getState().phase === 'playing' && setPhase('paused'),
     resume: () => gameStore.getState().phase === 'paused' && setPhase('playing'),
@@ -284,23 +303,35 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   if (params.has('play') && fixedView === null) handle.start(false);
   else setPhase(fixedView === null ? 'menu' : 'playing');
   renderer.setAnimationLoop(frame);
-  const ready = new Promise<void>((resolve) => {
-    let left = 3;
-    const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : (mark('ready'), resolve()));
-    tick();
-  });
+  const ready = (async () => {
+    await detailBake?.run();
+    if (detailBake) mark('world-detail');
+    if (pendingStart !== undefined) {
+      const fresh = pendingStart;
+      pendingStart = undefined;
+      if (loading) ui?.removeChild(loading);
+      start(fresh);
+    }
+    await new Promise<void>((resolve) => {
+      let left = 3;
+      const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : (mark('ready'), resolve()));
+      tick();
+    });
+  })();
 
   const debug: GameDebug = {
     ready,
     views: () => [...views.keys()],
     showView(name) {
       if (!views.has(name)) throw new Error(`Unknown view ${name}`);
+      detailBake?.finish();
       fixedView = name;
       freeCamera = false;
       visit(name);
       setPhase('playing');
     },
     setCamera(position, target, fov = 50) {
+      detailBake?.finish();
       freeCamera = true;
       thrower.stop();
       rig.setEnabled(false);
@@ -310,6 +341,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       camera.updateProjectionMatrix();
     },
     teleport(position, heading) {
+      detailBake?.finish();
       fixedView = null;
       freeCamera = false;
       places.cancel();

@@ -340,11 +340,13 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
     return;
   }
   let previous: number[] | null = null;
+  const circle = Array.from({ length: segments + 1 }, (_, k) => {
+    const angle = from + ((to - from) * k) / segments;
+    return { angle, s: Math.sin(angle), c: Math.cos(angle) };
+  });
   for (const row of rows) {
     const ring: number[] = [];
-    for (let k = 0; k <= segments; k++) {
-      const angle = from + ((to - from) * k) / segments;
-      const s = Math.sin(angle), c = Math.cos(angle);
+    for (const { angle, s, c } of circle) {
       const r = row.r * (shape ? shape(angle, row.y) : 1);
       const around = angle * Math.max(row.r, 0.05);
       ring.push(b.v(s * r, row.y, c * r * oval, s * row.nr, row.ny, (c * row.nr) / oval, grainUp ? row.v : around, grainUp ? around : row.v));

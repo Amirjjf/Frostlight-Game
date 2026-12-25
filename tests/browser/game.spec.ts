@@ -257,6 +257,8 @@ test('finishes the mayor briefing and continues with the chapter unlocked after 
   await menu(page).getByRole('button', { name: 'Continue' }).click();
   await expect(menu(page)).toBeHidden();
   expect(await progress()).toEqual(unlocked);
+  // Continue may still wait on the loading screen for the last details of the city.
+  await page.evaluate(() => window.__frost!.ready);
   await page.keyboard.press('j');
   await expect(page.getByRole('button', { name: /The Missing Parcels.*waiting for you/ })).toBeVisible();
 });
