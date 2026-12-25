@@ -9,7 +9,7 @@ import {
 } from './ballistics';
 import { ActivityProps } from './props';
 import { SnowballEffects } from './snowballEffects';
-import { SnowBatch, snowClump } from './snowballMeshes';
+import { packedBall, SnowBatch } from './snowballMeshes';
 
 const POOL_SIZE = 12;
 const GUIDE_SIZE = 22;
@@ -69,8 +69,8 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
     return contact;
   };
   const flight = new SnowballFlight(POOL_SIZE, targets, cast, impact);
-  const balls = new SnowBatch(props, 'Packed snowballs', POOL_SIZE + 1, props.geometry(snowClump(SNOWBALL_RADIUS, 20)),
-    context.materials.surface('snow'));
+  const balls = new SnowBatch(props, 'Packed snowballs', POOL_SIZE * 2 + 1, props.geometry(packedBall(SNOWBALL_RADIUS)),
+    effects.packed);
   balls.mesh.receiveShadow = true;
   const arc = new SnowBatch(props, 'Throw preview', GUIDE_SIZE, props.geometry(new SphereGeometry(1, 7, 5)),
     props.material(new MeshBasicMaterial({ color: '#e8dabe', transparent: true, opacity: 0.36, depthWrite: false })));
@@ -304,9 +304,9 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
         }
         balls.add(ball.position, tumble.rotation, 1, 1, 1);
       }
+      effects.draw(reduced, balls);
       balls.upload();
       arc.upload();
-      effects.draw(reduced);
     },
     dispose() {
       if (disposed) return;

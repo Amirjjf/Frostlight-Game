@@ -134,7 +134,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       shots.position = hit.position;
     },
   });
-  const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight, scene);
+  const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight);
 
   const setPhase = (phase: Phase) => {
     gameStore.setState({ phase });

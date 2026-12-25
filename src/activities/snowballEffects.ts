@@ -1,20 +1,28 @@
-import {
-  DynamicDrawUsage, InstancedBufferAttribute, MeshStandardMaterial, Object3D, PlaneGeometry, Quaternion, Vector3,
-} from 'three';
+import { Object3D, PlaneGeometry, Quaternion, Uniform, Vector3 } from 'three';
+import { makeMaterial } from '../character/material';
 import type { WorldBuild } from '../contracts';
 import { createRandom } from '../core/random';
 import type { ActivityContext } from './activity';
 import { SNOWBALL_RADIUS, type SnowballTarget } from './ballistics';
 import type { ActivityProps } from './props';
-import { contactShape, SnowBatch, snowClump } from './snowballMeshes';
+import { craterMaterial, grainMaterial, groundSnow, LOOSE_GRAVITY, packedMaterial, powderMaterial, splashMaterial } from './snowballMaterials';
+import { crumb, reliefSheet, SnowBatch } from './snowballMeshes';
+import { GLANCE_ORIGIN, Relief, RELIEF_SPAN, reliefTexture, SPLASH_DEPTH } from './snowballRelief';
 
 const PATCHES = 32;
-const CRUMBS = 256;
-const PUFFS = 72;
+const GRAINS = 1024;
+/** Snow on snowfolk is lit like their bodies. It lasts under a second, so a few are plenty. */
+const WORN = 8;
+const CRUMBS = 384;
+const PUFFS = 128;
 const UP = new Vector3(0, 1, 0);
 const EAST = new Vector3(1, 0, 0);
 const IDENTITY = new Quaternion();
-const FADE = 6;
+/** Seconds a patch on a wall takes to wear off at the end. */
+const FADE = 7;
+/** Seconds in which the ball is still seen, pressed flat against what it hit. */
+const SQUASH = 0.012;
+const NEVER = 1e6;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
 
@@ -26,120 +34,132 @@ export function snowSurfaceNormal(out: Vector3, height: Ground['groundHeight'], 
   return out.set(height(x - d, z) - height(x + d, z), d * 2, height(x, z - d) - height(x, z + d)).normalize();
 }
 
-function powderMaterial(props: ActivityProps) {
-  const material = props.material(new MeshStandardMaterial({
-    color: '#c9d8f1', roughness: 1, transparent: true, depthWrite: false,
-  }));
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = /* glsl */ `
-      attribute float strength;
-      varying vec2 powderUv;
-      varying float powderAlpha;
-    ` + shader.vertexShader.replace('#include <beginnormal_vertex>', /* glsl */ `
-      #include <beginnormal_vertex>
-      objectNormal = vec3(0.13, 0.95, 0.29);
-    `).replace('#include <project_vertex>', /* glsl */ `
-      vec4 mvPosition = modelViewMatrix * instanceMatrix[3];
-      mvPosition.xy += transformed.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
-      gl_Position = projectionMatrix * mvPosition;
-      powderUv = uv * 2.0 - 1.0;
-      powderAlpha = strength;
-    `);
-    shader.fragmentShader = /* glsl */ `
-      varying vec2 powderUv;
-      varying float powderAlpha;
-    ` + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
-      #include <color_fragment>
-      vec2 p = powderUv;
-      float r = dot(p, p);
-      float billow = sin(p.x * 15.0 + p.y * 8.0) * sin(p.y * 13.0 - p.x * 6.0);
-      float cloud = max(0.0, 1.0 - r * (1.0 + 0.21 * billow));
-      diffuseColor.a *= powderAlpha * cloud * cloud * (0.83 + billow * 0.17);
-    `).replace('#include <opaque_fragment>', /* glsl */ `
-      float lit = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-      outgoingLight = min(vec3(0.95), mix(outgoingLight, lit * vec3(0.89, 0.97, 1.14), 0.64));
-      #include <opaque_fragment>
-    `);
-  };
-  return material;
-}
-
-function rimMaterial(context: ActivityContext, props: ActivityProps) {
-  const snow = context.materials.surface('snowPacked', { color: '#eef3fb', vertexColors: true });
-  const material = props.material(snow.clone());
-  material.name = 'Snow impact rim';
-  material.transparent = true;
-  material.depthWrite = false;
-  material.polygonOffset = true;
-  material.polygonOffsetFactor = -1;
-  material.customProgramCacheKey = () => snow.customProgramCacheKey() + '/impact-rim';
-  material.onBeforeCompile = (shader, renderer) => {
-    snow.onBeforeCompile.call(material, shader, renderer);
-    shader.vertexShader = 'attribute float rimOpacity; varying float rimAlpha;\n' + shader.vertexShader.replace(
-      '#include <color_vertex>', '#include <color_vertex>\n rimAlpha = rimOpacity;');
-    shader.fragmentShader = 'varying float rimAlpha;\n' + shader.fragmentShader.replace(
-      '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= rimAlpha;');
-  };
-  return material;
+/** Seconds until something thrown at `rise` metres a second has dropped by `drop` metres. */
+export function landingTime(drop: number, rise: number, drag: number) {
+  if (drop <= 0 && rise <= 0) return 0;
+  const g = LOOSE_GRAVITY, limit = g / drag;
+  let t = (rise + Math.sqrt(Math.max(0, rise * rise + 2 * g * drop))) / g + 0.01;
+  for (let i = 0; i < 7; i++) {
+    const left = Math.exp(-drag * t);
+    const y = drop + (rise + limit) * (1 - left) / drag - limit * t;
+    const speed = (rise + limit) * left - limit;
+    if (speed > -0.01) t += 0.1;
+    else t = Math.max(0, t - y / speed);
+  }
+  return t;
 }
 
 const newPatch = () => ({
   age: Infinity, life: 0, surface: 'wall' as Surface, anchor: undefined as Object3D | undefined,
   point: new Vector3(), local: new Vector3(), orientation: new Quaternion(), localRotation: new Quaternion(),
-  x: 0, y: 0, z: 0, sheds: 0,
+  /** Where the ball struck: the middle of the relief lies further on after a glancing hit. */
+  struck: new Vector3(), cell: 0, scale: 1, depth: 0, bend: 0, mirror: 1, sheds: 0,
 });
-const newCrumb = () => ({
-  age: Infinity, life: 0, size: 0, floor: 0, settled: false, airborne: true,
-  point: new Vector3(), velocity: new Vector3(), rotation: new Quaternion(), spin: new Quaternion(),
-});
-const newPuff = () => ({
-  age: Infinity, life: 0, size: 0, density: 0, spread: 0,
-  point: new Vector3(), velocity: new Vector3(),
-});
+
+/**
+ * Snow in the air. Each particle is written once, when it is thrown, and the shader follows its
+ * flight from there, so hundreds of them take no time in `update`.
+ */
+class Spray {
+  readonly batch: SnowBatch;
+  private readonly launch;
+  private readonly fall;
+  private cursor = 0;
+  private used = 0;
+  private dirty = false;
+
+  constructor(batch: SnowBatch) {
+    this.batch = batch;
+    this.launch = batch.extra('launch');
+    this.fall = batch.extra('fall');
+  }
+
+  throw(at: Vector3, turn: Quaternion, x: number, y: number, z: number, speed: Vector3, birth: number,
+    drag: number, a: number, life: number, b: number) {
+    const index = this.cursor;
+    this.cursor = (index + 1) % this.batch.capacity;
+    this.used = Math.max(this.used, index + 1);
+    this.batch.set(index, at, turn, x, y, z);
+    this.launch.setXYZW(index, speed.x, speed.y, speed.z, birth);
+    this.fall.setXYZW(index, drag, a, life, b);
+    this.dirty = true;
+  }
+
+  draw() {
+    this.batch.mesh.count = this.used;
+    this.batch.mesh.visible = this.used > 0;
+    if (this.dirty) this.batch.upload();
+    this.dirty = false;
+  }
+
+  clear() {
+    this.cursor = this.used = 0;
+    this.dirty = false;
+    this.batch.clear();
+  }
+}
 
 export class SnowballEffects {
   private readonly patches = Array.from({ length: PATCHES }, newPatch);
-  private readonly crumbs = Array.from({ length: CRUMBS }, newCrumb);
-  private readonly puffs = Array.from({ length: PUFFS }, newPuff);
-  private readonly patchBatch;
-  private readonly dentBatch;
-  private readonly crumbBatch;
-  private readonly puffBatch;
-  private readonly strength = new InstancedBufferAttribute(new Float32Array(PUFFS), 1).setUsage(DynamicDrawUsage);
-  private readonly point = new Vector3();
-  private readonly spray = new Vector3();
+  private readonly splashes: SnowBatch;
+  private readonly worn: SnowBatch;
+  private readonly craters: SnowBatch;
+  private readonly grains: Spray;
+  /** Grains that burst or fall from somebody. */
+  private readonly crumbs: Spray;
+  /** Which of the two is being thrown now. */
+  private loose: Spray;
+  private readonly powder: Spray;
+  private readonly lie;
+  private readonly body;
+  /** For the ball in the mitten and in flight. */
+  readonly packed;
+  private readonly relief = reliefTexture();
+  private readonly clock = new Uniform(0);
+  /** When the last thing thrown has come to its end. */
+  private quiet = 0;
+  private readonly at = new Vector3();
+  private readonly start = new Vector3();
+  private readonly speed = new Vector3();
+  private readonly end = new Vector3();
   private readonly tangent = new Vector3();
   private readonly across = new Vector3();
-  private readonly groundNormal = new Vector3();
+  private readonly out = new Vector3();
   private readonly slide = new Vector3();
   private readonly twist = new Quaternion();
   private readonly rotation = new Quaternion();
-  private readonly spinAxis = new Vector3();
+  private readonly axis = new Vector3();
   private readonly trailRandom: () => number;
   private patchCursor = 0;
-  private crumbCursor = 0;
-  private puffCursor = 0;
   private patchCount = 0;
-  private crumbCount = 0;
-  private puffCount = 0;
 
   constructor(context: ActivityContext, props: ActivityProps, private readonly random: () => number,
     private readonly ground: Partial<Ground>) {
     this.trailRandom = createRandom(random() * 0x100000000)('snow crumbs');
-    const snow = context.materials.surface('snow');
-    this.patchBatch = new SnowBatch(props, 'Stuck snow', PATCHES, props.geometry(contactShape(false)),
-      context.materials.surface('snow', { color: '#d8e2ee', vertexColors: true }));
-    this.dentBatch = new SnowBatch(props, 'Snow dents', PATCHES, props.geometry(contactShape(true)), rimMaterial(context, props));
-    this.crumbBatch = new SnowBatch(props, 'Snow crumbs and trail', CRUMBS + PATCHES,
-      props.geometry(snowClump(1, 10)), snow);
-    const quad = props.geometry(new PlaneGeometry());
-    quad.setAttribute('strength', this.strength);
-    this.puffBatch = new SnowBatch(props, 'Snow powder', PUFFS, quad, powderMaterial(props));
-    this.patchBatch.mesh.receiveShadow = this.dentBatch.mesh.receiveShadow = this.crumbBatch.mesh.receiveShadow = true;
+    this.body = makeMaterial(context.materials);
+    this.packed = props.material(packedMaterial(this.body.material));
+    const snow = groundSnow(context.materials), body = this.body.material;
+    const crater = props.geometry(reliefSheet(1));
+    this.splashes = new SnowBatch(props, 'Stuck snow', PATCHES, props.geometry(reliefSheet(28)),
+      props.material(splashMaterial(snow, this.relief)));
+    this.worn = new SnowBatch(props, 'Snow on snowfolk', WORN, props.geometry(reliefSheet(28)),
+      props.material(splashMaterial(body, this.relief, 0.8)));
+    this.craters = new SnowBatch(props, 'Snow dents', PATCHES, crater, props.material(craterMaterial(this.relief)));
+    this.lie = [this.splashes, this.craters, this.worn].map(batch => ({ splat: batch.extra('splat'), lie: batch.extra('lie') }));
+    this.grains = new Spray(new SnowBatch(props, 'Snow grains', GRAINS, props.geometry(crumb()),
+      props.material(grainMaterial(snow, this.clock, 0.4))));
+    this.crumbs = new Spray(new SnowBatch(props, 'Snow off snowfolk', CRUMBS, props.geometry(crumb()),
+      props.material(grainMaterial(body, this.clock, 0.8))));
+    this.loose = this.grains;
+    this.powder = new Spray(new SnowBatch(props, 'Snow powder', PUFFS, props.geometry(new PlaneGeometry(2, 2)),
+      props.material(powderMaterial(snow, this.clock))));
+    this.craters.mesh.renderOrder = -1;
+    this.powder.batch.mesh.renderOrder = 1;
+    for (const batch of [this.splashes, this.worn, this.grains.batch, this.crumbs.batch, this.powder.batch]) batch.mesh.receiveShadow = true;
   }
 
   hit(where: Vector3, normal: Vector3, velocity: Vector3, target: SnowballTarget | null, reduced: boolean) {
-    const point = this.point.copy(where);
+    const point = this.at.copy(where);
     const height = this.ground.groundHeight;
     const floor = height?.(point.x, point.z) ?? 0;
     const ground = !target && normal.y > 0.53 && Math.abs(point.y - floor) < 0.095;
@@ -150,74 +170,147 @@ export class SnowballEffects {
     }
 
     const anchor = target?.anchor;
-    // A scoring volume can enclose empty space in front of a range board.
-    // Only physical surfaces or animated bodies can hold a persistent mark.
-    const slot = !target || anchor ? this.nextPatch() : undefined;
     this.slide.copy(velocity).addScaledVector(normal, -normal.dot(velocity));
     const graze = Math.min(1, this.slide.length() / 13);
-    const angle = this.random() * 2 * Math.PI;
     const up = this.rotation.setFromUnitVectors(UP, normal);
     const localX = this.tangent.copy(EAST).applyQuaternion(up);
     const across = this.across.crossVectors(localX, normal);
-    if (slot) {
-      slot.anchor = anchor;
-      slot.age = 0;
-      slot.life = anchor ? 0.62 + this.random() * 0.13 : 24 + this.random() * 13;
-      slot.sheds = reduced ? 0 : anchor ? 2 : ground ? 0 : 2;
-      slot.surface = anchor ? 'folk' : kind === 'cobble' || kind === 'ice' ? 'hard'
-        : kind === 'snow' ? 'snow' : 'wall';
-      const travelAngle = Math.atan2(-across.dot(this.slide), localX.dot(this.slide));
-      slot.orientation.copy(up).multiply(this.twist.setFromAxisAngle(UP, graze > 0.3 ? travelAngle + (angle - Math.PI) * 0.16 : angle));
-      const footprint = 0.115 + this.random() * 0.028;
-      slot.x = footprint * (1 + graze * 0.95) * (anchor ? 0.77 : 1);
-      slot.y = slot.surface === 'snow' ? 0.015 : slot.surface === 'hard' ? 0.009 : 0.033 + this.random() * 0.016;
-      slot.z = footprint * (anchor ? 0.65 : 0.84) * (1 - 0.25 * graze);
-      slot.point.copy(point).addScaledVector(normal, ground ? 0.006 : anchor ? -0.015 : -0.008);
+    // A scoring volume can enclose empty space in front of a range board.
+    // Only physical surfaces or animated bodies can hold a persistent mark.
+    const patch = !target || anchor ? this.nextPatch() : undefined;
+    if (patch) {
+      const surface: Surface = anchor ? 'folk' : kind === 'snow' ? 'snow' : ground ? 'hard' : 'wall';
+      const glance = graze > 0.42;
+      patch.anchor = anchor;
+      patch.surface = surface;
+      patch.age = 0;
+      patch.life = anchor ? 0.62 + this.random() * 0.13 : 24 + this.random() * 13;
+      patch.sheds = reduced || !anchor ? 0 : 2;
+      patch.cell = (surface === 'snow' ? Relief.crater : glance ? Relief.glance : Relief.splash) + (this.random() < 0.5 ? 0 : 1);
+      patch.mirror = this.random() < 0.5 ? -1 : 1;
+      patch.scale = (surface === 'folk' ? 0.82 : surface === 'snow' ? 1.4 : 1) * (0.94 + this.random() * 0.16);
+      patch.depth = surface === 'hard' ? 0.018 : surface === 'folk' ? 0.02 : SPLASH_DEPTH * (0.9 + this.random() * 0.25);
+      patch.bend = anchor ? 0.38 / target.radius : 0;
+      const travel = Math.atan2(-across.dot(this.slide), localX.dot(this.slide));
+      const turn = glance || (surface === 'snow' && graze > 0.1)
+        ? travel + (this.random() - 0.5) * 0.3 : this.random() * Math.PI * 2;
+      patch.orientation.copy(up).multiply(this.twist.setFromAxisAngle(UP, turn));
+      patch.struck.copy(point);
+      patch.point.copy(point).addScaledVector(normal, surface === 'snow' ? 0.006 : anchor ? -0.012 : 0.002);
+      if (glance && surface !== 'snow') {
+        this.axis.copy(EAST).applyQuaternion(patch.orientation);
+        patch.point.addScaledVector(this.axis, -GLANCE_ORIGIN * RELIEF_SPAN * patch.scale);
+      }
       if (anchor) {
-        slot.local.copy(slot.point);
-        anchor.worldToLocal(slot.local);
+        patch.local.copy(patch.point);
+        anchor.worldToLocal(patch.local);
         anchor.getWorldQuaternion(this.rotation).invert();
-        slot.localRotation.copy(this.rotation).multiply(slot.orientation);
+        patch.localRotation.copy(this.rotation).multiply(patch.orientation);
       }
     }
-    const puffs = reduced ? 2 : 5;
+    this.loose = anchor ? this.crumbs : this.grains;
+    this.burst(point, normal, floor, ground, kind === 'cobble' || kind === 'ice', reduced);
+    if (!reduced && !ground && !anchor && patch) this.trickle(point, normal, floor);
+  }
+
+  /** Everything that flies: powder, a spray of grains, and two or three soft lumps. */
+  private burst(point: Vector3, normal: Vector3, floor: number, ground: boolean, hard: boolean, reduced: boolean) {
+    const { random, tangent, across, slide, speed, start } = this;
+    const now = this.clock.value;
+    // Snow is thrown out along the surface, and on the ground it also leaps up.
+    const kick = ground ? 0.85 : 0.6;
+    const puffs = reduced ? 3 : 12;
+    const first = random() * Math.PI * 2;
     for (let i = 0; i < puffs; i++) {
-      const puff = this.puffs[this.puffCursor++ % PUFFS];
-      this.puffCount = Math.min(PUFFS, this.puffCount + 1);
-      const a = angle + i * 2.4 + this.random() * 0.5;
-      puff.age = i * -0.009;
-      puff.life = 0.53 + 0.33 * this.random();
-      puff.size = 0.15 + this.random() * 0.09;
-      puff.spread = 0.27 + this.random() * 0.20;
-      puff.density = (reduced ? 0.20 : 0.37) + 0.11 * this.random();
-      puff.point.copy(point).addScaledVector(normal, 0.025 + this.random() * 0.036);
-      puff.velocity.copy(this.slide).multiplyScalar(reduced ? 0.026 : 0.075)
-        .addScaledVector(normal, 0.38 + this.random() * 0.82)
-        .addScaledVector(localX, Math.cos(a) * 0.62).addScaledVector(across, Math.sin(a) * 0.62);
+      const a = first + i * 2.4 + random() * 0.7, r = 0.3 + 0.7 * random();
+      const side = reduced ? 0.25 : 1.6 * r;
+      speed.copy(slide).multiplyScalar((reduced ? 0.02 : 0.10) * (0.4 + r))
+        .addScaledVector(normal, (reduced ? 0.25 : 0.5 + 1.7 * random()) * kick)
+        .addScaledVector(tangent, Math.cos(a) * side).addScaledVector(across, Math.sin(a) * side);
+      start.copy(point).addScaledVector(normal, 0.03 + random() * 0.03)
+        .addScaledVector(tangent, Math.cos(a) * 0.035 * r).addScaledVector(across, Math.sin(a) * 0.035 * r);
+      const small = random();
+      const from = 0.038 + 0.044 * small, to = 0.095 + 0.14 * small;
+      const life = (i < 4 ? 0.30 : 0.5) + 0.38 * random();
+      this.powder.throw(start, IDENTITY, from, to, 1, speed, now + SQUASH + (i > 7 ? 0.012 : 0), 6.2,
+        (reduced ? 0.4 : 0.85) + 0.15 * random(), life, random());
+      this.lasts(now + life + 0.03);
     }
     if (reduced) return;
-    const count = 13 + Math.floor(this.random() * 6);
-    for (let i = 0; i < count; i++) {
-      const a = angle + i * 2.4 + this.random() * 0.74;
-      const r = this.random();
-      // A few frozen specks remain around the main patch. The rest peel away
-      // along the direction of travel with a smaller outward kick.
-      const sticks = slot && !anchor && i < 4;
-      this.spray.copy(this.slide).multiplyScalar(0.11 + 0.12 * r)
-        .addScaledVector(normal, 0.34 + 1.45 * r)
-        .addScaledVector(localX, Math.cos(a) * (0.54 + 1.37 * r))
-        .addScaledVector(across, Math.sin(a) * (0.54 + 1.37 * r));
-      const size = i < 8 ? 0.006 + this.random() * 0.010 : 0.014 + this.random() ** 2 * 0.025;
-      const crumb = this.crumb(point, this.spray, floor, size, sticks ? slot.life : 1.4 + this.random() * 2.8);
-      if (sticks) {
-        crumb.airborne = false;
-        const radius = 0.095 + this.random() * 0.065;
-        crumb.point.addScaledVector(localX, Math.cos(a) * radius).addScaledVector(across, Math.sin(a) * radius)
-          .addScaledVector(normal, Math.max(0.004, size * 0.41));
-      } else {
-        crumb.age = -0.009 - this.random() * 0.027;
-        crumb.point.addScaledVector(normal, Math.max(0.013, size * 0.65));
-      }
+
+    const grains = 46 + Math.floor(random() * 14);
+    for (let i = 0; i < grains; i++) {
+      const a = random() * Math.PI * 2;
+      const r = random();
+      const mist = i % 4 === 3;
+      const size = mist ? 0.0007 + 0.0006 * random() : 0.001 + 0.0026 * random() ** 1.8;
+      const pace = mist ? 0.8 + 1.6 * r : 1.1 + 4.2 * r * r;
+      speed.copy(slide).multiplyScalar((mist ? 0.12 : 0.16) + 0.26 * random())
+        .addScaledVector(normal, (0.35 + (mist ? 1.6 : 2.3) * random()) * kick)
+        .addScaledVector(tangent, Math.cos(a) * pace).addScaledVector(across, Math.sin(a) * pace);
+      start.copy(point).addScaledVector(normal, 0.012 + 0.02 * random())
+        .addScaledVector(tangent, Math.cos(a) * 0.05 * r).addScaledVector(across, Math.sin(a) * 0.05 * r);
+      // The finest grains are stopped by the air almost at once and sift down.
+      this.grain(start, speed, floor, size, mist ? 9 + 3 * random() : 5.5 - 900 * size + 3 * random(),
+        now + 0.014 * random(), hard ? 1.2 + 2 * random() : 0.3 + 0.8 * random());
+    }
+    const lumps = 2 + Math.floor(random() * 2);
+    for (let i = 0; i < lumps; i++) {
+      const a = first + 2.1 * i + random();
+      const pace = 0.35 + 0.9 * random();
+      speed.copy(slide).multiplyScalar(0.10 + 0.12 * random()).addScaledVector(normal, (0.5 + 0.8 * random()) * kick)
+        .addScaledVector(tangent, Math.cos(a) * pace).addScaledVector(across, Math.sin(a) * pace);
+      start.copy(point).addScaledVector(normal, 0.02);
+      this.lump(start, speed, floor, 0.0075 + 0.0045 * random(), now + 0.01);
+    }
+  }
+
+  /** Loose crumbs run down below snow that sticks to a wall. */
+  private trickle(point: Vector3, normal: Vector3, floor: number) {
+    const { random, tangent, across, speed, start } = this;
+    for (let i = 0; i < 16; i++) {
+      const a = random() * Math.PI * 2, r = 0.075 * Math.sqrt(random());
+      start.copy(point).addScaledVector(normal, 0.022)
+        .addScaledVector(tangent, Math.cos(a) * r).addScaledVector(across, Math.sin(a) * r);
+      speed.copy(normal).multiplyScalar(0.05 + 0.1 * random());
+      this.grain(start, speed, floor, 0.0012 + 0.0026 * random() ** 2, 4 + 2 * random(),
+        this.clock.value + 0.12 + 1.5 * random() ** 1.6, 0.4 + 0.5 * random());
+    }
+  }
+
+  private lasts(until: number) { this.quiet = Math.max(this.quiet, until); }
+
+  private turned(random: () => number) {
+    this.axis.set(random() - 0.5, random() - 0.5, random() - 0.5).normalize();
+    return this.twist.setFromAxisAngle(this.axis, random() * Math.PI * 2);
+  }
+
+  /** Throws one grain and works out where it comes down. Returns that moment, and `end` is the place. */
+  private grain(from: Vector3, speed: Vector3, floor: number, size: number, drag: number, birth: number, rests: number,
+    random = this.random) {
+    const height = this.ground.groundHeight;
+    let time = landingTime(from.y - floor, speed.y, drag);
+    this.end.copy(speed).multiplyScalar((1 - Math.exp(-drag * time)) / drag).add(from);
+    this.end.y = height?.(this.end.x, this.end.z) ?? floor;
+    if (height) time = landingTime(from.y - this.end.y, speed.y, drag);
+    const life = time + rests;
+    this.loose.throw(from, this.turned(random), size, size * (0.7 + 0.3 * random()), size * (0.9 + 0.5 * random()),
+      speed, birth, drag, time, life, size * 1.4);
+    this.lasts(birth + life);
+    return birth + time;
+  }
+
+  /** A soft lump that falls apart where it lands. */
+  private lump(from: Vector3, speed: Vector3, floor: number, size: number, birth: number) {
+    const landed = this.grain(from, speed, floor, size, 0.7, birth, 0.05);
+    const { random, end } = this;
+    const x = end.x, y = end.y, z = end.z;
+    const vx = speed.x * 0.22, vz = speed.z * 0.22;
+    for (let i = 0; i < 9; i++) {
+      const a = random() * Math.PI * 2, r = random();
+      this.start.set(x + Math.cos(a) * size * r, y + size * 0.5, z + Math.sin(a) * size * r);
+      this.speed.set(vx + Math.cos(a) * 0.7 * r, 0.25 + 0.7 * random(), vz + Math.sin(a) * 0.7 * r);
+      this.grain(this.start, this.speed, y, size * (0.15 + 0.28 * random()), 4, landed, 0.5 + 0.9 * random());
     }
   }
 
@@ -233,148 +326,118 @@ export class SnowballEffects {
     return undefined;
   }
 
-  private crumb(point: Vector3, velocity: Vector3, floor: number, size: number, life: number, random = this.random) {
-    const crumb = this.crumbs[this.crumbCursor++ % CRUMBS];
-    this.crumbCount = Math.min(CRUMBS, this.crumbCount + 1);
-    crumb.age = 0;
-    crumb.life = life;
-    crumb.size = size;
-    crumb.floor = floor;
-    crumb.airborne = true;
-    crumb.settled = false;
-    crumb.point.copy(point);
-    crumb.velocity.copy(velocity);
-    this.spinAxis.set(random() - 0.5, random() - 0.5, random() - 0.5).normalize();
-    crumb.rotation.setFromAxisAngle(this.spinAxis, random() * Math.PI * 2);
-    crumb.spin.set(this.spinAxis.x, this.spinAxis.y, this.spinAxis.z, 7 + random() * 16);
-    return crumb;
-  }
-
   shed(from: Vector3, velocity: Vector3) {
     const random = this.trailRandom;
-    this.spray.copy(velocity).multiplyScalar(0.12);
-    this.point.copy(from).addScaledVector(velocity, -0.006);
-    this.point.x += (random() - 0.5) * 0.09;
-    this.point.y -= random() * 0.06;
-    this.point.z += (random() - 0.5) * 0.09;
-    this.crumb(this.point, this.spray, -Infinity, 0.005 + random() * 0.005, 0.15 + random() * 0.13, random);
+    this.speed.copy(velocity).multiplyScalar(0.12);
+    this.start.copy(from).addScaledVector(velocity, -0.006);
+    this.start.x += (random() - 0.5) * 0.09;
+    this.start.y -= random() * 0.06;
+    this.start.z += (random() - 0.5) * 0.09;
+    const life = 0.16 + random() * 0.16, size = 0.0016 + random() * 0.0022;
+    this.grains.throw(this.start, this.turned(random), size, size * 0.8, size * 1.2, this.speed, this.clock.value,
+      3, NEVER, life, 0);
+    this.lasts(this.clock.value + life);
   }
 
   update(dt: number) {
+    this.clock.value += dt;
+    if (this.quiet && this.clock.value > this.quiet) this.settle();
     const height = this.ground.groundHeight;
-    const drag = Math.exp(-3.3 * dt);
-    for (let i = 0; i < this.crumbCount; i++) {
-      const crumb = this.crumbs[i];
-      if (crumb.age >= crumb.life) continue;
-      crumb.age += dt;
-      if (crumb.age < 0 || !crumb.airborne) continue;
-      const p = crumb.point, v = crumb.velocity;
-      p.addScaledVector(v, dt);
-      v.multiplyScalar(drag);
-      v.y -= 9.5 * dt;
-      this.spinAxis.set(crumb.spin.x, crumb.spin.y, crumb.spin.z);
-      crumb.rotation.multiply(this.twist.setFromAxisAngle(this.spinAxis, dt * crumb.spin.w));
-      if (v.y >= 0 || p.y > crumb.floor + 0.10 + crumb.size) continue;
-      crumb.floor = height?.(p.x, p.z) ?? crumb.floor;
-      if (p.y > crumb.floor + crumb.size * 0.45) continue;
-      p.y = crumb.floor + crumb.size * 0.45;
-      if (crumb.settled || v.y > -1.6 || crumb.size < 0.018) {
-        crumb.airborne = false;
-        crumb.settled = true;
-      } else {
-        v.multiplyScalar(0.40);
-        v.y *= -0.51;
-        crumb.settled = true;
-      }
-    }
-    for (let i = 0; i < this.puffCount; i++) {
-      const puff = this.puffs[i];
-      if (puff.age >= puff.life) continue;
-      puff.age += dt;
-      if (puff.age < 0) continue;
-      puff.point.addScaledVector(puff.velocity, dt);
-      puff.velocity.multiplyScalar(drag);
-      puff.velocity.x += 0.30 * dt;
-      puff.velocity.y += 0.23 * dt;
-    }
     for (let i = 0; i < this.patchCount; i++) {
       const patch = this.patches[i];
       if (patch.age >= patch.life) continue;
       patch.age += dt;
-      const anchor = patch.anchor;
+      const { anchor, surface, age, life } = patch;
       if (anchor) {
         anchor.localToWorld(patch.point.copy(patch.local));
         patch.orientation.copy(anchor.getWorldQuaternion(this.rotation)).multiply(patch.localRotation);
-      }
-      if (!patch.sheds || patch.age < (anchor ? 0.64 - patch.sheds * 0.11 : 0.43 - patch.sheds * 0.12)) continue;
+      } else if (surface === 'wall' && age > life - FADE) patch.point.y -= 0.006 * dt * (1 - (life - age) / FADE);
+      if (!patch.sheds || age < 0.60 - patch.sheds * 0.12) continue;
       patch.sheds--;
-      this.groundNormal.copy(UP).applyQuaternion(patch.orientation);
-      const point = this.point.copy(patch.point).addScaledVector(this.groundNormal, 0.025);
-      const floor = height?.(point.x, point.z) ?? 0;
-      const count = anchor ? 3 : 1;
-      for (let j = 0; j < count; j++) {
-        this.spray.copy(this.groundNormal).multiplyScalar(0.16 + this.random() * 0.26);
-        this.spray.x += (this.random() - 0.5) * 0.32;
-        this.spray.z += (this.random() - 0.5) * 0.32;
-        this.spray.y -= 0.41 + this.random() * 0.35;
-        this.crumb(point, this.spray, floor, 0.011 + this.random() * 0.018, 1.8);
-      }
+      this.loose = this.crumbs;
+      this.crumble(patch.point, patch.orientation, height?.(patch.point.x, patch.point.z) ?? 0);
     }
   }
 
-  draw(reduced: boolean) {
-    const patchBatch = this.patchBatch, dentBatch = this.dentBatch;
-    const crumbBatch = this.crumbBatch, puffBatch = this.puffBatch;
-    patchBatch.clear(); dentBatch.clear(); crumbBatch.clear(); puffBatch.clear();
+  /** The snow shaken off a snowman falls from where the body is by now. */
+  private crumble(from: Vector3, orientation: Quaternion, floor: number) {
+    const { random, start, speed } = this;
+    const out = this.out.copy(UP).applyQuaternion(orientation);
+    const now = this.clock.value;
+    for (let i = 0; i < 22; i++) {
+      this.axis.set(random() - 0.5, 0, random() - 0.5).multiplyScalar(0.19).applyQuaternion(orientation);
+      start.copy(from).add(this.axis).addScaledVector(out, 0.025);
+      speed.copy(out).multiplyScalar(0.12 + random() * 0.45);
+      speed.x += (random() - 0.5) * 0.5;
+      speed.z += (random() - 0.5) * 0.5;
+      const late = now + random() * 0.13;
+      if (i === 0) this.lump(start, speed, floor, 0.009, late);
+      else this.grain(start, speed, floor, 0.0012 + 0.0032 * random() ** 1.7, 3.5 + 2 * random(), late, 0.4 + 0.6 * random());
+    }
+  }
+
+  /** `balls` also draws the ball in its one instant of contact. */
+  draw(reduced: boolean, balls?: SnowBatch) {
+    this.splashes.clear();
+    this.craters.clear();
+    this.worn.clear();
     for (let i = 0; i < this.patchCount; i++) {
       const patch = this.patches[i];
-      if (patch.age >= patch.life) continue;
-      const { surface, age, life, point, orientation, x, y, z } = patch;
-      const snow = surface === 'snow';
-      const shrink = smooth((life - age) / (surface === 'folk' ? 0.36 : FADE));
-      const compression = reduced ? 0 : Math.max(0, 1 - age / 0.046);
-      const scale = shrink * (1 - compression * 0.26);
-      (snow ? dentBatch : patchBatch).add(point, orientation, x * scale,
-        (y + (snow ? 0 : 0.033) * compression) * shrink, z * scale);
-      if (compression > 0.52) {
-        this.point.copy(point).addScaledVector(this.groundNormal.copy(UP).applyQuaternion(orientation), 0.024 * compression);
-        crumbBatch.add(this.point, orientation, 0.083 * compression, 0.048 * compression, 0.073 * compression);
+      const { age, life, surface, orientation } = patch;
+      if (age >= life) continue;
+      if (balls && !reduced && age < SQUASH) {
+        this.out.copy(UP).applyQuaternion(orientation);
+        this.start.copy(patch.struck).addScaledVector(this.out, SNOWBALL_RADIUS * 0.45);
+        balls.add(this.start, orientation, 1, 0.6, 1);
+        continue;
       }
+      const which = surface === 'snow' ? 1 : surface === 'folk' ? 2 : 0;
+      const batch = which === 1 ? this.craters : which ? this.worn : this.splashes;
+      if (batch.mesh.count === batch.capacity) continue;
+      const worn = 1 - smooth((life - age) / (surface === 'folk' ? 0.22 : FADE));
+      const spread = reduced ? 1 : 0.42 + 0.58 * Math.sqrt(clamp(age / 0.055));
+      const index = batch.mesh.count;
+      const size = RELIEF_SPAN * patch.scale * spread;
+      batch.add(patch.point, orientation, size, 1, size);
+      const { splat, lie } = this.lie[which];
+      splat.setXYZW(index, patch.cell, which === 1 ? worn : 0.06 + 0.94 * worn, patch.depth * (1 - 0.6 * worn), patch.bend);
+      lie.setXYZW(index, patch.mirror, which === 1 ? 0.03 : surface === 'folk' ? 0.13 : surface === 'hard' ? 0.03 : 0.16,
+        surface === 'wall' ? 0.3 : surface === 'folk' ? 0.35 : 0, surface === 'folk' ? 1.3 : surface === 'wall' ? 1.4 : 1.08);
     }
-    if (!reduced) for (let i = 0; i < this.crumbCount; i++) {
-      const c = this.crumbs[i];
-      if (c.age < 0 || c.age >= c.life) continue;
-      const fade = smooth((c.life - c.age) / Math.min(c.life * 0.5, 0.7));
-      const r = c.size * fade;
-      this.point.copy(c.point);
-      if (c.settled && !c.airborne) this.point.y -= (1 - fade) * c.size;
-      crumbBatch.add(this.point, c.rotation, r, r * 0.82, r * 1.13);
-    }
-    for (let i = 0; i < this.puffCount; i++) {
-      const puff = this.puffs[i];
-      if (puff.age < 0 || puff.age >= puff.life) continue;
-      const spread = 1 - Math.exp(-puff.age * 8);
-      const size = puff.size + puff.spread * spread;
-      this.strength.setX(puffBatch.mesh.count,
-        puff.density * smooth((puff.age + 0.014) / 0.058) * (1 - puff.age / puff.life) ** 2);
-      puffBatch.add(puff.point, IDENTITY, size * 1.16, size * 0.83, SNOWBALL_RADIUS);
-    }
-    patchBatch.upload(); dentBatch.upload(); crumbBatch.upload(); puffBatch.upload();
-    if (puffBatch.mesh.count) this.strength.needsUpdate = true;
+    this.splashes.upload();
+    this.craters.upload();
+    this.worn.upload();
+    this.grains.draw();
+    this.crumbs.draw();
+    this.powder.draw();
+  }
+
+  /** Nothing is in the air: start the pools and their clock afresh. */
+  private settle() {
+    this.clock.value = this.quiet = 0;
+    this.grains.clear();
+    this.crumbs.clear();
+    this.powder.clear();
   }
 
   clear() {
-    this.patchCursor = this.crumbCursor = this.puffCursor = 0;
-    this.patchCount = this.crumbCount = this.puffCount = 0;
+    this.settle();
+    this.patchCursor = this.patchCount = 0;
     for (const patch of this.patches) {
       patch.anchor = undefined;
       patch.age = Infinity;
     }
-    this.patchBatch.clear(); this.dentBatch.clear(); this.crumbBatch.clear(); this.puffBatch.clear();
+    this.splashes.clear();
+    this.craters.clear();
+    this.worn.clear();
   }
 
   dispose() {
     this.clear();
-    this.patchBatch.dispose(); this.dentBatch.dispose(); this.crumbBatch.dispose(); this.puffBatch.dispose();
+    for (const batch of [this.splashes, this.craters, this.worn, this.grains.batch, this.crumbs.batch, this.powder.batch]) {
+      batch.dispose();
+    }
+    this.relief.dispose();
+    this.body.dispose();
   }
 }
