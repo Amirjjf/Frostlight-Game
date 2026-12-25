@@ -124,8 +124,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     && fixedView === null && !freeCamera && frozen === null;
   const thrower = createSnowballThrowing({ ...context, canPlay: canThrow,
     reducedMotion: () => gameStore.getState().settings.reducedMotion }, {
-    canvas, camera, player, groundHeight: world.groundHeight, aimingFreely: () => player.aimingFreely,
-    castStatic: (from, direction, distance, radius) => physics.sphereCastDistance(from, direction, distance, radius),
+    canvas, camera, player, groundHeight: world.groundHeight, groundKind: world.groundKind,
+    aimingFreely: () => player.aimingFreely, random: random('snowball-impact'),
+    castStatic: (from, direction, distance, radius, normal, point) => physics.sphereCast(from, direction, distance, radius, normal, point),
     onThrow() { shots.throws++; pip.play('throw'); },
     onHit(hit) {
       shots.hits++;
@@ -133,7 +134,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       shots.position = hit.position;
     },
   });
-  const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight);
+  const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight, scene);
 
   const setPhase = (phase: Phase) => {
     gameStore.setState({ phase });

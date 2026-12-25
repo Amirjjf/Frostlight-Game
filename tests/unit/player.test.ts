@@ -279,7 +279,7 @@ async function followed(colliders: ColliderDesc[]) {
   const body = new Mesh(new BoxGeometry(), material);
   stage.root.add(body);
   const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 600);
-  const rig = new FollowCamera(camera, stage.player, stage.physics, new CameraOrbit());
+  const rig = new FollowCamera(camera, stage.player, stage.physics, new CameraOrbit(), stage.player.modelRoot);
   cleanup.push(() => rig.dispose());
   rig.snap();
   const head = () => new Vector3(stage.player.position.x, stage.player.position.y + 1, stage.player.position.z);

@@ -175,8 +175,7 @@ export class FollowCamera implements CameraRig {
     private readonly player: Player & { readonly teleportCount?: number },
     private readonly physics: RapierWorld,
     private readonly orbit: CameraOrbit,
-    // The controller holds the model it moves. There is no public way to it yet.
-    body = (player as { readonly model?: { readonly root: Object3D } }).model?.root,
+    body?: Object3D,
   ) {
     this.defaultFov = camera.fov;
     this.fov = new Spring(this.defaultFov);

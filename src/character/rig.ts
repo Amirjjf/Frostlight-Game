@@ -41,11 +41,12 @@ export function makeRig() {
     return { arm, elbow, hand };
   });
   const prop = joint(arms[1].hand, 0, 0, 0);
+  const snowball = joint(arms[0].hand, -0.084, 0.064, 0.018);
   const tail = Array.from({ length: links + 1 }, (_, i) =>
     joint(chest, anchor[0], anchor[1] - 0.31 - i * link, anchor[2]));
   bones[base].updateMatrixWorld(true);
   const skeleton = new Skeleton(bones);
-  return { bones, skeleton, base, crystal, chest, head, hat, puff, carrot, face, mouth, arms, tail, prop };
+  return { bones, skeleton, base, crystal, chest, head, hat, puff, carrot, face, mouth, arms, tail, prop, snowball };
 }
 
 export type Rig = ReturnType<typeof makeRig>;

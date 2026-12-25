@@ -39,7 +39,7 @@ export interface GameEvents {
   'activity:start': { activity: ActivityId };
   'activity:progress': { activity: ActivityId; done: number; total: number };
   'activity:complete': { activity: ActivityId; score: number };
-  'snowball:hit': { target: string | null; position: Vec3 };
+  'snowball:hit': { target: string | null; position: Vec3; normal?: Vec3 };
   'district:restoring': { district: DistrictId; seconds: number; origin?: Vec3 };
   'district:restored': { district: DistrictId };
   'finale:start': Record<string, never>;

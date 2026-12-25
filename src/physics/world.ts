@@ -112,6 +112,12 @@ export class RapierWorld implements PhysicsWorld {
 
   /** Cast along a unit direction. Returns the unobstructed distance for the camera's center. */
   sphereCastDistance(from: Vector3, direction: Vector3, distance: number, radius: number): number {
+    return this.sphereCast(from, direction, distance, radius);
+  }
+
+  /** Sweep with optional caller-owned outputs in world space, on the struck collider. */
+  sphereCast(from: Vector3, direction: Vector3, distance: number, radius: number,
+    normal?: Vector3, point?: Vector3): number {
     if (this.disposed || distance <= 0) return 0;
     this.syncStaticQueries();
     this.sphere.radius = radius;
@@ -121,6 +127,8 @@ export class RapierWorld implements PhysicsWorld {
       undefined, undefined, undefined, undefined, this.sphereHit);
     if (!hit) return distance;
     this.sphereHit = hit;
+    normal?.copy(hit.normal1).normalize();
+    point?.copy(hit.witness1);
     return hit.time_of_impact;
   }
 
