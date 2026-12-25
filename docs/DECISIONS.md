@@ -11,3 +11,4 @@
 | 2026-12-24 | Districts start partly lit: Row 0.75, Square 0.3, others 0 to 0.1 (`STARTING_LIGHT`) | The first street must feel warm at once, while the Great Tree still visibly waits for its light |
 | 2026-12-25 | Visual review round 1 failed (light, shadows, snow, architecture, density). One cached lamp shadow is allowed on high and ultra while p95 stays at or under 14 ms | Both reviewers saw missing shadows as a main fault, and the slowest view takes 12.4 ms |
 | 2026-12-25 | The city gets slightly more colourful lights: about one bulb in four on strings, garlands and firs is ruby, green, blue or pink | The user asked for "a bit more" colour. Lamps and windows stay warm, so the gold and blue mood holds |
+| 2026-12-25 | The sound set is approved as it is | The user listened to it and called it good and cute. New sounds keep the same style |
