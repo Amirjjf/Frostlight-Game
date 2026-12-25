@@ -192,6 +192,10 @@ export function surfaceLight(id: Program) {
     vec3 scatter = mix(vec3(0.28, 0.55, 1.0), vec3(1.0, 0.69, 0.255), gold);
     scatter.b += 0.17 * smoothstep(0.52, 1.38, warmth);
     outgoingLight += scatter * warmth;
+    // A close pool also returns the cool skylight scattered by neighbouring
+    // crystals. Preserve the amber falloff and distant colour of the street.
+    float cream = (1.0 - smoothstep(4.0, 12.0, metres)) * gold;
+    outgoingLight += vec3(0.17, 0.27, 0.39) * cream * min(warmth, 0.9);
     // Broad snowfield bounce on the sides of small snow sculptures and
     // drift edges. Leave contact at the base and upward-facing paths alone.
     float reflectedSky = smoothstep(0.04, 0.27, frostPosition.y) * (1.0 - smoothstep(1.0, 2.4, frostPosition.y));

@@ -20,6 +20,8 @@ export function makeModel(library: MaterialLibrary, look: SnowfolkLook, small: b
   const cast = casts.get(library) ?? new Cast(library);
   casts.set(library, cast);
   const rig = makeRig();
+  // Pip changes independently of the shared cast (including snowball snow).
+  const hero = small ? null : makeMaterial(library, true);
   const group = new Group();
   group.add(rig.bones[rig.base]);
   const keys: string[] = [];
@@ -34,7 +36,7 @@ export function makeModel(library: MaterialLibrary, look: SnowfolkLook, small: b
     }
     entry.count++;
     keys.push(key);
-    const mesh = new SkinnedMesh(entry.geometry, cast.fabric.material);
+    const mesh = new SkinnedMesh(entry.geometry, (hero ?? cast.fabric).material);
     mesh.name = key;
     // The moon map caches stationary geometry. Moving contact and the
     // player's projected moon shadow are resolved against scene depth.
@@ -58,10 +60,11 @@ export function makeModel(library: MaterialLibrary, look: SnowfolkLook, small: b
   const width = size * (1 + (look.roundness - 0.6) * 0.34);
   group.scale.set(width, size, width);
   return {
-    rig, group,
+    rig, group, wetness: hero?.wetness,
     dispose() {
       group.removeFromParent();
       rig.skeleton.dispose();
+      hero?.dispose();
       for (const key of keys) {
         const part = cast.parts.get(key)!;
         if (--part.count === 0) {

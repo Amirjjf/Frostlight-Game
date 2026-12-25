@@ -24,6 +24,7 @@ export function makeRig() {
   const base = joint(-1, 0, 0, 0);
   const crystal = joint(base, 0, 0, 0);
   const chest = joint(base, 0, 0.31, 0);
+  const collar = joint(chest, 0, 0.35, 0);
   const head = joint(chest, 0, 0.425, 0.022);
   const hat = joint(head, 0, 0.33, 0);
   const puff = joint(hat, pom[0], pom[1] - 1.065, pom[2] - 0.022);
@@ -46,7 +47,7 @@ export function makeRig() {
     joint(chest, anchor[0], anchor[1] - 0.31 - i * link, anchor[2]));
   bones[base].updateMatrixWorld(true);
   const skeleton = new Skeleton(bones);
-  return { bones, skeleton, base, crystal, chest, head, hat, puff, carrot, face, mouth, arms, tail, prop, snowball };
+  return { bones, skeleton, base, crystal, chest, collar, head, hat, puff, carrot, face, mouth, arms, tail, prop, snowball };
 }
 
 export type Rig = ReturnType<typeof makeRig>;
