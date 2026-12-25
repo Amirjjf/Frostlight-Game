@@ -6,3 +6,4 @@
 | B2 | Low | debug | Loading a save through `__frost.load` during a conversation can skip a briefing | lead | open |
 | B3 | Medium | core | Title screen after about 7 s in a production build, target 5 s | codex2 | T1 |
 | B4 | High | activities | Snowballs look fake (user, 25 Dec): impact splats are flat, unlit and tilted off walls, and the ball leaves before Pip's arm moves | codex2 | P3 |
+| B5 | Low | activities | Snowball targets of the two snowfolk on the bench are probably about 0.5 m too low, because the seat height is ignored | lead | after P3 |
