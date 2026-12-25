@@ -6,6 +6,7 @@ Stylized animated-film look: exaggerated friendly shapes with believable materia
 ## Light
 - The night is blue-violet, the people are gold. Cool ambient fills; every warm pool of light means life.
 - One shadow-casting moon, high from the north-west, pale blue. Hemisphere fill: violet sky, blue-grey ground.
+- Northern lights hang over the northern sky: green hem, teal, violet, rose top. Softer while the city is dim, full once it is restored. They drift slowly and never outshine the lamps and the tree.
 - Warm lamps are the main storytelling light. A dormant district keeps about 35% of its lamps and few windows; a restored one glows fully.
 - No pure black: the darkest shadow is a deep blue. No pure white except small sparkles and bulb cores.
 - Bloom affects light sources only. Lit snow must never bloom.
