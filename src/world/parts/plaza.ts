@@ -71,8 +71,8 @@ export function noticeBoard(site: Site): void {
   const w = 1.75;
   for (const side of [-1, 1]) {
     b.use('timber', TIMBER.brown, dice.range(0.9, 1.1));
-    beam(b, [side * w * 0.5, -0.05, 0], [side * w * 0.5, 2.15, 0], 0.13, 0.13, { bevel: 0.022, up: [0, 0, 1], seg: 3 });
-    beam(b, [side * w * 0.5, 1.72, 0], [side * w * 0.5, 2.1, 0.36], 0.07, 0.08, { bend: -0.04, seg: 4, up: [0, 1, 0] });
+    beam(b, [side * w * 0.5, -0.05, 0], [side * w * 0.5, 2.5, 0], 0.13, 0.13, { bevel: 0.022, up: [0, 0, 1], seg: 3 });
+    beam(b, [side * w * 0.5, 2.07, 0], [side * w * 0.5, 2.45, 0.36], 0.07, 0.08, { bend: -0.04, seg: 4, up: [0, 1, 0] });
     b.at({ x: side * w * 0.5 }, () => snowMound(b, 0.4, 0.36, 0.14, side, 4, 12));
   }
   for (let i = 0; i < 5; i++) {
@@ -91,35 +91,54 @@ export function noticeBoard(site: Site): void {
     ball(b, 0, ph * 0.44, 0.008, 0.013, 6, 4);
   });
   const lines = (x: number, y: number, n: number, wide: number, tilt: number) => b.at({ x, y, z: 0.05, rz: tilt }, () => {
-    b.use('coal', '#3a2c30');
-    for (let i = 0; i < n; i++) pad(b, -0.02 * (i % 3), -i * 0.045, wide * (i === n - 1 ? 0.6 : 1), 0.012, 0, 0.003, 0.002);
+    // Words of different lengths, written with a broad pen.
+    b.use('coal', '#4a2f38');
+    for (let i = 0; i < n; i++) {
+      const end = wide * (i === n - 1 ? 0.12 : 0.5 - 0.03 * (i % 2));
+      for (let x = -wide / 2, k = 0; x < end - 0.02; k++) {
+        const word = Math.min(end - x, 0.05 + 0.045 * ((i * 5 + k * 3) % 4) / 3);
+        pad(b, x + word / 2, -i * 0.066 + 0.004 * ((k + i) % 2), word, 0.024, 0, 0.003, 0.004);
+        x += word + 0.02;
+      }
+    }
   });
-  paper(-0.52, 1.45, 0.42, 0.56, 0.04);
-  lines(-0.52, 1.57, 6, 0.3, 0.04);
+  paper(-0.53, 1.43, 0.46, 0.64, 0.04);
+  lines(-0.53, 1.36, 4, 0.36, 0.04);
+  // A drawing of the Great Tree above the invitation.
+  b.at({ x: -0.53, y: 1.5, z: 0.05, rz: 0.04 }, () => {
+    b.use('paint', PAINT.green, 1.25);
+    for (const [y, r] of [[0, 0.11], [0.06, 0.085], [0.115, 0.058]] as const) {
+      const v = [b.v(-r, y, 0.002, 0, 0, 1, 0, 0), b.v(r, y, 0.002, 0, 0, 1, 1, 0), b.v(0, y + 0.1, 0.002, 0, 0, 1, 0.5, 1)];
+      b.tri(v[0], v[1], v[2]);
+    }
+    b.use('timber', TIMBER.warm);
+    pad(b, 0, -0.02, 0.03, 0.04, 0, 0.003, 0.002);
+  });
   // The star everyone is looking for.
   paper(0.03, 1.47, 0.48, 0.62, -0.03, '#f0e3bf');
-  b.use('paint', PAINT.gold);
-  b.at({ x: 0.03, y: 1.53, z: 0.052, rz: -0.03 }, () => extrude(b, Array.from({ length: 10 }, (_, i) => {
-    const a = Math.PI / 2 + (i / 10) * Math.PI * 2, r = i % 2 ? 0.065 : 0.155;
+  b.use('paint', PAINT.gold, 1.5);
+  b.at({ x: 0.03, y: 1.55, z: 0.052, rz: -0.03 }, () => extrude(b, Array.from({ length: 10 }, (_, i) => {
+    const a = Math.PI / 2 + (i / 10) * Math.PI * 2, r = i % 2 ? 0.08 : 0.178;
     return [Math.cos(a) * r, Math.sin(a) * r] as const;
   }), 0.012, 0.004, false));
-  lines(0.03, 1.3, 2, 0.32, -0.03);
-  paper(0.55, 1.6, 0.36, 0.3, 0.08, '#dcd3c0');
-  lines(0.55, 1.62, 3, 0.24, 0.08);
-  paper(0.56, 1.22, 0.4, 0.32, -0.06);
-  lines(0.56, 1.26, 4, 0.28, -0.06);
+  lines(0.03, 1.29, 2, 0.36, -0.03);
+  paper(0.55, 1.63, 0.4, 0.3, 0.08, '#dcd3c0');
+  lines(0.55, 1.67, 3, 0.3, 0.08);
+  paper(0.56, 1.22, 0.42, 0.36, -0.06);
+  lines(0.56, 1.3, 4, 0.32, -0.06);
   for (const side of [-1, 1]) {
-    b.at({ y: 2.33, z: side * 0.19, rx: side * 0.62 }, () => {
+    b.at({ y: 2.7, z: side * 0.19, rx: side * 0.62 }, () => {
       b.use('planks', WOOD.old);
       box(b, 0, 0, 0, w + 0.5, 0.045, 0.56, 0.012, 2);
       b.at({ y: 0.02 }, () => snowPad(b, w + 0.48, 0.55, 0.15, { step: 0.2, seed: side + 4, over: 0.06, rough: 0.6 }));
     });
   }
-  site.icicles([-w / 2 - 0.15, 2.16, 0.44], [w / 2 + 0.15, 2.16, 0.44], 5);
-  b.at({ x: -w * 0.5 - 0.02, y: 1.45, z: 0.32, s: 0.8 }, () => lanternBody(site));
+  for (const side of [-1, 1]) site.icicles([side * (w / 2 + 0.2), 2.52, 0.43], [side * 0.35, 2.52, 0.43], 5, 0.26);
+  // The lantern hangs under the roof above the papers. It never goes out: the way to every quest begins here.
   b.use('metal', IRON);
-  tube(b, [[-w * 0.5, 1.92, 0.05], [-w * 0.5 - 0.02, 1.96, 0.3], [-w * 0.5 - 0.02, 1.84, 0.32]], 0.013, 5);
-  site.lamp(-w * 0.2, 1.8, 1.1, 26, 8);
+  tube(b, [[0, 2.72, 0.24], [0, 2.48, 0.24]], 0.012, 5);
+  b.at({ y: 2.08, z: 0.24, s: 0.82 }, () => lanternBody(site));
+  site.spill(0, 1.95, 1.2, [0, 0.24], { intensity: 9, range: 8, alwaysOn: true });
 }
 
 /** Small timber hut with a striped awning, where chestnuts roast over a glowing pan. */
@@ -206,7 +225,7 @@ export function chestnutHut(site: Site): void {
   b.at({ x: -w / 2 + 0.32, y: 1.4, z: d / 2 + 0.24, s: 0.85 }, () => lanternBody(site));
   b.use('metal', IRON);
   box(b, -w / 2 + 0.32, 1.98, d / 2 + 0.24, 0.012, 0.36, 0.012, 0.003);
-  site.lamp(0, 1.75, d / 2 + 0.5, 22, 9);
+  site.spill(0, 1.75, d / 2 + 0.7, [-w / 2 + 0.32, d / 2 + 0.24], { intensity: 22, range: 9 });
   snowMound(b, 1.9, 1.35, 0.16, 5, 6, 20);
 }
 
@@ -246,5 +265,5 @@ export function gardenGate(site: Site, w: number): void {
   b.at({ y: 2.62, s: 1.25 }, () => lanternBody(site));
   b.use('metal', IRON);
   box(b, 0, 3.55, 0, 0.018, 0.56, 0.018, 0.004);
-  site.lamp(0, 2.95, 0.5, 20, 9);
+  site.spill(0, 2.95, 0.6, [0, 0], { intensity: 20, range: 9 });
 }

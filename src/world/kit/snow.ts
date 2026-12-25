@@ -96,7 +96,7 @@ export const cushionModel = (segments: number, rows: number, seed: number) =>
 /** Snow on a round top: posts, barrels, lamp hats. Origin at the centre of the top. */
 export function snowDome(b: Builder, radius: number, height: number, seed = 0, segments = 12, over = 0.03): void {
   b.use('snow', SNOW);
-  const profile = [[0.86, -0.1], [1, 0.12], [0.95, 0.42], [0.72, 0.78], [0.38, 0.97], [0, 1]] as const;
+  const profile = [[0.86, -0.1], [1, 0.12], [0.985, 0.32], [0.91, 0.53], [0.76, 0.74], [0.54, 0.9], [0.28, 0.98], [0, 1]] as const;
   surface(b, segments + 1, profile.length, (i, j, out) => {
     const angle = (i / segments) * Math.PI * 2;
     const [r, y] = profile[j];

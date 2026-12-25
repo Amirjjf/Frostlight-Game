@@ -203,6 +203,13 @@ export class Builder {
     return this;
   }
 
+  /** Sets the tint as a linear colour, for surfaces that change it from vertex to vertex. */
+  rgb(r: number, g: number, b: number): void {
+    this.r = r;
+    this.g = g;
+    this.b = b;
+  }
+
   /** Runs `draw` in a child coordinate system. */
   at(place: Place, draw: () => void): void {
     const { local, size } = this;

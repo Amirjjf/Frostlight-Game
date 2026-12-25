@@ -5,7 +5,7 @@ import { box } from '../kit/shapes';
 import { ALLEY, COURT, LOTS, lotPoint, streetX, type Lot } from '../layout';
 import { PAINT, STONE, TIMBER, WOOD, type BulbColor } from '../palette';
 import { bow, ivy, wreath } from '../parts/greenery';
-import { clods, courtGround, footprints, rowGround, sledTracks } from '../parts/ground';
+import { clods, courtGround, rowGround } from '../parts/ground';
 import { anchorsOf, house } from '../parts/house';
 import { lanternBody, wallLantern, windowUnit } from '../parts/openings';
 import { barrel, bench, broom, cat, crate, festoon, gardenFir, gardenShrub, handcart, pottedFir, robin, shovel, sledge, stoneWall, streetLamp, well, woodpile } from '../parts/props';
@@ -26,8 +26,8 @@ export function buildRow(site: Site): void {
   const { data } = site;
 
   // Ground goes into chunks of its own: it receives shadows but never casts them.
-  rowGround(site, [{ site: site.chunk('row-south-ground'), z0: 64, z1: 97 }, { site: site.chunk('row-north-ground'), z0: 33.4, z1: 64 }]);
-  courtGround(site.chunk('row-south-ground'));
+  rowGround(site);
+  courtGround(site);
 
   for (const lot of LOTS) {
     if (lot.district !== 'row') continue;
@@ -121,6 +121,10 @@ export function buildRow(site: Site): void {
     s.b.at({ x, z, ry }, () => stoneWall(s, length, height));
   }
 
+  // The lamplighter never lets their own lamp go out. It hangs at the corner that frames the title picture.
+  const keeper = find('lamplighter'), [kx, kz] = lotPoint(keeper, -keeper.spec.width / 2 + 0.24, 0.1);
+  south.b.at({ x: kx, z: kz, ry: keeper.ry }, () => wallLantern(south, 0, 2.2, 0.06, { intensity: 11, range: 7, alwaysOn: true }));
+
   // Tools forgotten at the doors, and a cat on a warm step.
   leaning(south, 'lamplighter', 1.15, (s) => shovel(s.b));
   leaning(mid, 'three-sisters', -1.2, (s) => broom(s.b));
@@ -133,17 +137,7 @@ export function buildRow(site: Site): void {
   strings(site, part);
   alley(site, mid, court);
 
-  // People went from door to window today, and somebody pulled a sled up to the square.
-  const line = (z0: number, z1: number, off: (t: number) => number): [number, number][] => steps(0, 1, 1 / Math.max(6, Math.abs(z1 - z0) / 1.4)).map((t) => {
-    const z = z0 + (z1 - z0) * t;
-    return [streetX(z) + off(t), z];
-  });
-  for (const [z0, z1, from, to] of [[93, 84, 0.4, -2.9], [86, 70, 2.9, 3.0], [83, 74.6, -2.9, -3.0], [72, 60, -2.8, -3.2], [66, 52, 3.1, 2.8], [58, 44, -3.1, -2.9], [50, 34, 3.0, 1.2]] as const) {
-    footprints(mid, site.dice, line(z0, z1, (t) => from + (to - from) * t + Math.sin(t * 7) * 0.22));
-  }
-  sledTracks(mid, line(75, 58, (t) => -2.9 + t * 0.5 + Math.sin(t * 6) * 0.35));
-  sledTracks(north, line(45, 32, (t) => 3.0 - t * 1.6 + Math.sin(t * 5) * 0.2));
-  for (const side of [-1, 1]) clods(mid, line(93, 32, () => side * 3.5), 0.35, 1.5);
+  for (const side of [-1, 1]) clods(mid, steps(93, 32, 1.4).map((z) => [streetX(z) + side * 3.5, z]), 0.35, 1.5);
 }
 
 function leaning(site: Site, id: string, offset: number, draw: (s: Site) => void): void {
@@ -229,8 +223,7 @@ function alley(site: Site, street: Site, court: Site): void {
   // The gaps between the walls and the back corners of the two houses.
   for (const s of [-1, 1]) data.colliders.push({ shape: 'box', position: [13.8, 2, z + s * (ALLEY.half + 0.45)], halfSize: [1.1, 2, 0.3] });
 
-  b.at({ x: 20.6, z: 75.6, ry: -Math.PI / 2 + 0.25 }, () => { well(court); court.lamp(0, 1.3, 1.5, 12, 8); });
-  court.lamp(24.0, 1.7, 74.5, 9, 6);
+  b.at({ x: 20.6, z: 75.6, ry: -Math.PI / 2 + 0.25 }, () => well(court));
   data.colliders.push({ shape: 'cylinder', position: [20.6, 1.2, 75.6], radius: 1.0, halfHeight: 1.2 });
   data.spot('row-court-well', 19.1, 75.6, Math.PI / 2, 'row');
 
@@ -256,9 +249,7 @@ function alley(site: Site, street: Site, court: Site): void {
   for (const [x, wz, ry, w, h] of [[24.72, 76.9, -Math.PI / 2, 1.9, 2.3], [24.72, 71.4, -Math.PI / 2, 1.6, 2.1], [19.7, 68.86, 0, 2.2, 2.0], [23.1, 68.86, 0, 1.3, 1.7], [16.9, 81.94, Math.PI, 1.6, 1.9], [20.4, 81.94, Math.PI, 1.8, 2.0]] as const) {
     b.at({ x, y: 0.08, z: wz, ry }, () => ivy(b, dice, w, h, 1.1));
   }
-  for (const [x, wz, ry] of [[24.7, 74.5, -Math.PI / 2], [18.6, 68.9, 0]] as const) b.at({ x, z: wz, ry }, () => wallLantern(court, 0, 1.72, 0.04));
-  footprints(court, dice, [[12.4, 75.2], [15.6, 75.5], [18.2, 73.6], [21, 72.4], [22.9, 70.9]]);
-  footprints(court, dice, [[22.7, 71], [22.6, 74], [21.4, 78.2], [18.8, 79.9]]);
+  for (const [x, wz, ry] of [[24.7, 74.5, -Math.PI / 2], [18.6, 68.9, 0]] as const) b.at({ x, z: wz, ry }, () => wallLantern(court, 0, 1.72, 0.04, { intensity: 9, range: 6 }));
   for (let i = 0; i < 46; i++) {
     const t = i / 46, a = t * Math.PI * 13, r = 4.6 * 0.3 * (1 - t) * 0.92 + 0.05;
     court.bulb(23.3 + Math.sin(a) * r, 0.7 + t * 4.0, 80.4 + Math.cos(a) * r, i % 4 ? 'gold' : 'red', 0.045);

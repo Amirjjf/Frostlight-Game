@@ -33,6 +33,9 @@ export const IRON = '#2e3038';
 export const BRASS = '#b88a3e';
 export const FIR = { deep: '#1d4a38', mid: '#2a6147', light: '#3d7757' } as const;
 
+/** Glass of lanterns, brighter than any bulb. */
+export const LANTERN = '#ffcc70';
+
 /** Bulb colours. Few, because each is its own material. */
 export const BULB = { amber: '#ffb65c', orange: '#ff8a3c', red: '#ff5a3c', gold: '#ffd58a' } as const;
 export type BulbColor = keyof typeof BULB;

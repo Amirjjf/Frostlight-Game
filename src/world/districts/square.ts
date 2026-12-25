@@ -2,10 +2,10 @@ import type { Vec3 } from '../../contracts';
 import { steps } from '../kit/math';
 import { arc, beam, box, extrude, lathe } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
-import { BENCH_RING, BENCHES, groundHeight, LOTS, lotPoint, WALKS } from '../layout';
+import { BENCH_RING, BENCHES, LOTS, lotPoint, WALKS } from '../layout';
 import { PAINT, PLASTER, ROOF, STONE } from '../palette';
 import { greatTree } from '../parts/greatTree';
-import { clods, footprints, sledTracks, squareGround } from '../parts/ground';
+import { clods, squareGround } from '../parts/ground';
 import { anchorsOf, house } from '../parts/house';
 import { archStones, windowUnit } from '../parts/openings';
 import { bollard, chestnutHut, gardenGate, noticeBoard, treeFence } from '../parts/plaza';
@@ -15,6 +15,7 @@ import { sculpture } from '../parts/sculpture';
 import { gift, streetTable } from '../parts/shop';
 import { clockFace } from '../parts/signs';
 import type { Site } from '../site';
+import { groundHeight } from '../terrain';
 import { headingOf } from './row';
 
 /** Point on the plaza by compass angle in degrees (0 is south, towards the Row) and distance from the tree. */
@@ -24,13 +25,14 @@ const polar = (deg: number, r: number): [number, number] => [Math.sin((deg * Mat
 export function buildSquare(site: Site): void {
   const { data } = site;
   const props = site.chunk('square-props'), tree = site.chunk('square-tree');
-  squareGround(site.chunk('square-ground'));
+  squareGround(site);
   greatTree(tree);
   data.colliders.push({ shape: 'cylinder', position: [0, 3, 0], radius: 4.62, halfHeight: 3 });
 
   for (const lot of LOTS) {
     if (lot.district !== 'square') continue;
-    house(site.chunk(lot.chunk), lot.spec, { x: lot.x, z: lot.z, ry: lot.ry });
+    // These facades stand well behind the edge of their chunk.
+    house(site.chunk(lot.chunk, 9), lot.spec, { x: lot.x, z: lot.z, ry: lot.ry });
     const [x, z] = lotPoint(lot, anchorsOf(lot.spec).doorX, 1.4);
     data.spot(`square-door-${lot.spec.id}`, x, z, headingOf(lot), 'square');
   }
@@ -40,7 +42,7 @@ export function buildSquare(site: Site): void {
   underTheTree(tree);
   besideTheWalks(props);
   borders(props);
-  traces(props);
+  shovelled(props);
 }
 
 const post = (site: Site, x: number, z: number, radius: number, half: number) =>
@@ -65,6 +67,8 @@ function lampsAndBenches(site: Site): void {
     b.at({ x, y: 0.03, z, ry }, () => bench(site));
     data.colliders.push({ shape: 'box', position: [x, 0.35, z], halfSize: [0.85, 0.35, 0.3], rotationY: ry });
     data.spot(`square-bench-${i + 1}`, x - Math.sin(a) * 0.8, z - Math.cos(a) * 0.8, ry, 'square');
+    // Two friends side by side at the bench nearest to the Row, half turned to each other.
+    if (i === 0) for (const s of [-1, 1]) data.spot(`square-bench-pair-${s < 0 ? 1 : 2}`, x - Math.sin(a) * 0.85 + Math.cos(ry) * s * 0.58, z - Math.cos(a) * 0.85 - Math.sin(ry) * s * 0.58, ry - s * 0.45, 'square');
   });
   // Bulbs from lamp to lamp. The exits stay open to the view.
   const ring = outer.map((deg): Vec3 => {
@@ -123,6 +127,10 @@ function besideTheWalks(site: Site): void {
   data.colliders.push({ shape: 'box', position: [hut.x, 1.2, hut.z], halfSize: [2.4, 1.2, 1.15], rotationY: hut.ry });
   const [hx, hz] = [hut.x + Math.sin(hut.ry) * 2.3, hut.z + Math.cos(hut.ry) * 2.3];
   data.spot('square-chestnuts', hx, hz, hut.ry + Math.PI, 'square');
+  // Room for a second person at the counter, beside the first.
+  data.spot('square-chestnut', hut.x + Math.cos(hut.ry) * 1.25 + Math.sin(hut.ry) * 2.15, hut.z - Math.sin(hut.ry) * 1.25 + Math.cos(hut.ry) * 2.15, hut.ry + Math.PI, 'square');
+  // Three singers in a shallow arc beside the southern walk, turned to whoever comes from the Row.
+  for (const [i, [x, z, facing]] of ([[-6.1, 18.9, 0.62], [-5.0, 18.25, 0.42], [-3.8, 17.95, 0.2]] as const).entries()) data.spot(`square-carol-${i + 1}`, x, z, facing, 'square');
   // The coals crackle in the pan on the counter.
   data.spot('audio.fire.chestnuts', hut.x + Math.sin(hut.ry), hut.z + Math.cos(hut.ry), hut.ry, 'square');
 
@@ -185,26 +193,12 @@ function borders(site: Site): void {
   }
 }
 
-/** What people left in the snow today: shovelled clods, footprints and sled runs. */
-function traces(site: Site): void {
-  const { dice } = site;
+/** Lumps that fell from the shovels along the swept walks. */
+function shovelled(site: Site): void {
   for (const [dx, dz] of WALKS) {
     for (const side of [-2, 2]) clods(site, [[dx * 13 + dz * side, dz * 13 - dx * side], [dx * 29 + dz * side, dz * 29 - dx * side]], 0.3, 2.2);
   }
   for (const r of [13.1]) clods(site, steps(0, 360, 12).map((deg) => polar(deg, r)), 0.3, 1.6);
-  const walk = (...points: [number, number][]) => footprints(site, dice, points);
-  walk([2.4, 26.6], [4.2, 25.2], [8, 21.6], [11.2, 20]);
-  walk([1.4, 24.6], [3.6, 23.4], [5.3, 22.6]);
-  walk([-1.6, 24], [-5, 21.2], [-8, 20.4], [-14, 19], [-17, 16.6]);
-  walk(polar(40, 12.8), [12.2, 13.6], [15.6, 17.2], [21, 21]);
-  walk(polar(285, 12.8), [-17, 6.4], [-24, 9.6], [-28.6, 10.6]);
-  walk(polar(240, 13.6), [-17, -10.6], [-24, -14.8]);
-  walk(polar(122, 13.6), [17, -9.6], [23.4, -11]);
-  walk([6.4, -9], [7.4, -16], [5, -24], [2, -28]);
-  walk([24, 3], [27, 8], [28.8, 10]);
-  sledTracks(site, steps(0, 1, 0.045).map((t) => [16.4 - 9 * t, 21.2 - 6.6 * t + Math.sin(t * 5) * 1.1]));
-  sledTracks(site, steps(0, 1, 0.045).map((t) => [-16.9 - 5.6 * t, 17.6 - 9.4 * t + Math.sin(t * 6) * 0.7]));
-  sledTracks(site, steps(0, 1, 0.045).map((t) => [24.4 - 3.4 * t + Math.sin(t * 5) * 0.8, 5.4 - 12 * t]));
 }
 
 /** Clock tower rising from the town hall: square shaft, belfry with open arches and a snowy spire. */
@@ -254,8 +248,7 @@ function clockTower(site: Site): void {
     }
     b.use('metal', PAINT.gold, 0.8);
     b.at({ y: shaft + 1.5 }, () => lathe(b, [[1.02, 0], [1.0, 0.08], [0.78, 0.4], [0.62, 1.0], [0.5, 1.3], [0.2, 1.46], [0.08, 1.7], [0, 1.72]], { segments: 18, crease: 0.9 }));
-    b.use('glow/#ffb65c');
-    b.at({ y: shaft + 0.3 }, () => lathe(b, [[0, 0], [0.3, 0.1], [0.3, 0.3], [0, 0.4]], { segments: 8 }));
+    site.glass({ y: shaft + 0.15, s: 2.4 });
     ledge(belfry, 0.3, 0.16);
     b.at({ y: belfry + 0.2 }, () => coneRoof(site, w / 2 + 0.1, 8.2, ROOF.moss, 5, 20));
     site.lamp(0, shaft + 1, 0, 20, 9);

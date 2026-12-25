@@ -73,12 +73,16 @@ export interface HouseAnchors {
 /** Open archway through houses that bridge a road. */
 export const PASSAGE = { width: 4.4, height: 4.1, rise: 1.7 } as const;
 
+/** Arched ground floor of the grand houses: equal bays with the door in the middle one, or just right of the middle. */
+const arcadeBays = (s: HouseSpec) => Math.max(3, Math.round(s.width / 3));
+const arcadeX = (s: HouseSpec, bay: number) => -s.width / 2 + 0.5 + ((s.width - 1) * (bay + 0.5)) / arcadeBays(s);
+
 /** Works out the plan without building anything, so that layout code and tests can use it. */
 export function anchorsOf(s: HouseSpec): HouseAnchors {
   const eaves = s.ground + s.storeys.reduce((a, h) => a + h, 0);
   const front = s.jetty * s.storeys.length;
   const half = s.front === 'gable' ? s.width / 2 : (s.depth + front) / 2;
-  const doorX = s.base === 'shopLeft' ? s.width / 2 - 1.05 : s.base === 'shopRight' ? -s.width / 2 + 1.05 : s.base === 'home' ? (s.seed % 2 ? 1 : -1) * s.width * 0.24 : 0;
+  const doorX = s.base === 'shopLeft' ? s.width / 2 - 1.05 : s.base === 'shopRight' ? -s.width / 2 + 1.05 : s.base === 'home' ? (s.seed % 2 ? 1 : -1) * s.width * 0.24 : s.base === 'arcade' ? arcadeX(s, Math.floor(arcadeBays(s) / 2)) : 0;
   const shopX = s.base === 'shopLeft' ? -0.85 : s.base === 'shopRight' ? 0.85 : s.base === 'shopCentre' ? s.width * 0.29 : null;
   return { doorX, shopX, eaves, top: eaves + half * s.pitch, front };
 }
@@ -111,8 +115,10 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
   const { b, dice } = site;
   const W = s.width, half = W / 2;
   const wallOptions = (y0: number, extra: object = {}) => ({ shade: plasterShade(s.seed, y0), bump: plasterBump(s.seed), ...extra });
+  // Every house has its own habits: two kinds of rooms, one kind of Christmas in its windows.
+  const rooms = [s.seed % 4, (s.seed + 1 + (s.seed % 2)) % 4], custom = (['arch', 'star', 'wreath'] as const)[Math.floor(s.seed / 2) % 3];
   const windowStyle = (w: number, h: number, extra: Partial<WindowStyle> = {}): WindowStyle => ({
-    w, h, variant: dice.int(0, 3), frame: s.frame, wall: s.plaster, shutters: s.shutters, arched: s.arched,
+    w, h, variant: rooms[dice.chance(0.7) ? 0 : 1], dressing: dice.chance(0.42) ? custom : null, frame: s.frame, wall: s.plaster, shutters: s.shutters, arched: s.arched,
     surround: s.grand ? 'stone' : s.timber ? 'none' : 'timber', panes: 1, ...extra,
   });
 
@@ -151,12 +157,12 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
       later.push(() => b.at({ x, y: 1.0 }, () => windowUnit(site, windowStyle(1.1, 1.35, { flowers: true, surround: s.grand ? 'stone' : 'timber' }))));
     }
   } else if (s.base === 'arcade') {
-    const bays = Math.max(3, Math.round(W / 3));
+    const bays = arcadeBays(s);
     for (let i = 0; i < bays; i++) {
-      const x = -half + 0.5 + ((W - 1) * (i + 0.5)) / bays;
+      const x = arcadeX(s, i);
       const isDoor = i === Math.floor(bays / 2);
       const w = Math.min(1.75, W / bays - 0.95), h = s.ground - 1.0;
-      if (isDoor) addDoor(x, w, h, { arched: true, raise, wreath: true, lantern: true });
+      if (isDoor) addDoor(x, w, h, { arched: true, raise, wreath: true, portal: s.grand, lantern: s.grand ? { intensity: 20, range: 11 } : true });
       else {
         holes.push(holeFor(x, 0.75, w, h - 0.45));
         later.push(() => b.at({ x, y: 0.75 }, () => windowUnit(site, windowStyle(w, h - 0.45, { arched: true, surround: 'stone', panes: 2, shutters: null }))));
@@ -216,7 +222,11 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
         }
         if (s.turret && Math.sign(x) === s.turret.side && Math.abs(x) > half - s.turret.radius - 0.3) continue;
         openings.push(holeFor(x, sill, ww, wh));
-        b.at({ x, y: sill }, () => windowUnit(site, windowStyle(ww, wh, { flowers: s.flowers && floor === 1, arched: s.arched && (s.grand ? floor === 1 : true) })));
+        // Upper rooms keep quiet hours; the middle of the first floor of a grand house is its best room.
+        const middle = Math.abs(x) < (W / s.windows) * 0.8, closed = !!s.shutters && !(s.flowers && floor === 1) && dice.chance(floor > 1 ? 0.34 : 0.14);
+        b.at({ x, y: sill }, () => windowUnit(site, windowStyle(ww, wh, {
+          flowers: s.flowers && floor === 1, arched: s.arched && (s.grand ? floor === 1 : true), closed, hood: s.grand && floor === 1 && (middle || i % 2 === s.seed % 2), ...(closed ? { dressing: null } : {}),
+        })));
       }
       b.use('plaster', s.plaster);
       wall(b, -half, half, y0, y1, wallOptions(y0, { holes: openings }));
@@ -235,8 +245,6 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors): void {
     chimney(site, c.x, a.eaves + top.height(across, along) - 0.1, c.z, c.h, 0.68, 0.54, c.pots ?? 1);
   }
   if (s.turret) turret(site, s, a);
-  // Entrance light of the plaza buildings, so that their fronts do not drown in blue.
-  if (s.grand) site.lamp(0, 3.1, 2.0, 22, 11);
 
   for (const place of later) place();
   if (s.sign) {
@@ -716,8 +724,7 @@ function gateway(site: Site, s: HouseSpec, holes: Hole[], later: (() => void)[])
     }
     garland(site, arc(0, spring, w / 2 + 0.12, 0, Math.PI, 16, rise + 0.12).map(([x, y]) => [x, y, 0.2] as const), { radius: 0.11, every: 0.32 });
     bow(b, 0, h + 0.1, 0.36, 0.5);
-    for (const side of [-1, 1]) wallLantern(site, side * (w / 2 + 1.0), 2.5, 0.1);
-    site.lamp(0, 2.7, 1.2, 26, 11);
+    for (const side of [-1, 1]) wallLantern(site, side * (w / 2 + 1.0), 2.5, 0.1, { intensity: 15, range: 10 });
     // Clock over the arch.
     b.at({ y: s.ground + s.storeys[0] * 0.5, z: s.jetty + 0.05 }, () => {
       b.use('stone', STONE.light);

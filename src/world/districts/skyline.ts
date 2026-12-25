@@ -1,4 +1,4 @@
-import { ball, bar, box, lathe } from '../kit/shapes';
+import { ball, bar, box, lathe, pad } from '../kit/shapes';
 import { PAINT, PLASTER, ROOF, TIMBER } from '../palette';
 import { firSet } from '../parts/fir';
 import { chimney, dormer, roof, RoofShape } from '../parts/roof';
@@ -52,8 +52,23 @@ export function buildSkyline(site: Site): void {
         const side = dice.pick([-1, 1]), q = (w / 2) * 0.36;
         b.at({ x: side * (w / 2 - q), y: eaves + shape.at(q) + 0.2, z: -depth * dice.range(0.35, 0.6), ry: (side * Math.PI) / 2 }, () => dormer(part, 0.95, 1.1, 1.3, { wall: plaster, frame: PAINT.cream, roof: color, trim: PAINT.cream, variant: dice.int(0, 3), detail: 0, seed: row }));
       }
-      const pane = (px: number, y: number, pw: number, ph: number) => {
-        b.use(`window/${dice.int(0, 3)}`);
+      // Every house keeps to one kind of window and mostly to one kind of room.
+      const wide = dice.range(0.78, 1.08), tall = dice.range(1.15, 1.4), twin = dice.chance(0.4), room = dice.int(0, 3), boards = shutters ?? PAINT.wine;
+      const sill = (px: number, y: number, pw: number) => {
+        b.use('snow', '#eef3fb');
+        pad(b, px, y - 0.01, pw + 0.2, 0.14, 0, 0.18, 0.05);
+      };
+      const pane = (px: number, y: number, pw: number, ph: number, quiet = false) => {
+        if (quiet) {
+          // Shutters pulled to for the night.
+          b.use('paint', boards, 0.95);
+          for (const s of [-1, 1]) pad(b, px + (s * pw) / 4, y + ph / 2, pw / 2 - 0.02, ph, 0.02, 0.095, 0.015);
+          b.use('paint', boards, 0.7);
+          for (const s of [-1, 1]) for (const t of [0.27, 0.73]) pad(b, px + (s * pw) / 4, y + ph * t, pw / 2 - 0.16, ph * 0.32, 0.09, 0.115, 0.01);
+          sill(px, y, pw);
+          return;
+        }
+        b.use(`window/${dice.chance(0.75) ? room : (room + 1) % 4}`);
         b.quad(b.v(px - pw / 2, y, 0.03, 0, 0, 1, 0, 0), b.v(px + pw / 2, y, 0.03, 0, 0, 1, 1, 0), b.v(px + pw / 2, y + ph, 0.03, 0, 0, 1, 1, 1), b.v(px - pw / 2, y + ph, 0.03, 0, 0, 1, 0, 1));
         b.use('paint', PAINT.cream);
         bar(b, px, y, px, y + ph, 0.06, 0.02, 0.08);
@@ -62,11 +77,26 @@ export function buildSkyline(site: Site): void {
         bar(b, px - pw / 2, y + ph, px + pw / 2, y + ph, 0.1, 0, 0.1);
         if (shutters && !timber) {
           b.use('paint', shutters);
-          for (const s of [-1, 1]) box(b, px + s * (pw / 2 + 0.24), y + ph / 2, 0.06, 0.38, ph, 0.05, 0.012);
+          for (const s of [-1, 1]) pad(b, px + s * (pw / 2 + 0.24), y + ph / 2, 0.38, ph, 0.02, 0.085, 0.012);
         }
-        b.use('snow', '#eef3fb');
-        box(b, px, y - 0.02, 0.08, pw + 0.2, 0.12, 0.2, 0.045);
+        sill(px, y, pw);
       };
+      // An oriel on carved brackets breaks some of the flat fronts.
+      const oriel = dice.chance(0.5) ? dice.pick([-1, 0, 1]) * w * 0.2 : null, ow = 1.9, od = 0.62;
+      if (oriel !== null) {
+        b.at({ x: oriel, y: 0.3 + storey }, () => {
+          b.use('timber', timber ?? TIMBER.dark);
+          for (const s of [-1, 1]) box(b, s * (ow / 2 - 0.12), -0.12, od / 2, 0.16, 0.3, od, 0.04);
+          b.use(timber ? 'plaster' : 'paint', timber ? plaster : boards, 1.08);
+          box(b, 0, 0.42, od / 2, ow, 0.84, od, 0.03);
+          box(b, 0, storey - 0.3, od / 2, ow, 0.36, od, 0.03);
+          b.use('timber', timber ?? TIMBER.dark);
+          for (const s of [-1, 0, 1]) box(b, s * (ow / 2 - 0.05), storey / 2 - 0.05, od - 0.03, 0.12, storey - 0.3, 0.12, 0.02);
+          b.at({ z: od - 0.06 }, () => { for (const s of [-1, 1]) pane(s * ow * 0.25, 0.86, ow / 2 - 0.16, storey - 1.36); });
+          b.use('snow', '#eef3fb');
+          lathe(b, [[1.12, storey - 0.14], [1.18, storey - 0.04], [1.0, storey + 0.14], [0.5, storey + 0.42], [0, storey + 0.5]], { segments: 10, from: -Math.PI / 2, to: Math.PI / 2, oval: 0.72, crease: 9 });
+        });
+      }
       // Faces that can be seen from the streets and from above.
       for (const [ox, oz, turn, span] of [[0, 0.02, 0, w], [w / 2 + 0.02, -depth / 2, Math.PI / 2, depth], [-w / 2 - 0.02, -depth / 2, -Math.PI / 2, depth]] as const) {
         b.at({ x: ox, z: oz, ry: turn }, () => {
@@ -75,7 +105,11 @@ export function buildSkyline(site: Site): void {
             const y = 0.3 + storey * f;
             for (let i = 0; i < count; i++) {
               const px = -span / 2 + (span * (i + 0.5)) / count;
-              if (f && !dice.chance(0.22)) pane(px, y + 0.85, 0.9, 1.25);
+              if (!f || (!turn && f === 1 && oriel !== null && Math.abs(px - oriel) < ow / 2 + wide / 2)) continue;
+              if (dice.chance(0.14)) continue;
+              const quiet = dice.chance(0.24);
+              if (twin && !shutters) for (const s of [-1, 1]) pane(px + s * 0.4, y + 0.85, 0.66, tall, quiet);
+              else pane(px, y + 0.85, wide, tall, quiet);
             }
             if (!timber || !f) continue;
             b.use('timber', timber);
