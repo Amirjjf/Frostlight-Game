@@ -22,6 +22,8 @@ export type Task =
       look?: Vec3;
       /** Played in turn, one every few seconds. */
       gestures?: readonly Gesture[];
+      /** Seconds between two of them, for a livelier stay than usual. */
+      every?: number;
       mood?: Mood;
       /** Radians the body swings to each side of `heading`, as when sweeping. */
       sweep?: number;
@@ -40,6 +42,11 @@ export interface FolkConfig {
   greets?: boolean;
   /** Takes a snowball as the best thing that happened all day. */
   child?: boolean;
+  /**
+   * Height above the ground of whatever they sit or stand on at home. Such a one stays put, turns only the
+   * head, and is not pushed by walls or neighbours.
+   */
+  perch?: number;
   routine: readonly Task[];
 }
 
@@ -79,6 +86,9 @@ const HIT_REST = 5;
 const BLINK = 0.3;
 /** A thrower further off than this is not turned to. */
 const THROWER_RANGE = 18;
+/** Seconds it takes to hop up onto a seat, and how high the hop goes over it. */
+const HOP_SECONDS = 0.7;
+const HOP_ARC = 0.18;
 
 /** What follows a snowball: a start, then gestures at their own seconds, and back to the day at `end`. */
 interface Reaction {
@@ -134,16 +144,63 @@ export class Folk {
   private reactionStep = 0;
   private rest = 0;
   private blink = 0;
+  /** Height above the ground: on a seat, or on the way up to it. */
+  lift: number;
+  /** The way still to walk in, before the day begins. */
+  private errand: readonly Point[] | null = null;
+  /** How far through the hop onto a seat, or below zero. */
+  private hop = -1;
+  private readonly hopFrom: Point = { x: 0, z: 0 };
 
   constructor(readonly config: FolkConfig, private readonly random: () => number) {
     this.position = { ...config.home };
     this.anchor = { ...config.home };
     this.heading = config.heading;
+    this.lift = config.perch ?? 0;
     this.mood = config.mood ?? 'neutral';
     this.phase = random() * Math.PI * 2;
     this.clock = random() * 20;
     this.chatCooldown = 6 + random() * 20;
     this.next();
+  }
+
+  /** At home at once, the day starting over. */
+  settle(): void {
+    this.restart(this.config.home);
+    this.heading = this.config.heading;
+    this.lift = this.config.perch ?? 0;
+    this.next();
+  }
+
+  /** Starts at the first point, walks through the rest, and then begins the day. */
+  enter(path: readonly Point[]): void {
+    this.restart(path[0]!);
+    this.errand = path.slice(1);
+    this.heading = headingTo(path[0]!.x, path[0]!.z, path[1]!.x, path[1]!.z);
+    this.lift = 0;
+    // No stopping for a chat on the way.
+    this.chatCooldown = 40;
+  }
+
+  /** True while still on the way in. */
+  get arriving(): boolean {
+    return this.errand !== null || this.hop >= 0;
+  }
+
+  private restart(from: Point): void {
+    this.position.x = this.anchor.x = from.x;
+    this.position.z = this.anchor.z = from.z;
+    this.errand = null;
+    this.hop = -1;
+    this.step = -1;
+    this.waypoint = 0;
+    this.stuck = 0;
+    this.closest = Infinity;
+    this.drive = 0;
+    this.interrupt = 'none';
+    this.partner = null;
+    this.reaction = null;
+    this.activity = 'stand';
   }
 
   get id(): string {
@@ -166,7 +223,7 @@ export class Folk {
   }
 
   get canChat(): boolean {
-    return this.interrupt === 'none' && !this.reaction && this.chatCooldown <= 0;
+    return this.interrupt === 'none' && !this.reaction && this.chatCooldown <= 0 && this.hop < 0;
   }
 
   /** The face a snowball puts on for a moment, over the mood of the day. Null otherwise. */
@@ -252,7 +309,7 @@ export class Folk {
     const pip = around.pip;
     const pipDistance = pip ? Math.hypot(pip.x - this.position.x, pip.z - this.position.z) : Infinity;
     if (pipDistance > WAIT_RANGE + 0.6) this.waited = 0;
-    if (pip && this.interrupt === 'none' && !this.reaction) this.considerNotice(pip, pipDistance);
+    if (pip && this.interrupt === 'none' && !this.reaction && this.hop < 0) this.considerNotice(pip, pipDistance);
 
     if (this.reaction && this.interrupt !== 'talk') this.recover(dt, pip, pipDistance);
     else {
@@ -274,11 +331,16 @@ export class Folk {
     }
     if (this.reaction) this.playOut(dt);
 
-    for (const other of around.folk) {
-      if (other !== this) this.keepDistance(other.position.x, other.position.z, FOLK_SPACE, 0.9, dt);
+    if (this.config.perch !== undefined && !this.errand) {
+      // Seated, or hopping up: only the head follows what goes on.
+      if (this.hop < 0) this.heading = this.config.heading;
+    } else {
+      for (const other of around.folk) {
+        if (other !== this) this.keepDistance(other.position.x, other.position.z, FOLK_SPACE, 0.9, dt);
+      }
+      if (pip) this.keepDistance(pip.x, pip.z, PIP_SPACE, 1.8, dt);
+      around.obstacles.resolve(this.position, BODY_RADIUS);
     }
-    if (pip) this.keepDistance(pip.x, pip.z, PIP_SPACE, 1.8, dt);
-    around.obstacles.resolve(this.position, BODY_RADIUS);
 
     // What the legs animate is the distance really covered, however it came about.
     this.motion.speed = Math.hypot(this.position.x - fromX, this.position.z - fromZ) / dt;
@@ -367,41 +429,25 @@ export class Folk {
   }
 
   private routine(dt: number, around: Surroundings): void {
+    if (this.hop >= 0) {
+      this.climb(dt);
+      return;
+    }
+    if (this.errand) {
+      this.mood = this.config.mood ?? 'neutral';
+      this.follow(this.errand, dt, around);
+      return;
+    }
     const task = this.config.routine[this.step]!;
     this.mood = ('do' in task ? task.mood : undefined) ?? this.config.mood ?? 'neutral';
     if ('go' in task) {
-      this.activity = 'walk';
-      let target = task.go[this.waypoint]!;
-      let last = this.waypoint === task.go.length - 1;
-      let distance = Math.hypot(target.x - this.position.x, target.z - this.position.z);
-      if (distance < this.closest - 0.1) {
-        this.closest = distance;
-        this.stuck = 0;
-      } else this.stuck += dt;
-      // Someone standing on the spot must not stop the whole day.
-      if (distance < (last ? 0.12 : 0.35) || this.stuck > STUCK_AFTER) {
-        this.stuck = 0;
-        this.closest = Infinity;
-        if (last) {
-          this.anchor.x = target.x;
-          this.anchor.z = target.z;
-          this.next();
-          // Coming to rest takes a moment more.
-          this.halt(dt);
-          return;
-        }
-        // Straight on towards the following point, without breaking step.
-        target = task.go[++this.waypoint]!;
-        last = this.waypoint === task.go.length - 1;
-        distance = Math.hypot(target.x - this.position.x, target.z - this.position.z);
-      }
-      this.walk(target, distance, last, dt, around);
+      this.follow(task.go, dt, around);
       return;
     }
 
     // Pushed aside, by Pip perhaps: go back once there is room.
     const away = Math.hypot(this.anchor.x - this.position.x, this.anchor.z - this.position.z);
-    if (away > (this.activity === 'walk' ? 0.12 : 0.35) && !crowded(this.anchor, this, around)) {
+    if (this.config.perch === undefined && away > (this.activity === 'walk' ? 0.12 : 0.35) && !crowded(this.anchor, this, around)) {
       this.activity = 'walk';
       this.walk(this.anchor, away, true, dt, around);
       return;
@@ -415,10 +461,68 @@ export class Folk {
     this.gestureClock -= dt;
     if (task.gestures && this.gestureClock <= 0) {
       this.play(task.gestures[this.gestureIndex++ % task.gestures.length]!);
-      this.gestureClock = task.do === 'work' ? 1.8 : GESTURE_GAP + this.random() * 1.5;
+      this.gestureClock = task.do === 'work' ? 1.8 : (task.every ?? GESTURE_GAP) + this.random() * 1.5;
     }
     this.left -= dt;
     if (this.left <= 0) this.next();
+  }
+
+  /** Walks a leg of the routine, or the way in. */
+  private follow(path: readonly Point[], dt: number, around: Surroundings): void {
+    this.activity = 'walk';
+    let target = path[this.waypoint]!;
+    let last = this.waypoint === path.length - 1;
+    let distance = Math.hypot(target.x - this.position.x, target.z - this.position.z);
+    if (distance < this.closest - 0.1) {
+      this.closest = distance;
+      this.stuck = 0;
+    } else this.stuck += dt;
+    // Someone standing on the spot must not stop the whole day.
+    if (distance < (last ? 0.12 : 0.35) || this.stuck > STUCK_AFTER) {
+      this.stuck = 0;
+      this.closest = Infinity;
+      if (last) {
+        this.anchor.x = target.x;
+        this.anchor.z = target.z;
+        const entering = path === this.errand;
+        this.errand = null;
+        if (entering && this.config.perch !== undefined) {
+          this.hop = 0;
+          this.hopFrom.x = this.position.x;
+          this.hopFrom.z = this.position.z;
+          this.drive = 0;
+          return;
+        }
+        this.next();
+        // Coming to rest takes a moment more.
+        this.halt(dt);
+        return;
+      }
+      // Straight on towards the following point, without breaking step.
+      target = path[++this.waypoint]!;
+      last = this.waypoint === path.length - 1;
+      distance = Math.hypot(target.x - this.position.x, target.z - this.position.z);
+    }
+    this.walk(target, distance, last, dt, around);
+  }
+
+  /** The hop from the ground onto the seat, turning to face the way they will sit. */
+  private climb(dt: number): void {
+    const { home, heading, perch } = this.config;
+    this.activity = 'stand';
+    this.hop = Math.min(1, this.hop + dt / HOP_SECONDS);
+    const t = this.hop * this.hop * (3 - 2 * this.hop);
+    this.position.x = this.hopFrom.x + (home.x - this.hopFrom.x) * t;
+    this.position.z = this.hopFrom.z + (home.z - this.hopFrom.z) * t;
+    this.lift = perch! * t + Math.sin(Math.PI * this.hop) * HOP_ARC;
+    this.face(heading, dt);
+    if (this.hop < 1) return;
+    this.hop = -1;
+    this.lift = perch!;
+    this.heading = heading;
+    this.anchor.x = home.x;
+    this.anchor.z = home.z;
+    this.next();
   }
 
   private walk(target: Point, distance: number, last: boolean, dt: number, around: Surroundings): void {
@@ -506,8 +610,9 @@ export class Folk {
       this.lookAt(this.partner.position.x, this.partner.config.height * 0.68, this.partner.position.z);
       return;
     }
-    const task = this.config.routine[this.step]!;
-    if (this.activity !== 'walk' && 'do' in task && task.look) this.lookAt(task.look[0], task.look[1], task.look[2]);
+    // None yet for somebody still on the way in.
+    const task = this.config.routine[this.step];
+    if (this.activity !== 'walk' && task && 'do' in task && task.look) this.lookAt(task.look[0], task.look[1], task.look[2]);
     else this.looking = false;
   }
 

@@ -6,6 +6,7 @@ import { gameStore } from '../state';
 import { cast, type CastMember, SNOWPAL } from './cast';
 import { createConversations } from './conversations';
 import { mingle } from './crowd';
+import { type Detail, simplify } from './detail';
 import { dialogue } from './dialogue';
 import { Folk, type PipState, type Surroundings } from './folk';
 import { roster, type Whereabouts } from './roster';
@@ -20,6 +21,17 @@ const REACH = 1.9;
 const OUT_OF_EARSHOT = 4.5;
 /** Seconds a talk gesture takes, after which a speaker still typing starts another. */
 const TALK_GESTURE = 1.75;
+/** How much light the square needs before the later neighbours come out. */
+const COMES_OUT = 0.6;
+/** A rise this steep in one frame is a load, not the wave of light: they are simply there. */
+const SUDDEN = 0.35;
+/** Where the roster has somebody who is not about, out of reach of snowballs and ears. */
+const AWAY = -1000;
+/** Seconds of its day a townsperson has behind it when first seen, so that nobody starts at attention. */
+const WARM_UP = 1.6;
+/** Metres beyond which a few updates a second look the same. */
+const HALF_RATE = 16;
+const QUARTER_RATE = 34;
 
 export interface SpeakerPlace {
   x: number;
@@ -37,9 +49,12 @@ interface Townsperson {
   member: CastMember;
   brain: Folk;
   body: Snowfolk;
+  detail: Detail;
   gaze: Vector3;
   item: Interactable;
   whereabouts: Whereabouts;
+  /** Out of doors. Some are not until the square is lit. */
+  present: boolean;
   /** Frame time not yet given to this one, while updated less often. */
   owed: number;
 }
@@ -48,7 +63,7 @@ interface Townsperson {
 const LONGEST_STEP = 0.1;
 
 export function createNpcs(context: GameContext, world: WorldBuild, player: Player, interactions: Interactions): Npcs {
-  const { scene, camera, events, materials } = context;
+  const { scene, camera, events, materials, lights } = context;
   const snowpal = createSnowpal(materials);
   const snowpalY = world.groundHeight(SNOWPAL.x, SNOWPAL.z);
   snowpal.root.position.set(SNOWPAL.x, snowpalY, SNOWPAL.z);
@@ -64,24 +79,29 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   let line = -1;
   let gestureLeft = 0;
   let frame = 0;
+  /** The square's light as last seen, and whether the later neighbours are out. */
+  let light = 0;
+  let out = false;
 
   const folk: Townsperson[] = cast(world, world.colliders, obstacles).map((member) => {
     const brain = new Folk(member, context.random(`npc:${member.id}`));
     const body = createSnowfolk(materials, member.look, 'npc');
     body.setMotion(brain.motion);
-    scene.add(body.root);
-    const whereabouts: Whereabouts = { name: member.name, x: 0, z: 0, activity: brain.activity };
+    const detail = simplify(body.root);
+    const whereabouts: Whereabouts = { name: member.name, x: AWAY, z: AWAY, activity: brain.activity };
     roster.set(member.id, whereabouts);
     const item: Interactable = {
       id: `npc.${member.id}`,
       position: new Vector3(),
       radius: REACH,
       prompt: `Talk to ${member.name}`,
-      enabled: () => talking === null && player.motion.grounded,
+      enabled: () => person.present && talking === null && player.motion.grounded,
     };
-    return { member, brain, body, gaze: new Vector3(), item, whereabouts, owed: 0 };
+    const person: Townsperson = { member, brain, body, detail, gaze: new Vector3(), item, whereabouts, present: false, owed: 0 };
+    return person;
   });
-  const brains = folk.map((person) => person.brain);
+  /** Those out of doors, who see and make way for each other. */
+  const brains: Folk[] = [];
   const pip: PipState = { x: 0, z: 0, speed: 0 };
   const around: Surroundings = { pip, folk: brains, obstacles };
   const forward = new Vector3();
@@ -95,7 +115,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     talking = person;
     line = -1;
     person.brain.beginTalk();
-    if (!conversations.begin({ id: person.member.id, name: person.member.name }, release)) release();
+    const { id, name, lines } = person.member;
+    if (!conversations.begin({ id, name, lines }, release)) release();
     else place(person);
   };
 
@@ -103,37 +124,20 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   const place = (person: Townsperson) => {
     const { brain, body, item, whereabouts } = person;
     const { x, z } = brain.position;
-    if (x !== body.root.position.x || z !== body.root.position.z) body.root.position.set(x, world.groundHeight(x, z), z);
+    const { position } = body.root;
+    if (x !== position.x || z !== position.z) position.set(x, world.groundHeight(x, z) + brain.lift, z);
+    else if (brain.arriving) position.y = world.groundHeight(x, z) + brain.lift;
     body.root.rotation.y = brain.heading;
-    item.position.copy(body.root.position);
+    item.position.copy(position);
     whereabouts.x = x;
     whereabouts.z = z;
     whereabouts.activity = brain.activity;
     if (person !== talking) return;
     speaker.x = x;
-    speaker.y = body.root.position.y;
+    speaker.y = position.y;
     speaker.z = z;
     speaker.height = person.member.height;
   };
-
-  const offs = [
-    events.on('interact', ({ id }) => {
-      if (talking) return;
-      const person = folk.find((each) => each.item.id === id);
-      if (person) begin(person);
-    }),
-    events.on('snowball:hit', ({ target }) => {
-      folk.find((each) => each.member.id === target)?.brain.hit();
-    }),
-    gameStore.subscribe((state, before) => {
-      // A new game starts with everyone a stranger.
-      if (state.phase === 'menu' && before.phase !== 'menu') conversations.forget();
-    }),
-  ];
-  for (const person of folk) {
-    offs.push(interactions.add(person.item));
-    place(person);
-  }
 
   /** The townsperson's turn to think and move, with the time it has been owed. */
   const step = (person: Townsperson, time: number, joyful: boolean) => {
@@ -153,6 +157,68 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.owed = 0;
   };
 
+  /** Puts somebody out of doors: at home and in the middle of something, or walking in from their door. */
+  const appear = (person: Townsperson, walking: boolean) => {
+    const { brain, body, member } = person;
+    if (walking && member.arrives) brain.enter(member.arrives);
+    else brain.settle();
+    person.present = true;
+    person.owed = 0;
+    brains.push(brain);
+    scene.add(body.root);
+    place(person);
+    if (walking) return;
+    const { pip: seen } = around;
+    around.pip = null;
+    for (let t = 0; t < WARM_UP; t += LONGEST_STEP) {
+      person.owed = LONGEST_STEP;
+      step(person, t, false);
+    }
+    around.pip = seen;
+  };
+
+  const retire = (person: Townsperson) => {
+    if (person === talking) {
+      dialogue.abandon();
+      release();
+    }
+    person.present = false;
+    brains.splice(brains.indexOf(person.brain), 1);
+    scene.remove(person.body.root);
+    person.whereabouts.x = person.whereabouts.z = AWAY;
+  };
+
+  /** The later neighbours come out as the square lights up, and are gone again in a new game. */
+  const watchLight = () => {
+    const now = lights.getRestoration('square');
+    const sudden = now - light > SUDDEN;
+    light = now;
+    if (now >= COMES_OUT === out) return;
+    out = !out;
+    for (const person of folk) {
+      if (!person.member.arrives) continue;
+      if (out) appear(person, !sudden);
+      else retire(person);
+    }
+  };
+
+  const offs = [
+    events.on('interact', ({ id }) => {
+      if (talking) return;
+      const person = folk.find((each) => each.item.id === id);
+      if (person?.present) begin(person);
+    }),
+    events.on('snowball:hit', ({ target }) => {
+      folk.find((each) => each.present && each.member.id === target)?.brain.hit();
+    }),
+    gameStore.subscribe((state, before) => {
+      // A new game starts with everyone a stranger.
+      if (state.phase === 'menu' && before.phase !== 'menu') conversations.forget();
+    }),
+  ];
+  for (const person of folk) offs.push(interactions.add(person.item));
+  for (const person of folk) if (!person.member.arrives) appear(person, false);
+
   return {
     get speaker() {
       return talking ? speaker : null;
@@ -165,6 +231,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       pip.z = player.position.z;
       pip.speed = player.motion.speed;
       around.pip = inScene ? pip : null;
+      watchLight();
 
       if (talking) {
         const far = Math.hypot(pip.x - talking.brain.position.x, pip.z - talking.brain.position.z) > OUT_OF_EARSHOT;
@@ -190,13 +257,15 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       frame++;
       for (let i = 0; i < folk.length; i++) {
         const person = folk[i]!;
+        if (!person.present) continue;
         person.owed = Math.min(person.owed + dt, 0.4);
         const dx = person.brain.position.x - camera.position.x;
         const dz = person.brain.position.z - camera.position.z;
         const distance = Math.hypot(dx, dz);
+        person.detail.setDistance(distance);
         // Far away or behind the camera, a few updates a second look the same.
         const behind = distance > 10 && dx * forward.x + dz * forward.z < 0;
-        const every = person === talking ? 1 : behind || distance > 45 ? 4 : distance > 24 ? 2 : 1;
+        const every = person === talking ? 1 : behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
         if ((frame + i) % every === 0) step(person, time, save.finished);
       }
     },
@@ -207,6 +276,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       talking = null;
       for (const person of folk) {
         roster.delete(person.member.id);
+        person.detail.dispose();
         person.body.dispose();
       }
       snowpal.dispose();

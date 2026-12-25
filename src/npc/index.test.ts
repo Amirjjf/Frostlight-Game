@@ -1,13 +1,15 @@
 /** The snowfolk module among the real streets: shadows, slow frames and the reduced motion setting. */
-import { Mesh, Vector3 } from 'three';
+import { Mesh, type Scene, SkinnedMesh, Vector3 } from 'three';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import type { WorldBuild } from '../contracts';
 import { gameStore } from '../state';
 import { STREET, streetX } from '../world/layout';
+import { cast } from './cast';
 import { dialogue } from './dialogue';
 import { Folk, type Surroundings } from './folk';
 import { createNpcs } from './index';
 import { roster } from './roster';
+import { createObstacles } from './steering';
 import { buildStreet, createContext, createStandingPip, noInteractions } from './testStreet';
 
 let world: WorldBuild;
@@ -85,6 +87,103 @@ test('turning reduced motion on mid-conversation shows this line and the next on
   gameStore.getState().updateSettings({ reducedMotion: false });
   dialogue.press();
   if (dialogue.store.getState().talk) expect(talk().shown).toBe(0);
+  npcs.dispose();
+  physics.dispose();
+});
+
+const bodies = (scene: Scene) => scene.children.filter((child) => child.name === 'Snowfolk').length;
+const LATER = ['holly', 'bellamy', 'ivy', 'fennel', 'sage'];
+const where = (id: string) => ({ ...roster.get(id)! });
+/** How far each of the later neighbours is from their place. */
+const fromHome = () => LATER.map((id) => {
+  const home = cast(world, world.colliders, createObstacles(world.colliders)).find((m) => m.id === id)!.home;
+  return Math.hypot(where(id).x - home.x, where(id).z - home.z);
+});
+
+test('as the light spreads over the square, the later neighbours walk in to their places', async () => {
+  const { scene, camera, npcs, physics, restoration } = await street();
+  camera.position.set(0, 2, 30);
+  npcs.update(1 / 20, 0);
+  expect(bodies(scene)).toBe(9);
+  // Out of reach until then.
+  for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
+
+  // The wave of light: a little more every frame.
+  for (let i = 1; i <= 120; i++) {
+    restoration.square = 0.3 + 0.7 * (i / 120);
+    npcs.update(1 / 20, i / 20);
+  }
+  expect(bodies(scene)).toBe(14);
+  expect(Math.min(...fromHome())).toBeGreaterThan(2);
+  for (let i = 0; i < 50 * 20; i++) npcs.update(1 / 20, 6 + i / 20);
+  for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.3);
+  // Sitting, the old couple are up on the bench, where snow and walls do not push them off.
+  for (const body of scene.children.filter((child) => child.name === 'Snowfolk')) {
+    if (Math.hypot(body.position.x - where('sage').x, body.position.z - where('sage').z) > 0.01) continue;
+    expect(body.position.y - world.groundHeight(body.position.x, body.position.z)).toBeCloseTo(0.5, 3);
+  }
+  npcs.dispose();
+  physics.dispose();
+}, 30_000);
+
+test('somebody stopped or snowballed on the way in carries on to their place', async () => {
+  const { events, npcs, physics, player, restoration } = await street();
+  for (let i = 1; i <= 120; i++) {
+    restoration.square = 0.3 + 0.7 * (i / 120);
+    npcs.update(1 / 20, i / 20);
+  }
+  player.teleport([where('holly').x, 0, where('holly').z + 1.2]);
+  events.emit('snowball:hit', { target: 'holly', position: [0, 0, 0] });
+  events.emit('interact', { id: 'npc.holly' });
+  for (let i = 0; i < 60; i++) npcs.update(1 / 20, i / 20);
+  expect(npcs.speaker).not.toBeNull();
+  while (dialogue.store.getState().talk) dialogue.press();
+  player.teleport([40, 0, 40]);
+  for (let i = 0; i < 60 * 20; i++) npcs.update(1 / 20, i / 20);
+  for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.3);
+  npcs.dispose();
+  physics.dispose();
+}, 30_000);
+
+test('a lit square that is simply loaded has everyone in place at once, and a new game empties it', async () => {
+  const { scene, npcs, physics, restoration } = await street();
+  restoration.square = 1;
+  // Frozen time, as for screenshots.
+  npcs.update(0, 0);
+  expect(bodies(scene)).toBe(14);
+  for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.05);
+
+  restoration.square = 0.3;
+  npcs.update(0, 0);
+  expect(bodies(scene)).toBe(9);
+  for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
+  npcs.dispose();
+  expect(roster.size).toBe(0);
+  physics.dispose();
+});
+
+test('a townsperson is one mesh, coarser the further the camera is', async () => {
+  const { scene, camera, npcs, physics } = await street();
+  const home = roster.get('baker')!;
+  const meshes = () => {
+    const found: SkinnedMesh[] = [];
+    const body = scene.children.find((child) => child.name === 'Snowfolk' && Math.hypot(child.position.x - home.x, child.position.z - home.z) < 0.01)!;
+    body.traverse((part) => void (part instanceof SkinnedMesh && found.push(part)));
+    return found;
+  };
+  const triangles: number[] = [];
+  for (const distance of [2, 11, 22, 60]) {
+    camera.position.set(home.x, 2, home.z + distance);
+    npcs.update(0, 0);
+    expect(meshes()).toHaveLength(1);
+    triangles.push(meshes()[0]!.geometry.index!.count / 3);
+  }
+  for (let i = 1; i < triangles.length; i++) expect(triangles[i]).toBeLessThan(triangles[i - 1]!);
+  expect(triangles.at(-1)).toBeLessThan(triangles[0]! * 0.4);
+  // And the whole model again up close.
+  camera.position.set(home.x, 2, home.z + 2);
+  npcs.update(0, 0);
+  expect(meshes()[0]!.geometry.index!.count / 3).toBe(triangles[0]);
   npcs.dispose();
   physics.dispose();
 });
