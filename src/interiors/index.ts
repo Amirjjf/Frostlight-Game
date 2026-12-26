@@ -1,19 +1,21 @@
 /**
- * Going into homes and out again: the prompts at the doors, the fade, what is drawn on each side of it, and how
- * much Pip melts.
+ * Going into homes and out again: the prompts at the doors, the walk through (or a plain fade), what is drawn on
+ * each side, and how much Pip melts.
  */
 import { type Light, type Object3D, type PerspectiveCamera, Vector3 } from 'three';
 import type {
   EventBus, InteriorBuild, InteriorId, Interactions, Player, Snowfolk, System, Vec3, WorldBuild,
 } from '../contracts';
+import type { Doors } from '../core/doors';
 import { Curtain } from './curtain';
 import { Melt } from './melt';
+import { Passage } from './passage';
 import { placeView } from './view';
 
 /**
  * Each home's way in and out. `step` is how far in front of the door spot Pip comes out, and `turn` how far the
- * camera is then swung from straight behind them. A lamp post stands against the bakery's door spot with the
- * house right behind, so Pip steps past it and the camera looks along the shop front.
+ * camera is then swung from straight behind them: the house is right behind, and a lamp post stands by the
+ * bakery's door, so the camera looks along the shop front and sees the door shut.
  */
 const DOORS: Readonly<Record<InteriorId, { prompt: string; step: number; turn: number }>> = {
   bakery: { prompt: 'Go into the bakery', step: 1, turn: 1.45 },
@@ -33,15 +35,30 @@ export interface PlacesDeps {
   events: EventBus;
   world: Pick<WorldBuild, 'root' | 'spots' | 'interiors'>;
   scene: { readonly children: readonly Object3D[] };
-  player: Pick<Player, 'position' | 'teleport' | 'motion'> & { setHeld(held: boolean): void };
-  pip: Pick<Snowfolk, 'root' | 'setMelt'>;
-  rig: { snap(yaw?: number): void; setInterior(room: InteriorBuild | null): void };
+  player: Pick<Player, 'position' | 'heading' | 'teleport' | 'motion'> & { setHeld(held: boolean): void };
+  pip: Pick<Snowfolk, 'root' | 'setMelt'> & Partial<Pick<Snowfolk, 'setMotion'>>;
+  rig: { snap(yaw?: number): void; setInterior(room: InteriorBuild | null): void; setEnabled?(enabled: boolean): void };
+  /**
+   * What it takes for Pip to walk through a door that opens: the doors, the camera and the ground. Without them
+   * there is only the fade.
+   */
+  walk?: {
+    doors: Doors;
+    camera: PerspectiveCamera;
+    groundHeight(x: number, z: number): number;
+    /** The picture as drawn, to melt from. */
+    picture?: HTMLCanvasElement;
+    /** True for those who ask for less movement: they get the plain fade. */
+    reducedMotion?(): boolean;
+  };
   view: { setInterior?(room: InteriorBuild | null): void };
   npcs: {
     readonly speaker: unknown;
     /** Their own scene children, which they show and hide themselves. */
     readonly roots: ReadonlySet<Object3D>;
     setInterior(room: InteriorBuild | null): void;
+    /** True while a townsperson is using a door. */
+    inDoorway?(door: string): boolean;
   };
   interactions: Pick<Interactions, 'add'>;
   /** True while the game is being played and watched from behind Pip. */
@@ -53,8 +70,12 @@ export interface PlacesDeps {
 export interface Places extends System {
   /** The room that is being shown, or null for the city. */
   readonly room: InteriorBuild | null;
-  /** True while a door's fade is under way. */
+  /** True while Pip is going through a door. */
   readonly busy: boolean;
+  /** Has to run after the physics and before Pip and the camera move: it holds both while Pip walks through. */
+  readonly actor: System;
+  /** To be called once the picture is drawn. */
+  drawn(): void;
   /** 0 is frozen, 1 is as melted as it gets. */
   readonly melt: number;
   readonly melting: boolean;
@@ -64,9 +85,9 @@ export interface Places extends System {
   show(room: InteriorBuild | null): void;
   /** At once, with no fade: Pip just inside the room, or out in the street in front of the door just left. */
   go(room: InteriorBuild | null): void;
-  /** Drops a fade where it is and gives Pip back the controls, as when something else moves them. */
+  /** Drops a passage where it is and gives Pip back the controls, as when something else moves them. */
   cancel(): void;
-  /** Drops any fade and brings the city back, with Pip frozen. For the menu, new games and loads. */
+  /** Drops any passage, shuts every door and brings the city back, Pip frozen. For the menu, new games, loads. */
   reset(): void;
   /** Where the game should be saved as standing, when that is not where Pip is. */
   savedPosition(): Vec3 | null;
@@ -85,10 +106,22 @@ export function createPlaces(deps: PlacesDeps): Places {
   let stage = 0;
   let hinted = false;
   let hintLeft = 0;
+  const { walk } = deps;
+  const passage = walk && rig.setEnabled && pip.setMotion ? new Passage({
+    doors: walk.doors, camera: walk.camera, player, groundHeight: walk.groundHeight,
+    pip: { setMotion: (motion) => pip.setMotion!(motion) },
+    rig: { snap: (yaw) => rig.snap(yaw), setEnabled: (enabled) => rig.setEnabled!(enabled) },
+  }) : null;
+  // Pip is never shut into a hallway.
+  const unwatch = walk?.doors.watch(() => (room ? null : player.position), true);
+  const busy = () => curtain.busy || !!passage?.busy;
 
   const tell = (fade: number, hint: string | null) => {
     const now = placeView.getState();
-    if (now.fade !== fade || now.hint !== hint) placeView.setState({ fade, hint });
+    const glow = passage?.glow ?? 0, still = passage?.still ?? 0;
+    if (now.fade !== fade || now.hint !== hint || now.glow !== glow || now.still !== still) {
+      placeView.setState({ fade, hint, glow, still });
+    }
   };
   const hintNow = () => (hintLeft > 0 ? MELT_HINT : null);
 
@@ -154,12 +187,29 @@ export function createPlaces(deps: PlacesDeps): Places {
   const release = () => player.setHeld(false);
 
   const cancel = () => {
+    passage?.cancel();
     curtain.cancel();
     release();
     tell(0, hintNow());
   };
 
+  /** Pip walks through, if the room's door in the street opens. */
+  const walkThrough = (next: InteriorBuild | null): boolean => {
+    const of = next ?? room;
+    if (!passage || !of || walk!.reducedMotion?.()) return false;
+    const out = doorstep(of);
+    return !!out && passage.start({
+      door: of.doorSpot,
+      room: of,
+      inward: next !== null,
+      outside: { ...out, turn: DOORS[of.id].turn },
+      change: show,
+      done: () => {},
+    });
+  };
+
   const through = (next: InteriorBuild | null) => {
+    if (busy() || walkThrough(next)) return;
     if (!curtain.start(() => cross(next), release)) return;
     player.setHeld(true);
   };
@@ -191,7 +241,7 @@ export function createPlaces(deps: PlacesDeps): Places {
 
   const offs = [
     events.on('interact', ({ id }) => {
-      if (!deps.playing() || curtain.busy) return;
+      if (!deps.playing() || busy()) return;
       for (const each of world.interiors.values()) {
         if (id === `interior.enter.${each.id}` && !room) through(each);
         else if (id === `interior.exit.${each.id}` && room === each) through(null);
@@ -208,7 +258,7 @@ export function createPlaces(deps: PlacesDeps): Places {
         position: new Vector3(x - Math.sin(door.facing) * AT_THE_DOOR, y, z - Math.cos(door.facing) * AT_THE_DOOR),
         radius: DOOR_REACH,
         prompt: DOORS[each.id].prompt,
-        enabled: () => room === null && !curtain.busy && player.motion.grounded,
+        enabled: () => room === null && !busy() && player.motion.grounded && !npcs.inDoorway?.(each.doorSpot),
       }));
     }
     // Offered once Pip has turned back towards the door, not the moment they arrive.
@@ -218,7 +268,7 @@ export function createPlaces(deps: PlacesDeps): Places {
       position: new Vector3(...each.exit),
       radius: Math.max(0.65, Math.min(1, arrived - 0.05)),
       prompt: LEAVE_PROMPT,
-      enabled: () => room === each && !curtain.busy,
+      enabled: () => room === each && !busy(),
     }));
   }
 
@@ -227,7 +277,26 @@ export function createPlaces(deps: PlacesDeps): Places {
       return room;
     },
     get busy() {
-      return curtain.busy;
+      return busy();
+    },
+    actor: {
+      update(dt) {
+        if (dt > 0) passage?.pose();
+      },
+      dispose() {},
+    },
+    drawn() {
+      if (!passage?.turning) return;
+      const { canvas } = placeView.getState();
+      const picture = walk!.picture;
+      const paper = canvas?.getContext('2d');
+      if (canvas && picture && paper) {
+        canvas.width = picture.width;
+        canvas.height = picture.height;
+        paper.drawImage(picture, 0, 0);
+      }
+      passage.change();
+      tell(curtain.amount, hintNow());
     },
     get melt() {
       return melt.amount;
@@ -255,6 +324,7 @@ export function createPlaces(deps: PlacesDeps): Places {
 
     reset() {
       cancel();
+      walk?.doors.reset();
       cross(null);
       melt.reset();
       applyMelt();
@@ -264,7 +334,8 @@ export function createPlaces(deps: PlacesDeps): Places {
     },
 
     savedPosition() {
-      return room ? (doorstep(room)?.position ?? null) : null;
+      const of = passage?.room ?? room;
+      return of ? (doorstep(of)?.position ?? null) : null;
     },
 
     pass(seconds) {
@@ -275,7 +346,8 @@ export function createPlaces(deps: PlacesDeps): Places {
     update(dt) {
       if (dt <= 0) return;
       curtain.update(dt);
-      if (deps.playing() && !curtain.busy) {
+      passage?.update(dt);
+      if (deps.playing() && !busy()) {
         hintLeft = Math.max(0, hintLeft - dt);
         warm(dt);
       }
@@ -286,8 +358,10 @@ export function createPlaces(deps: PlacesDeps): Places {
 
     dispose() {
       offs.splice(0).forEach((off) => off());
+      passage?.cancel();
+      unwatch?.();
       curtain.cancel();
-      placeView.setState({ fade: 0, hint: null });
+      placeView.setState({ fade: 0, hint: null, glow: 0, still: 0 });
     },
   };
 }

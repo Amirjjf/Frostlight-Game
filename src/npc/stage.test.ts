@@ -9,10 +9,13 @@ import { createNpcs, type SpeakerPlace } from './index';
 import { createDialogueStage } from './stage';
 import { buildStreet, createContext, createStandingPip, noInteractions, outside } from './testStreet';
 
+// The whole town is made here, which takes longer than the usual limit on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 let world: WorldBuild;
 beforeAll(async () => {
   world = await buildStreet();
-}, 30_000);
+}, 90_000);
 
 beforeEach(() => {
   vi.stubGlobal('document', { pointerLockElement: null });

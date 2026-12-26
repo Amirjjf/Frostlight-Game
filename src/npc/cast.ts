@@ -5,9 +5,12 @@
  */
 import type { SnowfolkLook, Vec3, WorldBuild } from '../contracts';
 import type { Speech } from '../quests/lines';
+import { admirers } from './admirers';
 import { type Board, createBoard, LOAVES } from './board';
+import { comeOut, type Doorway, doorway, goIn } from './doorways';
 import { errands } from './errands';
 import type { FolkConfig, Task } from './folk';
+import { hosts } from './hosts';
 import { market, stalls } from './market';
 import { hut, neighbours } from './neighbours';
 import { at, BREAD_STAND, busy, carry, CHILD, eye, gestures, go, SNOWMAN, SNOWPAL, stay, toward } from './places';
@@ -27,17 +30,18 @@ export interface CastMember extends FolkConfig {
   arrives?: readonly Point[];
   /** Where their greeting and call cards hang, from where they stand: stallholders' clear the awning. */
   card?: Point;
+  /** Never in the street: the host of a room, met only there. */
+  atHome?: boolean;
 }
 
-type Places = Pick<WorldBuild, 'spots' | 'paths'>;
+type Places = Pick<WorldBuild, 'spots' | 'paths' | 'doors' | 'interiors'>;
 
 /** Out of the shop with a full tray, set it on the stand, back in for more. */
-function baker(board: Board): CastMember {
+function baker(board: Board, shop: Doorway): CastMember {
   const door = at(-4.9, 88.6);
   // Behind the stand, facing whoever comes up the street; the way there goes round its end.
   const serve = at(-2.75, 85.75);
   const round = [at(-4.2, 86.6), at(-3.45, 85.65)];
-  const inside = at(-6.1, 87.45);
   const down = toward(serve, BREAD_STAND);
   const loaves = eye(BREAD_STAND, 0.85);
   return {
@@ -57,9 +61,9 @@ function baker(board: Board): CastMember {
       go(...round, serve),
       stay(1.2, 1.4, { heading: down, look: loaves, pose: 'offer', end: () => void (board.bread = LOAVES) }),
       stay(3, 4, { hold: null, heading: down, look: loaves, gestures: gestures('point', 'nod', 'cheer') }),
-      go(...[...round].reverse(), door, inside),
-      stay(3, 3.5, { hidden: true }),
-      carry({ hold: 'tray' }, door),
+      ...goIn(shop, [...round].reverse(), [3, 3.5]),
+      ...comeOut(shop, { hold: 'tray' }),
+      go(door),
     ],
   };
 }
@@ -291,8 +295,13 @@ function cocoa(): CastMember {
 }
 
 export function cast(places: Places, colliders: WorldBuild['colliders'], obstacles: Obstacles, board: Board = createBoard()): CastMember[] {
+  const parcel = doorway(places, 'row-door-guild');
   return [
-    baker(board), lamplighter(places, colliders, obstacles, board), mayor(), pim(board), dot(board), cocoa(),
-    ...neighbours(places.spots, board), ...errands(board, hut(places.spots), stalls(places.spots)), ...market(places.spots, board),
+    baker(board, doorway(places, 'row-door-bakery')), lamplighter(places, colliders, obstacles, board), mayor(), pim(board), dot(board), cocoa(),
+    ...neighbours(places.spots, board),
+    ...errands(board, hut(places.spots), stalls(places.spots), { bread: doorway(places, 'row-door-clockmaker'), parcel }),
+    ...market(places.spots, board),
+    ...admirers(board),
+    ...hosts(places.interiors),
   ];
 }

@@ -24,6 +24,8 @@ export interface Errand {
   say?: string;
   /** The step is left out of this round unless this is true when it comes up. */
   when?: () => boolean;
+  /** The door this step holds open, by the name of the spot outside it. */
+  door?: string;
 }
 
 /** One small thing to do while waiting. They are taken in turn. */
@@ -33,8 +35,8 @@ export interface Fidget {
   gesture?: Gesture;
   /** Radians to look round, from the way the step faces. */
   turn?: number;
-  /** Little hops. */
-  hop?: boolean;
+  /** Little hops, or how high in metres for a joyful one. */
+  hop?: boolean | number;
 }
 
 /** Where something else is carrying somebody: a sledge, or a dancing partner. */
@@ -48,8 +50,11 @@ export interface Ride {
 }
 
 export type Task =
-  /** Walk through the points in order. */
-  | ({ go: readonly Point[] } & Errand)
+  /**
+   * Walk through the points in order. `through` is the way through a doorway: exactly along the line, waiting
+   * while Pip is ahead. `keep` never gives a point up as out of reach.
+   */
+  | ({ go: readonly Point[]; through?: boolean; keep?: boolean } & Errand)
   /** Stay a while at the end of the last walk. */
   | ({
       do: 'stand' | 'work';
@@ -74,6 +79,10 @@ export type Task =
       fidget?: readonly Fidget[];
       /** Indoors: nobody to be seen until the stay is over. */
       hidden?: boolean;
+      /** Where they are while indoors. */
+      at?: Point;
+      /** The stay goes on until the door stands open and the way through is clear, however long that takes. */
+      wait?: boolean;
       /** Height above the ground, below zero to duck. */
       lift?: number;
     } & Errand);
@@ -122,6 +131,8 @@ export interface Surroundings {
   pip: PipState | null;
   folk: readonly Folk[];
   obstacles: Obstacles;
+  /** True once the door stands open and nobody is in the way through. Left out, every door is. */
+  ready?(door: string): boolean;
 }
 
 export const BODY_RADIUS = 0.3;
@@ -148,6 +159,8 @@ const HIT_REST = 5;
 const BLINK = 0.3;
 /** A thrower further off than this is not turned to. */
 const THROWER_RANGE = 18;
+/** Somebody on the way through a doorway waits while Pip is this close ahead. */
+const DOORWAY_HALT = 0.95;
 /** Seconds it takes to hop up onto a seat, and how high the hop goes over it. */
 const HOP_SECONDS = 0.7;
 const HOP_ARC = 0.18;
@@ -251,7 +264,11 @@ export class Folk {
   }
 
   private begin(): void {
-    this.step = (this.config.startAt ?? 0) - 1;
+    this.startFrom(this.config.startAt ?? 0);
+  }
+
+  private startFrom(index: number): void {
+    this.step = index - 1;
     this.hold = null;
     // What earlier steps of the loop would have left in the hands.
     for (let i = 0; i <= this.step; i++) {
@@ -327,8 +344,38 @@ export class Folk {
 
   get canChat(): boolean {
     const task = this.config.routine[this.step];
-    if (this.config.busy || this.config.mount || this.hold || this.hidden || (task && 'do' in task && task.until)) return false;
+    if (this.config.busy || this.config.mount || this.hold || this.hidden || task?.door || (task && 'do' in task && task.until)) return false;
     return this.interrupt === 'none' && !this.reaction && this.chatCooldown <= 0 && this.hop < 0;
+  }
+
+  /** The door the present step needs, if any. */
+  get door(): string | null {
+    return this.errand ? null : (this.config.routine[this.step]?.door ?? null);
+  }
+
+  /** True while waiting at a door to go through it. */
+  get waitingAtDoor(): boolean {
+    const task = this.config.routine[this.step];
+    return !this.errand && !!task && 'do' in task && task.wait === true;
+  }
+
+  /** True on the way through a doorway. */
+  get passing(): boolean {
+    const task = this.config.routine[this.step];
+    return !this.errand && !!task && 'go' in task && task.through === true;
+  }
+
+  /**
+   * Indoors at once, at the step of the day that is spent there, to come out by the door after `rest` seconds.
+   * False for somebody whose day never takes them in.
+   */
+  goIndoors(rest: number): boolean {
+    const index = this.config.routine.findIndex((task) => 'do' in task && task.hidden === true && task.at !== undefined);
+    if (index < 0) return false;
+    this.restart(this.config.home);
+    this.startFrom(index);
+    this.left = rest;
+    return true;
   }
 
   /** The face a snowball puts on for a moment, over the mood of the day. Null otherwise. */
@@ -416,7 +463,8 @@ export class Folk {
     const pip = around.pip;
     const pipDistance = pip ? Math.hypot(pip.x - this.position.x, pip.z - this.position.z) : Infinity;
     if (pipDistance > WAIT_RANGE + 0.6) this.waited = 0;
-    if (pip && pip.greetings !== false && this.interrupt === 'none' && !this.reaction && this.hop < 0 && !this.hidden) {
+    const passing = this.passing;
+    if (pip && pip.greetings !== false && this.interrupt === 'none' && !this.reaction && this.hop < 0 && !this.hidden && !passing) {
       this.considerNotice(pip, pipDistance);
     }
 
@@ -457,7 +505,7 @@ export class Folk {
     } else if (this.config.perch !== undefined && !this.errand) {
       // Seated, or hopping up: only the head follows what goes on.
       if (this.hop < 0) this.heading = this.config.heading;
-    } else if (!this.hidden) {
+    } else if (!this.hidden && !passing && !this.passing) {
       for (const other of around.folk) {
         if (other === this || other.config.mount || this.alongside(other)) continue;
         this.keepDistance(other.position.x, other.position.z, FOLK_SPACE, 0.9, dt);
@@ -564,6 +612,11 @@ export class Folk {
     this.stepTime = 0;
     if (task.say !== undefined) this.greeted = task.say;
     this.hidden = 'do' in task && task.hidden === true;
+    if (this.hidden && 'do' in task && task.at) {
+      this.position.x = this.anchor.x = task.at.x;
+      this.position.z = this.anchor.z = task.at.z;
+      this.drive = 0;
+    }
     if (task.hold !== undefined) this.hold = task.hold;
     task.start?.();
     if (task.gesture) this.play(task.gesture);
@@ -593,7 +646,8 @@ export class Folk {
     const task = this.config.routine[this.step]!;
     this.mood = ('do' in task ? task.mood : undefined) ?? this.config.mood ?? 'neutral';
     if ('go' in task) {
-      this.follow(task.go, dt, around);
+      if (task.through) this.pass(task.go, dt, around.pip);
+      else this.follow(task.go, dt, around, task.keep);
       return;
     }
 
@@ -626,7 +680,8 @@ export class Folk {
     }
     this.halt(dt);
     if (this.config.perch === undefined) {
-      const hop = this.fidget?.hop ? Math.abs(Math.sin(this.clock * 7)) * 0.07 : 0;
+      const high = this.fidget?.hop;
+      const hop = high ? Math.abs(Math.sin(this.clock * 7)) * (high === true ? 0.07 : high) : 0;
       this.lift += clamp((task.lift ?? 0) + hop - this.lift, -1.6 * dt, 1.6 * dt);
     }
     this.gestureClock -= dt;
@@ -636,6 +691,7 @@ export class Folk {
     }
     this.left -= dt;
     if (this.left > 0) return;
+    if (task.wait && task.door && around.ready && !around.ready(task.door)) return;
     if (task.until) {
       this.patience -= dt;
       if (!task.until() && this.patience > 0) return;
@@ -644,8 +700,47 @@ export class Folk {
     this.next();
   }
 
+  /** Through a doorway: exactly along the line, round its corners, and no shoving. */
+  private pass(path: readonly Point[], dt: number, pip: PipState | null): void {
+    this.activity = 'walk';
+    let target = path[this.waypoint]!;
+    let dx = target.x - this.position.x;
+    let dz = target.z - this.position.z;
+    let distance = Math.hypot(dx, dz);
+    if (pip && distance > 0) {
+      const px = pip.x - this.position.x;
+      const pz = pip.z - this.position.z;
+      const gap = Math.hypot(px, pz);
+      if (gap < DOORWAY_HALT && px * dx + pz * dz > 0.3 * gap * distance) {
+        this.drive = 0;
+        return;
+      }
+    }
+    this.accelerate(this.config.speed, dt);
+    let stride = this.drive * dt;
+    for (;;) {
+      if (distance > 0) this.face(Math.atan2(dx, dz), dt);
+      if (distance > stride) {
+        this.position.x += (dx / distance) * stride;
+        this.position.z += (dz / distance) * stride;
+        return;
+      }
+      this.position.x = target.x;
+      this.position.z = target.z;
+      stride -= distance;
+      if (this.waypoint === path.length - 1) break;
+      target = path[++this.waypoint]!;
+      dx = target.x - this.position.x;
+      dz = target.z - this.position.z;
+      distance = Math.hypot(dx, dz);
+    }
+    this.anchor.x = target.x;
+    this.anchor.z = target.z;
+    this.next();
+  }
+
   /** Walks a leg of the routine, or the way in. */
-  private follow(path: readonly Point[], dt: number, around: Surroundings): void {
+  private follow(path: readonly Point[], dt: number, around: Surroundings, keep = false): void {
     this.activity = 'walk';
     let target = path[this.waypoint]!;
     let last = this.waypoint === path.length - 1;
@@ -655,7 +750,7 @@ export class Folk {
       this.stuck = 0;
     } else this.stuck += dt;
     // Someone standing on the spot must not stop the whole day.
-    if (distance < (last ? 0.12 : 0.35) || this.stuck > STUCK_AFTER) {
+    if (distance < (last ? 0.12 : 0.35) || (this.stuck > STUCK_AFTER && !keep)) {
       this.stuck = 0;
       this.closest = Infinity;
       if (last) {
