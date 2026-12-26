@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { ColliderDesc } from '../contracts';
 import { createRandom } from '../core/random';
 import { mingle } from './crowd';
-import { Folk, type FolkConfig, type PipState, type Surroundings, type Task } from './folk';
+import { Folk, PIP_SPACE, type FolkConfig, type PipState, type Surroundings, type Task } from './folk';
 import { createObstacles, wrapAngle } from './steering';
 
 const DT = 1 / 60;
@@ -148,6 +148,26 @@ describe('Pip', () => {
     pip.x = 30;
     run(scene, 6);
     expect(Math.hypot(folk.position.x, folk.position.z)).toBeLessThan(0.4);
+  });
+
+  test('walkers keep clear of Pip even when greetings are off and the route aims straight through', () => {
+    const walker = person('a', 0, 0, [{ go: [{ x: 0, z: 8 }], hold: 'parcel' }, ...still]);
+    const pip = { x: 0, z: 3, speed: 0, greetings: false };
+    const scene = around([walker], pip);
+    run(scene, 14, () => {
+      expect(Math.hypot(walker.position.x - pip.x, walker.position.z - pip.z)).toBeGreaterThanOrEqual(PIP_SPACE - 1e-8);
+    });
+    expect(walker.position.z).toBeGreaterThan(7.7);
+  });
+
+  test('makes room if Pip is placed at the same spot and the straight retreat is blocked', () => {
+    const folk = person('a', 0, 0, still);
+    const pip = { x: 0, z: 0, speed: 5.4 };
+    const post: ColliderDesc = { shape: 'cylinder', position: [0, 1, -1.1], radius: 0.4, halfHeight: 1 };
+    const scene = around([folk], pip, [post]);
+    folk.update(0.1, scene);
+    expect(Math.hypot(folk.position.x, folk.position.z)).toBeGreaterThanOrEqual(PIP_SPACE);
+    expect(scene.obstacles.clearance(folk.position.x, folk.position.z)).toBeGreaterThan(0.3);
   });
 
   test('talking holds the speaker, facing Pip at a comfortable distance', () => {

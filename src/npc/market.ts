@@ -115,7 +115,9 @@ const CARD_AHEAD = 2.2;
 /** Serves whoever is at the counter, and between customers calls out, sets things straight and shows them off. */
 function seller(board: Board, stall: Stall, keeper: Keeper): CastMember {
   const { k, ware, home, facing, spot } = stall;
-  const till = spot(0, 1.6);
+  const frontSide = Math.sign(-Math.sin(facing));
+  const till = spot(frontSide * 0.48, 1.6);
+  const faceTill = toward(home, till);
   const customer = eye(till, 1.1);
   const left = spot(-0.45, BACK);
   const right = spot(0.45, BACK);
@@ -125,7 +127,7 @@ function seller(board: Board, stall: Stall, keeper: Keeper): CastMember {
       when: () => board.till[k] !== 0,
       hold: ware,
       pose: 'offer',
-      heading: facing,
+      heading: faceTill,
       look: customer,
       gestures: gestures('nod'),
       start: () => void (board.offered[k] = true),
@@ -149,7 +151,7 @@ function seller(board: Board, stall: Stall, keeper: Keeper): CastMember {
     mood: 'happy',
     card: at(Math.sin(facing) * CARD_AHEAD, Math.cos(facing) * CARD_AHEAD),
     // Each starts somewhere else in the same day, so that the market does not move as one.
-    startAt: [1, 6, 9, 11, 3, 8][k]!,
+    startAt: [7, 1, 9, 4, 3, 8][k]!,
     routine: onTheStep([
       serve(),
       call(keeper.calls[0]),
@@ -160,7 +162,7 @@ function seller(board: Board, stall: Stall, keeper: Keeper): CastMember {
       go(home),
       serve(),
       // Showing one off.
-      stay(3, 3.6, { hold: ware, heading: facing - 0.3, look: customer, gestures: gestures('talk', 'nod'), every: 1.5 }),
+      stay(2.4, 3, { hold: ware, heading: faceTill + frontSide * 0.24, look: customer, gestures: gestures('talk', 'nod'), every: 1.5 }),
       serve(),
       call(keeper.calls[1]),
       go(right),
@@ -204,7 +206,7 @@ const visit = (stall: Stall, [x, z]: readonly [number, number]): Visit => ({
   stall,
   x,
   place: stall.spot(x, z),
-  counter: stall.spot(x < 0 ? -0.35 : 0.45, COUNTER_Z),
+  counter: stall.spot(Math.sign(x) * 0.48, COUNTER_Z),
   out: stall.spot(x, PASSING_Z),
 });
 
@@ -218,7 +220,13 @@ function buying(board: Board, me: number, { stall, place, counter }: Visit): Tas
   return [
     stay(2.6, 3.4, { start: () => void (board.at[me] = k), heading: face, look: shelves, gestures: gestures('think', 'point'), every: 1.3 }),
     carry({ hold: null }, counter),
-    stay(0.7, 1, { heading: up, look: keeper, gestures: gestures('point'), until: () => board.order(k, me), patience: 16, fidget: BROWSING }),
+    stay(0.7, 1, {
+      heading: up, look: keeper, gestures: gestures('point'), until: () => board.order(k, me), patience: 16, fidget: BROWSING,
+      start: () => {
+        board.at[me] = k;
+        board.order(k, me);
+      },
+    }),
     stay(1.3, 1.6, {
       when: () => board.served(k, me),
       start: () => {
@@ -241,9 +249,9 @@ function leaving(board: Board, me: number, from: Visit, to: Visit): Task[] {
   const along = from.stall.spot(from.x > 0 ? from.x - 0.65 : from.x + 0.65, 2.45);
   const there = toward(along, from.stall.spot(0, 0));
   return [
-    stay(4, 5, { heading: face + 0.35, look: eye(from.stall.home, 1.3), gestures: gestures('nod', 'talk'), every: 1.6 }),
+    stay(4, 5, { start: () => void (board.at[me] = from.stall.k), heading: face + 0.35, look: eye(from.stall.home, 1.3), gestures: gestures('nod', 'talk'), every: 1.6 }),
     // Turned round, to show the whole square what they have got.
-    stay(5, 6, { heading: face + 2.5, look: eye(from.stall.spot(from.x * 3, 5), 1), gestures: gestures('cheer', 'wave', 'talk'), every: 1.6 }),
+    stay(5, 6, { start: () => void (board.at[me] = from.stall.k), heading: face + 2.5, look: eye(from.stall.spot(from.x * 3, 5), 1), gestures: gestures('cheer', 'wave', 'talk'), every: 1.6 }),
     // One more thing catches the eye.
     go(along),
     stay(5, 6, { heading: there - 0.4, look: eye(from.stall.spot(-0.6, 0.66), 1.2), gestures: gestures('point', 'think', 'nod'), every: 1.5 }),
@@ -280,15 +288,16 @@ const member = (who: Who, speed: number, home: Point, heading: number, routine: 
 });
 
 /** Round and round between their stalls, beginning at the first. */
-function shopper(board: Board, who: Who, me: number, speed: number, visits: readonly Visit[]): CastMember {
+function shopper(board: Board, who: Who, me: number, speed: number, visits: readonly Visit[], startAt = 0): CastMember {
   const routine = visits.flatMap((each, i) => [...buying(board, me, each), ...leaving(board, me, each, visits[(i + 1) % visits.length]!)]);
   const first = visits[0]!;
-  return member(who, speed, first.place, toward(first.place, first.stall.spot(0, 0)), routine);
+  const home = startAt === 2 ? first.counter : first.place;
+  return member(who, speed, home, toward(home, first.stall.spot(0, 0)), routine, startAt);
 }
 
 /** A parent who buys, and the child who is given what was bought. */
 function family(board: Board, me: number, parent: Who, child: Who, visits: readonly Visit[]): CastMember[] {
-  const beside = visits.map(({ stall }) => stall.spot(...BESIDE));
+  const beside = visits.map(({ stall, x }) => stall.spot(x > 0 ? x - 1.15 : BESIDE[0], BESIDE[1]));
   const grownUp = visits.flatMap((each, i) => {
     const little = beside[i]!;
     const turned = toward(each.place, little);
@@ -322,8 +331,8 @@ function family(board: Board, me: number, parent: Who, child: Who, visits: reado
   const first = visits[0]!;
   const home = beside[0]!;
   return [
-    { ...member(parent, 0.8, first.place, toward(first.place, first.stall.spot(0, 0)), grownUp), group: 'family' },
-    { ...member(child, 0.85, home, toward(home, first.stall.spot(0, 0)), small), group: 'family', child: true },
+    { ...member(parent, 0.8, first.counter, toward(first.counter, first.stall.home), grownUp, 2), group: 'family' },
+    { ...member(child, 0.85, home, toward(home, first.counter), small, 1), group: 'family', child: true },
   ];
 }
 
@@ -353,28 +362,28 @@ export function market(spots: WorldBuild['spots'], board: Board): CastMember[] {
     ...all.map((stall) => seller(board, stall, KEEPERS[stall.k]!)),
     ...family(board, FAMILY, {
       id: 'bramwell', name: 'Mrs. Bramwell', greeting: 'Bramwell',
-      look: { height: 1.46, roundness: 0.7, hat: 'bonnet', hatColor: '#6A3E6E', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#1F5B43', mittenColor: '#1F5B43' },
+      look: { height: 1.54, roundness: 0.78, hat: 'bonnet', hatColor: '#6A3E6E', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#1F5B43', mittenColor: '#1F5B43' },
       lines: ['We are only looking. We have been only looking all evening.', 'Nib wants the horse. Nib wanted the pretzel. Nib wants.'],
     }, {
       id: 'nib', name: 'Nib Bramwell', greeting: 'Nib',
-      look: { height: 0.8, roundness: 0.6, hat: 'pompom', hatColor: '#3F7C76', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
+      look: { height: 0.8, roundness: 0.6, hat: 'earmuffs', hatColor: '#3F7C76', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
       lines: ['I am not asking for anything. I am pointing at it.', 'This is for me. I checked. Twice.'],
-    }, [visit(bakery, FIRST), visit(toys, FIRST)]),
+    }, [visit(bakery, [1.05, 2.05]), visit(toys, FIRST)]),
     shopper(board, {
       id: 'drift', name: 'Percy Drift', greeting: 'Percy',
       look: { height: 1.56, roundness: 0.5, hat: 'beret', hatColor: '#4A2F22', wrap: 'scarf', wrapColor: '#5E7391', wrapAccent: '#D9C7A3', mittenColor: '#B9695E' },
       lines: ['A candle for my aunt. She has many. She is very bright.', 'It is a long way round the tree. I do it for the horses.'],
-    }, DRIFT, 1.2, [visit(candles, FIRST), visit(toys, THIRD)]),
+    }, DRIFT, 1.2, [visit(candles, FIRST), visit(toys, THIRD)], 6),
     shopper(board, {
       id: 'sleet', name: 'Olive Sleet', greeting: 'Olive',
-      look: { height: 1.34, roundness: 0.6, hat: 'earmuffs', hatColor: '#5E7391', wrap: 'shawl', wrapColor: '#6A3E6E', wrapAccent: '#EFE3C8', mittenColor: '#E2B04A' },
+      look: { height: 1.25, roundness: 0.28, hat: 'earmuffs', hatColor: '#5E7391', wrap: 'shawl', wrapColor: '#6A3E6E', wrapAccent: '#EFE3C8', mittenColor: '#E2B04A' },
       lines: ['A bauble, then a pretzel. In that order. Never the other.', 'I have a list. I have lost the list. I remember “list”.'],
-    }, SLEET, 0.9, [visit(baubles, FIRST), visit(bakery, THIRD)]),
+    }, SLEET, 0.9, [visit(baubles, [1, 1.95]), visit(bakery, THIRD)], 1),
     shopper(board, {
       id: 'plume', name: 'Dorrit Plume', greeting: 'Dorrit',
       look: { height: 1.4, roundness: 0.4, hat: 'pompom', hatColor: '#6A3E6E', wrap: 'scarf', wrapColor: '#EFE3C8', wrapAccent: '#6B3A4A', mittenColor: '#3F7C76' },
       lines: ['The scarf is for my neighbour. Unless it suits me.', 'I came for one sweet. This is the fourth coming.'],
-    }, PLUME, 1.1, [visit(sweets, FIRST), visit(knits, FIRST)]),
+    }, PLUME, 1.1, [visit(sweets, [-0.85, 2.05]), visit(knits, FIRST)], 5),
     shopper(board, {
       id: 'hugo', name: 'Hugo Button-Hale', greeting: 'Hugo',
       look: { height: 1.44, roundness: 0.9, hat: 'earmuffs', hatColor: '#3F7C76', wrap: 'bowtie', wrapColor: '#6B3A4A', wrapAccent: '#E2B04A', mittenColor: '#4A2F22' },
