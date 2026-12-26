@@ -73,12 +73,10 @@ const SINGERS: readonly Singer[] = [
   },
 ];
 
-/** The choir stands this far west of its spots, or it hides the children from whoever comes from the Row. */
-const CHOIR_WEST = 1.2;
-
 function caroller(spots: WorldBuild['spots'], singer: Singer): CastMember {
   const post = place(spots, `square-carol-${singer.spot}`, ...singer.fallback);
-  const home = at(post.x - CHOIR_WEST, post.z);
+  // Follow the lit tree walk, with a clear view of the children's snowman in front.
+  const home = at(post.x - 2.15, post.z - 7.15);
   return {
     id: singer.id,
     name: singer.name,
@@ -96,6 +94,7 @@ function caroller(spots: WorldBuild['spots'], singer: Singer): CastMember {
         heading: post.facing,
         // Chin up, to the back row.
         look: [home.x + Math.sin(post.facing) * 4, 2.3, home.z + Math.cos(post.facing) * 4],
+        gesture: singer.gestures[singer.spot - 1],
         gestures: singer.gestures,
         every: 1.6,
         sweep: 0.14,
@@ -179,10 +178,28 @@ export function hut(spots: WorldBuild['spots']): Hut {
   return { counter, beside, turn, centre: at(counter.x - Math.sin(turn) * 2.3, counter.z - Math.cos(turn) * 2.3) };
 }
 
-function seller({ centre, turn, counter }: Hut): CastMember {
-  // Out in front, at the end of the counter: behind it the awning would hide the face.
-  const home = local(centre, turn, -1.3, 1.65);
+/** The inner end of the chestnut apron faces the entrance and leaves room to see both sets of hands. */
+export function nutService({ centre, turn }: Hut) {
+  const seller = local(centre, turn, -0.6, 4.55);
+  const front = local(centre, turn, -0.6, 5.75);
+  const queue = local(centre, turn, 0.2, 6.35);
+  return { seller, front, queue };
+}
+
+function seller(hut: Hut, board: Board): CastMember {
+  const { centre, turn } = hut;
+  const { seller: home, front } = nutService(hut);
   const pan = local(centre, turn, -0.6, 1.62);
+  const serving = toward(home, front);
+  /** A cone held out until somebody takes it, then a wave to the passers-by. */
+  const handOut = () => [
+    stay(0.7, 0.9, {
+      hold: 'cone', pose: 'offer', heading: serving, look: eye(front, 0.9), say: 'Hot chestnuts!',
+      until: () => !board.has('nuts-ready'), patience: 2.5,
+      start: () => board.raise('nuts-ready'), end: () => void board.take('nuts-ready'), gestures: gestures('nod'),
+    }),
+    stay(2.5, 3, { hold: null, heading: serving - 0.45, look: eye(front, 1.2), gestures: gestures('wave', 'talk') }),
+  ];
   return {
     id: 'conker',
     name: 'Old Conker',
@@ -191,13 +208,14 @@ function seller({ centre, turn, counter }: Hut): CastMember {
     height: 1.42,
     speed: 0.6,
     home,
-    heading: turn + 0.6,
+    heading: serving,
     mood: 'happy',
     look: { height: 1.42, roundness: 0.9, hat: 'pompom', hatColor: '#6B3A4A', wrap: 'apron', wrapColor: '#4A2F22', wrapAccent: '#E2B04A', mittenColor: '#E2B04A' },
     lines: lines('Hot chestnuts! Do not hold them too long. You are snow.', 'I roast them, I sell them, I stand well back.', 'One paper cone, very warm. Carry it at arm’s length.'),
     routine: [
-      // Calling to whoever is at the counter or passing, then a step along to shake the pan.
-      stay(6, 8, { heading: turn + 0.6, look: [counter.x, 1.2, counter.z], gestures: gestures('talk', 'wave', 'nod') }),
+      // Twice over before the pan: whoever is second in line is served while the first is still in sight.
+      ...handOut(),
+      ...handOut(),
       go(pan),
       busy(4, 6, { heading: turn + Math.PI - 0.6, gestures: gestures('work') }),
       go(home),
@@ -211,6 +229,8 @@ function seller({ centre, turn, counter }: Hut): CastMember {
 function courier(board: Board): CastMember {
   const cart = at(-1.36, 48.6);
   const pick = at(-0.15, 49.05);
+  const delivery = at(1.35, 55.65);
+  const bend = at(2.0, 60.6);
   const door = toward(PARCEL_STEP, PARCEL_DOOR);
   const back = toward(PARCEL_POST, PARCEL_STEP);
   return {
@@ -221,24 +241,26 @@ function courier(board: Board): CastMember {
     busy: true,
     height: 1.34,
     speed: 1.05,
-    home: pick,
-    heading: toward(pick, cart),
+    home: delivery,
+    heading: toward(delivery, bend),
+    startAt: 2,
     mood: 'happy',
-    look: { height: 1.34, roundness: 0.55, hat: 'postal', hatColor: '#1F5B43', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#6B3A4A', mittenColor: '#B3262E' },
+    look: { height: 1.34, roundness: 0.63, hat: 'postal', hatColor: '#425B88', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#6B3A4A', mittenColor: '#B3262E' },
     lines: lines('Special delivery. Very special. I have forgotten for whom.', 'Up the Row, down the Row. My base is wearing thin.'),
     routine: [
       busy(2, 2.4, { hold: null, heading: toward(pick, cart), look: eye(cart, 0.8), gestures: gestures('pickup') }),
-      carry({ hold: 'parcel' }, at(0.15, 52), at(0.4, 56.5), at(2.0, 60.6), PARCEL_STEP),
+      carry({ hold: 'parcel' }, at(0.15, 52), delivery),
+      go(bend, PARCEL_STEP),
       stay(2.2, 2.4, { pose: 'knock', heading: door }),
       go(PARCEL_POST),
       stay(0.3, 0.4, { heading: back, look: eye(PARCEL_DOOR, 1), start: () => board.raise('knock'), until: () => board.take('answered'), patience: 14, fidget: LOOKING }),
       stay(1.2, 1.3, { pose: 'offer', heading: back, look: eye(PARCEL_STEP, 1), end: () => board.raise('given') }),
       stay(2.4, 2.8, { hold: null, heading: back, look: eye(PARCEL_STEP, 1), gestures: gestures('wave', 'nod') }),
-      go(at(2.0, 60.6), at(0.4, 56.5), at(0.15, 52), pick),
+      go(bend, delivery, at(0.15, 52), pick),
     ],
   };
 }
 
 export function neighbours(spots: WorldBuild['spots'], board: Board): CastMember[] {
-  return [seller(hut(spots)), courier(board), ...SINGERS.map((singer) => caroller(spots, singer)), ...couple(spots)];
+  return [seller(hut(spots), board), courier(board), ...SINGERS.map((singer) => caroller(spots, singer)), ...couple(spots)];
 }

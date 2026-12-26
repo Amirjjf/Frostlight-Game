@@ -10,6 +10,7 @@ import {
   TorusGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary, WorldBuild } from '../../contracts';
 import { BAUBLES, type Board, LOAVES, PATH_STEPS } from '../board';
 import type { Folk } from '../folk';
@@ -47,7 +48,12 @@ function softDot(): DataTexture {
 
 /** A snow lump, patted rather than round. */
 function lump(shape: Shape, radius: number, x: number, y: number, z: number, squash = 0.85, seed = 0): void {
-  const geometry = new IcosahedronGeometry(radius, 2);
+  // Joined corners, or every little face would get its own shade.
+  const raw = new IcosahedronGeometry(radius, 2);
+  raw.deleteAttribute('uv');
+  raw.deleteAttribute('normal');
+  const geometry = mergeVertices(raw);
+  raw.dispose();
   const position = geometry.getAttribute('position') as BufferAttribute;
   for (let i = 0; i < position.count; i++) {
     const px = position.getX(i) / radius, py = position.getY(i) / radius, pz = position.getZ(i) / radius;

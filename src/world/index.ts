@@ -98,8 +98,8 @@ function walks(data: WorldData): void {
 
 function cameras(data: WorldData): void {
   const view = (name: string, position: Vec3, target: Vec3, fov?: number) => data.views.set(name, fov === undefined ? { position, target } : { position, target, fov });
-  // The title card covers the left third. Pip, the street and the tree share the rest, with the lamplighter's front as a frame.
-  view('menu', [-0.4, 1.55, 93.4], [-3.05, 3.7, 70], 46);
+  // The title card covers the left third. Pip stands in front of the open lane to the tree.
+  view('menu', [0.25, 1.68, 93.5], [-1.65, 3.45, 70], 45);
   view('row-start', [0.35, 1.95, 94.0], [-0.4, 4.3, 62], 50);
   view('row-mid', [1.6, 1.9, 69.5], [0.4, 4.4, 40], 50);
   view('row-shopfront', [-3.1, 1.6, 90.6], [-5.6, 1.45, 90.0], 58);
