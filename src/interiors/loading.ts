@@ -6,7 +6,7 @@ type RoomBuild = InteriorBuild | Generator<void, InteriorBuild>;
 type Builder = (input: WorldInput) => RoomBuild;
 const BUILD_BUDGET_MS = 8;
 
-/** New rooms can supply this as the default export of a sibling *.entrance.ts file. */
+/** What the city knows about a room before it is built. */
 export interface RoomEntrance {
   id: InteriorId;
   doorSpot: string;
@@ -20,7 +20,8 @@ const entrances: readonly RoomEntrance[] = [
     load: () => import('../world/interiors/bakery').then(({ bakeryRoom }) => bakeryRoom) },
   { id: 'christmas', doorSpot: 'row-door-toymaker', prompt: 'Go into the Christmas shop', host: 'noelle',
     load: () => import('../world/interiors/christmas').then(({ christmasRoom }) => christmasRoom) },
-  ...Object.values(import.meta.glob<RoomEntrance>('../world/interiors/*.entrance.ts', { eager: true, import: 'default' })),
+  { id: 'cocoa', doorSpot: 'row-door-cocoa', prompt: 'Go into the cocoa house', host: 'maple',
+    load: () => import('../world/interiors/cocoa').then(({ cocoaRoom }) => cocoaRoom) },
 ];
 
 export function entrancePrompt(id: InteriorId): string {
