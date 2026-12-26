@@ -27,6 +27,13 @@ export interface Mark {
   far: number;
 }
 
+/** Vertices from..to of a buffer that move by themselves after the build, such as the leaf of a door. */
+export interface Moving {
+  buffer: MeshBuffer;
+  from: number;
+  to: number;
+}
+
 export const isLit = (key: MatKey) => key.startsWith('glow/') || key.startsWith('window/');
 
 /** Only the data needed by passes that bake vertex colour. */
@@ -251,6 +258,13 @@ export class Builder {
     this.enter(outer);
   }
 
+  /** Tells which vertices `draw` made. They stay in the buffers of the chunk and cost no draw call of their own. */
+  moving(draw: () => void): Moving[] {
+    const before = new Map([...this.buffers.values()].map((buffer) => [buffer, buffer.vertices]));
+    draw();
+    return [...this.buffers.values()].map((buffer) => ({ buffer, from: before.get(buffer) ?? 0, to: buffer.vertices })).filter(({ from, to }) => to > from);
+  }
+
   private enter(part: number): void {
     this.inside = part;
     for (const buffer of this.buffers.values()) buffer.mark(part);
@@ -395,13 +409,13 @@ export class Builder {
     this.tri(a, c, d);
   }
 
-  /** Copies a prebuilt template here, keeping its materials and colours. */
+  /** Copies a prebuilt template here, keeping its materials and colours. Inside `only`, its finest version for those levels. */
   stamp(source: Builder, place: Place = {}, shade = 1): void {
     this.at(place, () => {
       for (const [key, from] of source.buffers) {
         this.use(key, '#ffffff', shade);
         const to = this.current!;
-        const base = to.vertices;
+        const base = to.vertices, every = this.levels === (NEAR | MID | FAR);
         to.growVertices(from.vertices);
         to.growIndices(from.indices);
         for (let i = 0; i < from.vertices; i++) {
@@ -414,6 +428,10 @@ export class Builder {
             from.nor[i3]!, from.nor[i3 + 1]!, from.nor[i3 + 2]!,
             from.uv[i * 2]!, from.uv[i * 2 + 1]!,
           );
+        }
+        if (!every) {
+          for (let i = 0; i < from.indices; i += 3) this.tri(from.idx[i]! + base, from.idx[i + 1]! + base, from.idx[i + 2]! + base);
+          continue;
         }
         for (let i = 0; i < from.indices; i++) to.idx[to.indices++] = from.idx[i]! + base;
         for (let i = 0; i < from.farIndices; i += 3) to.pushFar(from.far[i]! + base, from.far[i + 1]! + base, from.far[i + 2]! + base);

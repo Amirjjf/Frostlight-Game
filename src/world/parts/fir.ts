@@ -365,6 +365,15 @@ function twig(level: 0 | 1 | 2 | 3 | 4): Builder {
   });
 }
 
+const twigs = new Map<number, Builder>();
+
+/** The same piece as a template, for the few things made of fir that move. */
+export function twigModel(level: 1 | 3 | 4): Builder {
+  let found = twigs.get(level);
+  if (!found) twigs.set(level, (found = twig(level)));
+  return found;
+}
+
 export function twigSet({ assembly, district }: Site): InstanceSet {
   const model = (level: 0 | 1 | 2 | 3 | 4) => assembly.model(`twig-${level}`, () => twig(level));
   return assembly.set(`twig-${district}`, () => new InstanceSet(`twig-${district}`, district, [{ until: 3, model: model(0) }, { until: 8, model: model(1) }, { until: 16, model: model(2) }, { until: 34, model: model(3) }, { until: 90, model: model(4) }]));

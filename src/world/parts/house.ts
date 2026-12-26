@@ -6,6 +6,7 @@ import { Wash } from '../kit/wash';
 import { IRON, PAINT, STONE, TIMBER, WOOD } from '../palette';
 import type { Site } from '../site';
 import { bow, garland, ivy, swags } from './greenery';
+import { hallSide, hallway } from './hallway';
 import { archStones, doorUnit, heart, holeFor, lanternBody, wallLantern, windowUnit, type WindowStyle } from './openings';
 import { houseLights, moodOf, windowLights } from './houseLights';
 import { chimney, coneRoof, dormer, gableSteps, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
@@ -43,6 +44,8 @@ export interface HouseSpec {
   shop?: ShopKind;
   shopPaint?: string;
   door: string;
+  /** The door really opens, with a hallway behind it. */
+  opens?: boolean;
   awning?: readonly [string, string];
   sign?: Pictogram;
   /** Storey (1-based) that carries a bay window. */
@@ -78,6 +81,11 @@ export const PASSAGE = { width: 4.4, height: 4.1, rise: 1.7 } as const;
 /** Arched ground floor of the grand houses: equal bays with the door in the middle one, or just right of the middle. */
 const arcadeBays = (s: HouseSpec) => Math.max(3, Math.round(s.width / 3));
 const arcadeX = (s: HouseSpec, bay: number) => -s.width / 2 + 0.5 + ((s.width - 1) * (bay + 0.5)) / arcadeBays(s);
+
+/** Height of the threshold above the street. */
+export const raiseOf = (s: HouseSpec) => (s.base.startsWith('shop') ? 0.16 : 0.32);
+/** Clear width of the doors of the shops. */
+export const DOOR_WIDTH: Partial<Record<HouseSpec['base'], number>> = { shopLeft: 1.04, shopRight: 1.04, shopCentre: 1.12 };
 
 /** Works out the plan without building anything, so that layout code and tests can use it. */
 export function anchorsOf(s: HouseSpec): HouseAnchors {
@@ -116,6 +124,8 @@ export function house(site: Site, s: HouseSpec, place: Place): HouseAnchors {
     site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
     wash.apply();
   });
+  const plan = site.data.doors.get(s.id);
+  if (plan) plan.hall.object(place, crooked(s, a), () => plan.hall.at({ x: a.doorX, y: raiseOf(s) }, () => hallway(plan, DOOR_WIDTH[s.base] ?? 1.04, hallSide(a.doorX), s.seed)));
   return a;
 }
 
@@ -140,13 +150,13 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
   // ---- ground floor
   const base = s.grand ? 0.55 : 0.38;
   const masonry = s.grand || s.base === 'gate' || s.base === 'passage';
-  const raise = s.base.startsWith('shop') ? 0.16 : 0.32;
+  const raise = raiseOf(s);
   const holes: Hole[] = [];
   const later: (() => void)[] = [];
   const addDoor = (x: number, w: number, h: number, extra: object = {}) => {
     holes.push(holeFor(x, raise, w, h));
     later.push(() => b.at({ x, y: raise }, () => {
-      doorUnit(site, { w, h, color: s.door, wall: s.plaster, raise, ...extra });
+      doorUnit(site, { w, h, color: s.door, wall: s.plaster, raise, ...extra, ...(s.opens ? { wreath: true, opens: { id: s.id, side: hallSide(a.doorX) } } : {}) });
       // Whoever stands at a door has its lights right in front of them.
       if (!s.grand && s.base !== 'home') windowLights(site, w + 0.04, h - 0.02, 0, 0, [mood[1], mood[0], mood[2]], wash);
     }));
@@ -159,12 +169,12 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
   const doorH = 2.12;
   if (s.base === 'shopLeft' || s.base === 'shopRight') {
     addShop(a.shopX!, W - 2.95);
-    addDoor(a.doorX, 1.04, doorH, { glazed: true, variant: 1, wreath: s.wreath });
+    addDoor(a.doorX, DOOR_WIDTH[s.base]!, doorH, { glazed: true, variant: 1, wreath: s.wreath });
   } else if (s.base === 'shopCentre') {
     const w = W / 2 - 1.35;
     addShop(-half + w / 2 + 0.42, w);
     addShop(half - w / 2 - 0.42, w);
-    addDoor(0, 1.12, doorH, { glazed: true, variant: 2, wreath: s.wreath });
+    addDoor(0, DOOR_WIDTH[s.base]!, doorH, { glazed: true, variant: 2, wreath: s.wreath });
   } else if (s.base === 'home') {
     addDoor(a.doorX, 1.06, doorH, { canopy: true, wreath: s.wreath ?? true, lantern: true, arched: s.arched });
     const free = W / 2 + Math.abs(a.doorX) - 0.9;

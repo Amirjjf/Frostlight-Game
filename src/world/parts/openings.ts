@@ -4,6 +4,7 @@ import { arc, ball, bar, beam, box, curve, extrude, lathe, pad, tube, type Hole 
 import { snowDome, snowPad } from '../kit/snow';
 import { BRASS, IRON, STONE, TIMBER, WOOD } from '../palette';
 import type { Glow, Site } from '../site';
+import { doorLeaf } from './door';
 import { bow, garland, planting, wreath } from './greenery';
 
 /** Windows and doors. Origin: bottom centre of the opening on the wall surface, facing +Z. */
@@ -251,6 +252,8 @@ export interface DoorStyle {
   raise: number;
   /** Wall lantern beside the door, with a light in front of it if one is given. */
   lantern?: boolean | Glow;
+  /** The door of this house can be opened. Its hallway goes on to `side`, and the hinges are on the other. */
+  opens?: { id: string; side: -1 | 1 };
 }
 
 /** Door in its frame, with steps, handle and optional canopy. The origin is on the threshold. */
@@ -262,37 +265,8 @@ export function doorUnit(site: Site, s: DoorStyle): void {
   reveal(b, w, h, depth, s.wall);
   if (s.arched) spandrel(b, w, h, rise, depth, s.wall);
   const z = -depth + 0.06;
-  const planks = 5;
-  const pw = w / planks;
-  for (let i = 0; i < planks; i++) {
-    b.use('planks', s.color, dice.range(0.82, 1.1));
-    const x = -w / 2 + pw * (i + 0.5);
-    if (s.glazed && i > 0 && i < planks - 1) pad(b, x, h * 0.21, pw - 0.004, h * 0.42, z - 0.02, z + 0.03, 0.012);
-    else pad(b, x, h / 2, pw - 0.004, h, z - 0.02, z + 0.03, 0.012);
-  }
-  // Dark backing behind the gaps between planks.
-  b.use('planks', s.color, 0.25);
-  pad(b, 0, h / 2, w + 0.02, h, z - 0.04, z - 0.012, 0.004);
-  if (s.glazed) {
-    b.use(`window/${s.variant ?? 0}`);
-    const gw = (pw * 3) / 2, y0 = h * 0.42, y1 = h * 0.86;
-    b.quad(b.v(-gw, y0, z, 0, 0, 1, 0, 0), b.v(gw, y0, z, 0, 0, 1, 1, 0), b.v(gw, y1, z, 0, 0, 1, 1, 1), b.v(-gw, y1, z, 0, 0, 1, 0, 1));
-    b.use('planks', s.color, 1.1);
-    box(b, 0, h * 0.43, z + 0.02, pw * 3 + 0.05, 0.07, 0.07);
-    box(b, 0, h * 0.93, z, pw * 3 + 0.01, h * 0.14, 0.065);
-    box(b, 0, h * 0.64, z + 0.012, 0.035, h * 0.44, 0.05, 0.008);
-    box(b, 0, h * 0.64, z + 0.01, pw * 3, 0.035, 0.05, 0.008);
-  } else {
-    b.use('metal', IRON);
-    for (const y of [0.2, 0.74]) {
-      box(b, -w * 0.12, h * y, z + 0.036, w * 0.7, 0.05, 0.016, 0.005);
-      for (let i = 0; i < 4; i++) ball(b, -w * 0.4 + i * w * 0.18, h * y, z + 0.046, 0.016, 5, 3);
-    }
-  }
-  b.use('metal', BRASS);
-  const ring: Vec3[] = Array.from({ length: 10 }, (_, i) => [w * 0.36 + Math.cos((i / 10) * Math.PI * 2) * 0.05, h * 0.45 + Math.sin((i / 10) * Math.PI * 2) * 0.05, z + 0.055]);
-  tube(b, ring, 0.011, 5, true);
-  ball(b, w * 0.36, h * 0.45 + 0.055, z + 0.05, 0.022, 6, 4);
+  if (s.opens) doorLeaf(site, s, s.opens);
+  else fixedLeaf(site, s, z);
 
   // Frame posts and lintel.
   b.use('timber', TIMBER.dark);
@@ -338,8 +312,43 @@ export function doorUnit(site: Site, s: DoorStyle): void {
     site.icicles([-cw / 2 + 0.1, y - 0.05, reach + 0.1], [cw / 2 - 0.1, y - 0.05, reach + 0.1], 5);
   }
   if (s.portal) portal(site, w, h, s.raise);
-  if (s.wreath) wreath(site, 0, h * (s.glazed ? 0.66 : 0.62), z + 0.09, w * 0.23, false);
+  if (s.wreath && !s.opens) wreath(site, 0, h * (s.glazed ? 0.66 : 0.62), z + 0.09, w * 0.23, false);
   if (s.lantern) wallLantern(site, w / 2 + 0.42, h * 0.8, 0.02, s.lantern === true ? undefined : s.lantern);
+}
+
+/** Planks, glazing, iron bands and handle of a door that stays shut. */
+function fixedLeaf(site: Site, s: DoorStyle, z: number): void {
+  const { b, dice } = site;
+  const { w, h } = s, planks = 5, pw = w / planks;
+  for (let i = 0; i < planks; i++) {
+    b.use('planks', s.color, dice.range(0.82, 1.1));
+    const x = -w / 2 + pw * (i + 0.5);
+    if (s.glazed && i > 0 && i < planks - 1) pad(b, x, h * 0.21, pw - 0.004, h * 0.42, z - 0.02, z + 0.03, 0.012);
+    else pad(b, x, h / 2, pw - 0.004, h, z - 0.02, z + 0.03, 0.012);
+  }
+  // Dark backing behind the gaps between planks.
+  b.use('planks', s.color, 0.25);
+  pad(b, 0, h / 2, w + 0.02, h, z - 0.04, z - 0.012, 0.004);
+  if (s.glazed) {
+    b.use(`window/${s.variant ?? 0}`);
+    const gw = (pw * 3) / 2, y0 = h * 0.42, y1 = h * 0.86;
+    b.quad(b.v(-gw, y0, z, 0, 0, 1, 0, 0), b.v(gw, y0, z, 0, 0, 1, 1, 0), b.v(gw, y1, z, 0, 0, 1, 1, 1), b.v(-gw, y1, z, 0, 0, 1, 0, 1));
+    b.use('planks', s.color, 1.1);
+    box(b, 0, h * 0.43, z + 0.02, pw * 3 + 0.05, 0.07, 0.07);
+    box(b, 0, h * 0.93, z, pw * 3 + 0.01, h * 0.14, 0.065);
+    box(b, 0, h * 0.64, z + 0.012, 0.035, h * 0.44, 0.05, 0.008);
+    box(b, 0, h * 0.64, z + 0.01, pw * 3, 0.035, 0.05, 0.008);
+  } else {
+    b.use('metal', IRON);
+    for (const y of [0.2, 0.74]) {
+      box(b, -w * 0.12, h * y, z + 0.036, w * 0.7, 0.05, 0.016, 0.005);
+      for (let i = 0; i < 4; i++) ball(b, -w * 0.4 + i * w * 0.18, h * y, z + 0.046, 0.016, 5, 3);
+    }
+  }
+  b.use('metal', BRASS);
+  const ring: Vec3[] = Array.from({ length: 10 }, (_, i) => [w * 0.36 + Math.cos((i / 10) * Math.PI * 2) * 0.05, h * 0.45 + Math.sin((i / 10) * Math.PI * 2) * 0.05, z + 0.055]);
+  tube(b, ring, 0.011, 5, true);
+  ball(b, w * 0.36, h * 0.45 + 0.055, z + 0.05, 0.022, 6, 4);
 }
 
 /** Two columns, a heavy lintel with a railing, and everything the snow has left on it. */

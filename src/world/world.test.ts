@@ -155,22 +155,22 @@ test('lights take their turn in the same order as in the renderer', () => {
 });
 
 test('a light never wakes before the lantern it comes from', () => {
-  const lanterns: [number, number][] = [];
+  const lanterns: [number, number][] = [], stars: [number, number][] = [];
   const matrix = new Matrix4();
   world.root.traverse((o) => {
     const mesh = o as InstancedMesh;
-    if (!mesh.isInstancedMesh || !mesh.name.startsWith('lantern-')) return;
+    if (!mesh.isInstancedMesh || !/^(lantern|star)-/.test(mesh.name)) return;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix);
-      lanterns.push([matrix.elements[12], matrix.elements[14]]);
+      (mesh.name.startsWith('star-') ? stars : lanterns).push([matrix.elements[12], matrix.elements[14]]);
     }
   });
   expect(lanterns.length).toBeGreaterThan(40);
-  // Shop displays (range 5.5) and the lights of the Great Tree (range 18) follow other fixtures.
+  // A few things stand on their own under a paper star, right beside their light. Shop displays (range 5.5) and the lights of the Great Tree (range 18) follow other fixtures.
   const thrown = lamps.filter((l) => !l.alwaysOn && l.range !== 5.5 && l.range !== 18 && l.intensity > 1);
   expect(thrown.length).toBeGreaterThan(20);
   const early = thrown.filter(({ position: [x, , z] }) => {
-    const seed = lampSeed([x, 0, z]), near = lanterns.filter(([lx, lz]) => Math.hypot(lx - x, lz - z) < 2.6);
+    const seed = lampSeed([x, 0, z]), within = (reach: number) => ([lx, lz]: [number, number]) => Math.hypot(lx - x, lz - z) < reach, near = [...lanterns.filter(within(2.6)), ...stars.filter(within(1.1))];
     return !near.some(([lx, lz]) => [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1].every((v) => lampPower(seed, v) <= lampPower(lampSeed([lx, 0, lz]), v) + 1e-6));
   });
   expect(early.map((l) => l.position)).toEqual([]);
