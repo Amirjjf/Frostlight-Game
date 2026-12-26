@@ -29,6 +29,8 @@ export class ContactMap {
 
   add(buffer: MeshBuffer): void {
     const { pos, idx, indices } = buffer;
+    const { nx, nz, lowest, wide, cell, min: [minX, , minZ] } = this;
+    const spacing = cell * 0.8;
     for (let t = 0; t < indices; t += 3) {
       const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
       const ay = pos[a + 1], by = pos[b + 1], cy = pos[c + 1];
@@ -38,26 +40,23 @@ export class ContactMap {
       const vx = pos[c] - ax, vy = cy - ay, vz = pos[c + 2] - az;
       const wx = ux - vx, wy = uy - vy, wz = uz - vz;
       const longest = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, wx * wx + wy * wy + wz * wz));
-      const n = Math.min(40, Math.ceil(longest / (this.cell * 0.8)));
+      const n = Math.min(40, Math.ceil(longest / spacing));
       for (let i = 0; i < n; i++) {
         const s = (i + 0.33) / n;
         const px = ax + ux * s, py = ay + uy * s, pz = az + uz * s;
         for (let j = 0; j < n - i; j++) {
           const w = (j + 0.33) / n;
-          this.mark(px + vx * w, py + vy * w, pz + vz * w);
+          const y = py + vy * w;
+          if (y > 1) continue;
+          const x = Math.round((px + vx * w - minX) / cell), z = Math.round((pz + vz * w - minZ) / cell);
+          if (x < 0 || z < 0 || x >= nx || z >= nz) continue;
+          const k = z * nx + x;
+          const cover = Math.min(1, 1.1 - y);
+          if (y < lowest[k]) lowest[k] = y;
+          if (cover > wide[k]) wide[k] = cover;
         }
       }
     }
-  }
-
-  private mark(x: number, y: number, z: number): void {
-    if (y > 1) return;
-    const i = Math.round((x - this.min[0]) / this.cell), j = Math.round((z - this.min[2]) / this.cell);
-    if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return;
-    const k = j * this.nx + i;
-    const cover = Math.min(1, 1.1 - y);
-    if (y < this.lowest[k]) this.lowest[k] = y;
-    if (cover > this.wide[k]) this.wide[k] = cover;
   }
 
   /** Round shade of a thing that is drawn as an instance and so not part of any buffer. */

@@ -13,6 +13,7 @@ export interface Ui {
 /** `hidden` keeps the interface out of screenshots of named views. */
 export function mountUi(root: HTMLElement, hidden: boolean): Ui {
   const react = createRoot(root);
+  const startup = root.ownerDocument?.getElementById('startup');
   const draw = (game: GameHandle | null, error = '') => react.render(hidden && !error ? null : <App game={game} error={error} />);
   draw(null);
   let offs: Array<() => void> = [];
@@ -30,10 +31,12 @@ export function mountUi(root: HTMLElement, hidden: boolean): Ui {
     fail(message) {
       disconnect();
       draw(null, message);
+      if (startup) startup.hidden = true;
     },
     dispose() {
       disconnect();
       react.unmount();
+      if (startup) startup.hidden = true;
     },
   };
 }
