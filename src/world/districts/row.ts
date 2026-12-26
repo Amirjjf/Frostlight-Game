@@ -2,7 +2,7 @@ import type { Vec3 } from '../../contracts';
 import { steps } from '../kit/math';
 import { snowPad } from '../kit/snow';
 import { box } from '../kit/shapes';
-import { ALLEY, COURT, LOTS, lotPoint, streetX, type Lot } from '../layout';
+import { ALLEY, COURT, LOTS, lotPoint, ROW_LAMPS, streetX, TRIMMED_FIR, type Lot } from '../layout';
 import { PAINT, STONE, TIMBER, WOOD, festive, type BulbColor } from '../palette';
 import { bow, ivy, wreath } from '../parts/greenery';
 import { clods, courtGround, rowGround } from '../parts/ground';
@@ -12,6 +12,7 @@ import { barrel, bench, broom, cat, crate, festoon, gardenFir, gardenShrub, hand
 import { cocoaCart, gift, streetTable } from '../parts/shop';
 import { stud } from '../parts/timber';
 import type { Site } from '../site';
+import { groundHeight } from '../terrain';
 
 /** Gingerbread Row: houses, street furniture, strings of bulbs, the alley and the hidden courtyard. */
 
@@ -45,13 +46,9 @@ export function buildRow(site: Site): void {
   }
 
   // ---- lamps, alternating along both sides
-  const lampAt: [number, -1 | 1][] = [
-    [92.6, 1], [86.4, -1], [81.0, 1], [76.6, -1], [70.6, 1], [67.4, -1], [59.8, 1], [58.6, -1], [54.2, 1], [50.2, -1], [47.0, 1], [40.4, -1], [39.6, 1], [33.6, -1],
-  ];
-  lampAt.forEach(([z, side], i) => {
+  ROW_LAMPS.forEach(({ x, z, side }, i) => {
     const s = part(z);
-    const x = streetX(z) + side * 3.72;
-    s.b.at({ x, z, ry: side * -Math.PI / 2 }, () => streetLamp(s, { wreath: i % 2 === 0, alwaysOn: i % 3 === 0 }));
+    s.b.part(`lamp-${i}`, () => s.b.at({ x, z, ry: side * -Math.PI / 2 }, () => streetLamp(s, { wreath: i % 2 === 0, alwaysOn: i % 3 === 0 })));
     data.colliders.push({ shape: 'cylinder', position: [x, 1.5, z], radius: 0.17, halfHeight: 1.5 });
     // Where the lamplighter stands, on the street side and facing the post.
     data.spot(`row-lamp-${i + 1}`, x - side * 1.05, z, (side * Math.PI) / 2, 'row');
@@ -61,7 +58,7 @@ export function buildRow(site: Site): void {
   const put = (z: number, side: -1 | 1, off: number, turn: number, draw: (s: Site) => void, radius = 0, height = 0.5) => {
     const s = part(z);
     const x = streetX(z) + side * off;
-    s.b.at({ x, z, ry: (side * -Math.PI) / 2 + turn }, () => draw(s));
+    s.b.part(`put-${z}`, () => s.b.at({ x, z, ry: (side * -Math.PI) / 2 + turn }, () => draw(s)));
     if (radius) data.colliders.push({ shape: 'cylinder', position: [x, height, z], radius, halfHeight: height });
     return [x, z] as const;
   };
@@ -85,7 +82,7 @@ export function buildRow(site: Site): void {
   put(84.4, -1, 4.0, 0, (s) => barrel(s), 0.32);
   put(83.6, -1, 4.15, 0.4, (s) => barrel(s), 0.32);
   // The cocoa cart stands behind Mrs. Nutmeg, between her door and her window.
-  south.b.at({ x: 1.86, z: 79.75, ry: -Math.PI / 2 }, () => cocoaCart(south));
+  south.b.part('cocoa-cart', () => south.b.at({ x: 1.86, z: 79.75, ry: -Math.PI / 2 }, () => cocoaCart(south)));
   data.colliders.push({ shape: 'box', position: [1.86, 0.6, 79.75], halfSize: [0.64, 0.6, 0.34], rotationY: -Math.PI / 2 });
   data.spot('row-cocoa-stall', 0.85, 79.7, Math.atan2(-2.85, 0.3), 'row');
   put(79.4, -1, 3.95, 0, (s) => pottedFir(s, 1.35, 'amber'), 0.3);
@@ -101,6 +98,11 @@ export function buildRow(site: Site): void {
     s.b.at({ x: 0.05, y: 1.0, z: 0.02, ry: -0.6 }, () => robin(s.b));
   }, 0.5);
   put(60.4, -1, 3.75, 0.1, (s) => pottedFir(s, 1.7), 0.32);
+  {
+    // Two helpers decorate this one. It has its lights already; the baubles and the star are theirs.
+    const { x, z, tub, height, turn } = TRIMMED_FIR;
+    mid.b.part('trimmed-fir', () => mid.b.at({ x, y: groundHeight(x, z), z, s: tub }, () => pottedFir(mid, height / tub, 'gold', { count: 96, turn })));
+  }
   put(57.6, 1, 4.1, 0, (s) => pottedFir(s, 1.5, 'amber'), 0.32);
   put(48.6, -1, 3.6, 1.3, (s) => {
     handcart(s, () => {
@@ -118,12 +120,12 @@ export function buildRow(site: Site): void {
 
   // Garden walls close the gaps beside the gate and at the mouth of the street.
   for (const [s, x, z, length, ry, height] of [[south, 7.6, 95.6, 3.6, 0, 2.4], [south, -7.6, 95.6, 3.6, 0, 2.4], [north, 5.9, 40.3, 1.9, Math.PI / 2, 2.1], [north, -6.0, 40.6, 2.4, Math.PI / 2, 2.1]] as const) {
-    s.b.at({ x, z, ry }, () => stoneWall(s, length, height));
+    s.b.part(`wall-${x}-${z}`, () => s.b.at({ x, z, ry }, () => stoneWall(s, length, height)));
   }
 
   // The lamplighter never lets their own lamp go out. It hangs at the corner that frames the title picture.
   const keeper = find('lamplighter'), [kx, kz] = lotPoint(keeper, -keeper.spec.width / 2 + 0.24, 0.1);
-  south.b.at({ x: kx, z: kz, ry: keeper.ry }, () => wallLantern(south, 0, 2.2, 0.06, { intensity: 11, range: 7, alwaysOn: true }));
+  south.b.part('lamplighter', () => south.b.at({ x: kx, z: kz, ry: keeper.ry }, () => wallLantern(south, 0, 2.2, 0.06, { intensity: 11, range: 7, alwaysOn: true })));
 
   // Tools forgotten at the doors, and a cat on a warm step.
   leaning(south, 'lamplighter', 1.15, (s) => shovel(s.b));
@@ -132,7 +134,7 @@ export function buildRow(site: Site): void {
   leaning(north, 'corner-east', 1.1, (s) => broom(s.b));
   const sisters = find('three-sisters'), door = anchorsOf(sisters.spec);
   const [cx, cz] = lotPoint(sisters, door.doorX + 0.5, 0.42);
-  mid.b.at({ x: cx, y: 0.17, z: cz, ry: sisters.ry + 0.3 }, () => cat(mid.b));
+  mid.b.part('three-sisters', () => mid.b.at({ x: cx, y: 0.17, z: cz, ry: sisters.ry + 0.3 }, () => cat(mid.b)));
 
   strings(site, part);
   alley(site, mid, court);
@@ -143,7 +145,7 @@ export function buildRow(site: Site): void {
 function leaning(site: Site, id: string, offset: number, draw: (s: Site) => void): void {
   const lot = find(id);
   const [x, z] = lotPoint(lot, anchorsOf(lot.spec).doorX + offset, 0.42);
-  site.b.at({ x, y: 0.02, z, ry: lot.ry, rx: -0.2 }, () => draw(site));
+  site.b.part(id, () => site.b.at({ x, y: 0.02, z, ry: lot.ry, rx: -0.2 }, () => draw(site)));
 }
 
 /** Point on a facade in world space. */
@@ -154,19 +156,22 @@ const onFacade = (id: string, x: number, y: number, out = 0.06): Vec3 => {
   return [px, y, pz];
 };
 
-/** Bulbs across the street at different heights; every crossing hangs differently. */
+/**
+ * Bulbs across the street at different heights; every crossing hangs differently. The street ends in the Great Tree, so
+ * the further north, the higher they hang, and the last third of the street has only two.
+ */
 function strings(site: Site, part: (z: number) => Site): void {
-  const cross = (a: Vec3, c: Vec3, sag: number, colors: readonly BulbColor[], options: Parameters<typeof festoon>[5] = {}) => festoon(part((a[2] + c[2]) / 2), a, c, sag, colors, options);
+  const cross = (a: Vec3, c: Vec3, sag: number, colors: readonly BulbColor[], options: Parameters<typeof festoon>[5] = {}) => {
+    const s = part((a[2] + c[2]) / 2);
+    s.b.part(`string-${a[2].toFixed(1)}`, () => festoon(s, a, c, sag, colors, options));
+  };
   cross(onFacade('bakery', -2.6, 5.7), onFacade('lamplighter', 1.6, 5.2), 0.9, ['amber', 'ruby', 'amber', 'gold', 'blue', 'gold']);
   cross(onFacade('bakery', 3.6, 6.6), onFacade('cocoa', 3.6, 7.2), 1.1, ['amber']);
-  cross(onFacade('clockmaker', 2.2, 5.5), onFacade('cocoa', -2.8, 5.2), 0.8, ['amber', 'gold', 'ruby', 'amber', 'gold', 'green'], { fir: true, lantern: true });
-  cross(onFacade('toymaker', -2.4, 5.6), onFacade('narrow', -2.4, 7.0), 1.0, ['gold', 'amber', 'green', 'gold', 'amber', 'ruby']);
-  cross(onFacade('three-sisters', -3.6, 5.1), onFacade('narrow', 2.2, 5.0), 0.75, ['amber', 'amber', 'gold', 'pink']);
-  cross(onFacade('three-sisters', 2.6, 5.3), onFacade('guild', 3.2, 6.6), 1.1, ['amber', 'ruby', 'amber', 'gold', 'blue', 'amber', 'orange']);
-  cross(onFacade('chandler', -2.4, 6.4), onFacade('guild', -3.6, 5.6), 0.9, ['gold'], { fir: true, lantern: true });
-  cross(onFacade('chandler', 2.6, 7.2), onFacade('gingerbread', 2.4, 5.3), 1.0, ['amber', 'orange', 'gold', 'green']);
-  cross(onFacade('corner-west', -3.2, 5.6), onFacade('gingerbread', -2.6, 5.2), 0.8, ['amber', 'ruby', 'gold', 'amber', 'blue', 'gold']);
-  cross(onFacade('corner-west', 2.4, 7.0), onFacade('corner-east', -2.6, 7.0), 1.1, ['amber']);
+  cross(onFacade('clockmaker', 2.2, 6.7), onFacade('cocoa', -2.8, 6.5), 0.75, ['amber', 'ruby', 'gold', 'green', 'amber', 'blue'], { fir: true, lantern: true });
+  cross(onFacade('toymaker', -2.4, 7.5), onFacade('narrow', -2.4, 7.7), 0.75, ['gold', 'pink', 'amber', 'green', 'gold', 'ruby']);
+  cross(onFacade('toymaker', 3.5, 6.7), onFacade('narrow', 2.2, 7.5), 0.6, ['amber', 'blue', 'gold', 'pink']);
+  cross(onFacade('chandler', -2.4, 7.8), onFacade('guild', -3.6, 7.9), 0.85, ['gold', 'ruby', 'gold', 'green'], { fir: true });
+  cross(onFacade('corner-west', 2.4, 8.1), onFacade('corner-east', -2.6, 8.9), 0.6, ['amber', 'orange', 'gold', 'ruby']);
 }
 
 /** Side alley under a lantern beam, leading to a courtyard with a wishing well. */
@@ -178,7 +183,7 @@ function alley(site: Site, street: Site, court: Site): void {
   // Beam and lantern over the entrance invite the player in.
   for (const [x, y] of [[6.4, 3.35], [10.2, 3.1]] as const) {
     street.b.at({ x, y, z, ry: Math.PI / 2 }, () => {
-      stud(street.b, dice, -2.5, 0, 2.5, 0, 0.24, TIMBER.dark, 0.06);
+      stud(street.b, dice, -2.5, 0, 2.5, 0, 0.24, TIMBER.dark, 0.06, false);
       street.b.at({ y: 0.12, z: 0.03 }, () => snowPad(street.b, 4.4, 0.12, 0.12, { step: 0.3, seed: x }));
     });
     street.b.at({ x, y: y - 0.86, z, s: 1.15 }, () => lanternBody(street));

@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../contracts';
-import { FAR, NEAR, type Builder } from '../kit/builder';
+import { CLOSE, FAR, MID, NEAR, type Builder } from '../kit/builder';
 import type { Dice } from '../kit/math';
 import { ball, curve, hang, surface, tube } from '../kit/shapes';
 import { FIR, PAINT, festive, type BulbColor } from '../palette';
@@ -33,6 +33,7 @@ export function sprig(b: Builder, p: Vec3, d: Vec3, length: number, radius: numb
 export function bow(b: Builder, x: number, y: number, z: number, size: number, color: string = PAINT.red): void {
   b.at({ x, y, z }, () => {
     b.only(NEAR, () => bowShape(b, size, color, size > 0.3 ? 12 : size > 0.1 ? 9 : 6));
+    b.only(MID, () => bowShape(b, size, color, size > 0.3 ? 8 : 5));
     if (size > 0.13) b.only(FAR, () => bowShape(b, size, color, 4));
   });
 }
@@ -159,7 +160,7 @@ export function ivy(b: Builder, dice: Dice, width: number, height: number, densi
       y += 0.24;
       path.push([x, y, 0.025 + dice.next() * 0.02]);
     }
-    b.only(NEAR, () => {
+    b.only(CLOSE, () => {
       b.use('bark', '#4b382c', 0.8);
       tube(b, curve(path, 2), (t) => 0.018 * (1 - t * 0.7), 4);
     });
@@ -167,29 +168,33 @@ export function ivy(b: Builder, dice: Dice, width: number, height: number, densi
       const f = i / path.length;
       const leaves = Math.round((14 - f * 6) * density);
       for (let n = 0; n < leaves; n++) {
-        const r = 0.09 + 0.17 * (1 - f * 0.5);
-        const px = path[i][0] + dice.spread(r * 1.25), py = path[i][1] + dice.spread(r);
-        if (py < 0.02) continue;
-        const z = 0.04 + dice.next() * 0.08, size = dice.range(0.06, 0.104) * (1 - f * 0.25), turn = dice.spread(0.9), tilt = dice.range(0.15, 0.7);
-        leaf(b, px, py, z, size, turn, tilt, dice.pick([FIR.mid, FIR.light, '#35604a', '#51683f']), dice.range(0.7, 1.15), n % 3 === 0);
+        // Every third leaf is a dark one flat on the wall, so that the others stand before a mass and not before plaster.
+        const under = n % 3 === 1, r = (0.08 + 0.14 * (1 - f * 0.6)) * (under ? 0.75 : 1);
+        const px = path[i][0] + dice.spread(1.15) * r, off = dice.spread(1), py = Math.max(0.03, path[i][1] + off * r);
+        if (path[i][1] + off * (0.26 - f * 0.085) < 0.02) continue;
+        const out = dice.next(), z = under ? 0.025 + out * 0.02 : 0.05 + out * 0.08, size = dice.range(0.05, 0.088) * (1 - f * 0.25) * (under ? 1.55 : 1), turn = dice.spread(0.9), tilt = dice.range(0.15, 0.7);
+        leaf(b, px, py, z, size, turn, tilt, dice.pick([FIR.mid, FIR.light, '#35604a', '#51683f']), dice.range(0.7, 1.15) * (under ? 0.45 : 1), n % 3 < 2);
         // Snow lies on the shoulders of the leaves that stand out most.
-        if (z > 0.09 && dice.chance(0.36)) leaf(b, px, py + size * 0.22, z + 0.014, size * 0.62, turn * 0.5, tilt + 0.5, '#dfe8f6', 1, false);
+        if (out > 0.625 && dice.chance(0.36) && !under) leaf(b, px, py + size * 0.1, z + 0.012, size * 0.9, turn * 0.6, tilt + 0.5, '#c9d6ec', 1, false, true);
       }
     }
   }
 }
 
-/** Folded heart-shaped leaf lying against a wall, six triangles near and two far. */
-function leaf(b: Builder, x: number, y: number, z: number, size: number, turn: number, tilt: number, color: string, shade: number, far: boolean): void {
+/** Folded heart-shaped leaf lying against a wall, six triangles near and two far. `cap` draws only its shoulders, for snow. */
+function leaf(b: Builder, x: number, y: number, z: number, size: number, turn: number, tilt: number, color: string, shade: number, far: boolean, cap = false): void {
   b.use('pine', color, shade);
   const c = Math.cos(turn), s = Math.sin(turn);
   const at = (px: number, py: number, pz: number, bend: number) =>
     b.v(x + (px * c - py * s) * size, y + (px * s + py * c) * size, z + (pz + py * tilt * -0.6) * size, bend * c, 0.35 + tilt * 0.5, 1, px, py, 0.85 + pz);
   const stem = at(0, 0.45, 0, 0), tip = at(0, -1, 0.1, 0), mid = at(0, -0.1, 0.22, 0);
   const l0 = at(-0.62, 0.62, 0, -0.5), l1 = at(-0.72, -0.05, 0, -0.5), r0 = at(0.62, 0.62, 0, 0.5), r1 = at(0.72, -0.05, 0, 0.5);
+  if (cap) return b.only(CLOSE, () => { b.tri(stem, l0, mid); b.tri(stem, mid, r0); });
   b.only(NEAR, () => {
     b.tri(stem, l0, mid); b.tri(l0, l1, mid); b.tri(l1, tip, mid);
     b.tri(stem, mid, r0); b.tri(r0, mid, r1); b.tri(r1, mid, tip);
   });
+  // Without the fold, but with the whole outline.
+  b.only(MID, () => { b.quad(stem, l0, l1, tip); b.quad(stem, tip, r1, r0); });
   if (far) b.only(FAR, () => { b.tri(l0, tip, stem); b.tri(stem, tip, r0); });
 }

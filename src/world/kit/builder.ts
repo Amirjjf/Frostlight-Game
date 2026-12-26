@@ -1,12 +1,31 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, Matrix4, Sphere, Vector3, type Mesh } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Matrix4, Sphere, Vector3, type Mesh } from 'three';
 import type { SurfaceId } from '../../contracts';
 
 /** What a triangle is made of. Surfaces carry vertex colours, glows and windows do not. */
 export type MatKey = SurfaceId | `glow/${string}` | `window/${number}`;
 
-/** Detail levels, as bits. Both share the same vertices and only differ in their index. */
+/**
+ * Detail levels, as bits. All share the same vertices and only differ in their index. NEAR is for what stands beside the
+ * camera. MID is for the width of a street and may lack only what is smaller than two pixels at ten metres. FAR is for
+ * the end of the street and for the shadow map.
+ */
 export const NEAR = 1;
 export const FAR = 2;
+export const MID = 4;
+/** Everything a player can tell apart from inside a street. */
+export const CLOSE = NEAR | MID;
+
+/** Share of the size limit of the FAR version that still counts in the MID version. */
+const MID_SHARE = 0.16;
+
+/** Where the triangles of a part begin in a buffer. A part ends where the next one begins. */
+export interface Mark {
+  part: number;
+  vertex: number;
+  near: number;
+  mid: number;
+  far: number;
+}
 
 export const isLit = (key: MatKey) => key.startsWith('glow/') || key.startsWith('window/');
 
@@ -27,9 +46,23 @@ export class MeshBuffer implements ShadeBuffer {
   idx = new Uint32Array(3 * 512);
   /** Coarser index for distant chunks. */
   far = new Uint32Array(3 * 256);
+  mid = new Uint32Array(3 * 256);
   vertices = 0;
   indices = 0;
   farIndices = 0;
+  midIndices = 0;
+  readonly marks: Mark[] = [];
+
+  constructor(part = 0) {
+    this.mark(part);
+  }
+
+  /** Counts everything from here on to another part. */
+  mark(part: number): void {
+    const { vertices: vertex, indices: near, midIndices: mid, farIndices: far, marks } = this, last = marks[marks.length - 1];
+    if (last && last.vertex === vertex && last.near === near && last.mid === mid && last.far === far) marks.pop();
+    if (marks[marks.length - 1]?.part !== part) marks.push({ part, vertex, near, mid, far });
+  }
 
   growVertices(extra: number) {
     const need = this.vertices + extra;
@@ -65,6 +98,17 @@ export class MeshBuffer implements ShadeBuffer {
     this.far[this.farIndices++] = c;
   }
 
+  pushMid(a: number, b: number, c: number) {
+    if (this.midIndices + 3 > this.mid.length) {
+      const next = new Uint32Array(this.mid.length * 2);
+      next.set(this.mid);
+      this.mid = next;
+    }
+    this.mid[this.midIndices++] = a;
+    this.mid[this.midIndices++] = b;
+    this.mid[this.midIndices++] = c;
+  }
+
   /** Distant version of a geometry made by `toGeometry`: same vertex data on the GPU, fewer triangles. */
   toFarGeometry(near: BufferGeometry): BufferGeometry {
     const geometry = new BufferGeometry();
@@ -75,7 +119,8 @@ export class MeshBuffer implements ShadeBuffer {
     return geometry;
   }
 
-  toGeometry(withColor: boolean, withCoarse = false): BufferGeometry {
+  /** `room` asks for an index of that length, which the caller fills with the parts it wants to show. */
+  toGeometry(withColor: boolean, withCoarse = false, room = 0): BufferGeometry {
     const geometry = new BufferGeometry();
     const n = this.vertices;
     const position = new BufferAttribute(this.pos.slice(0, n * 3), 3);
@@ -85,10 +130,12 @@ export class MeshBuffer implements ShadeBuffer {
     if (withColor) geometry.setAttribute('color', new BufferAttribute(this.col.slice(0, n * 3), 3));
     // Allocate the final index width directly, including the coarse shadow range when needed.
     const Index = n < 65536 ? Uint16Array : Uint32Array;
-    const index = new Index(this.indices + (withCoarse ? this.farIndices : 0));
-    index.set(this.idx.subarray(0, this.indices));
+    const index = new Index(room || this.indices + (withCoarse ? this.farIndices : 0));
+    if (room) index.set(this.far.subarray(0, this.farIndices));
+    else index.set(this.idx.subarray(0, this.indices));
     if (withCoarse) index.set(this.far.subarray(0, this.farIndices), this.indices);
     geometry.setIndex(new BufferAttribute(index, 1));
+    if (room) geometry.index!.setUsage(DynamicDrawUsage);
     if (withCoarse) geometry.setDrawRange(0, this.indices);
     const bounds = new Box3().setFromBufferAttribute(position);
     const center = bounds.getCenter(new Vector3());
@@ -182,15 +229,37 @@ export class Builder {
   private r = 1;
   private g = 1;
   private b = 1;
-  private levels = NEAR | FAR;
+  private levels = NEAR | MID | FAR;
   private size = 1;
+  private readonly names = new Map<string, number>();
+  private inside = 0;
   /** Draws only the coarse version of everything, for scenery that is never seen up close. */
   backdrop = false;
 
-  /** Runs `draw` for one detail level only. */
-  only(level: typeof NEAR | typeof FAR, draw: () => void): void {
+  /** Size of one unit here in metres. */
+  get scale(): number {
+    return this.size;
+  }
+
+  /** Everything drawn by `draw` belongs to one thing that changes its detail level by itself. */
+  part(name: string, draw: () => void): void {
+    const outer = this.inside;
+    let id = this.names.get(name);
+    if (id === undefined) this.names.set(name, (id = this.names.size + 1));
+    this.enter(id);
+    draw();
+    this.enter(outer);
+  }
+
+  private enter(part: number): void {
+    this.inside = part;
+    for (const buffer of this.buffers.values()) buffer.mark(part);
+  }
+
+  /** Runs `draw` for some detail levels only, given as bits. */
+  only(level: number, draw: () => void): void {
     if (this.backdrop) {
-      if (level === FAR) draw();
+      if (level & FAR) draw();
       return;
     }
     const saved = this.levels;
@@ -199,16 +268,17 @@ export class Builder {
     this.levels = saved;
   }
 
-  /** Leaves a part out of the distant version when its extent in metres would shrink to a few pixels. */
+  /** Leaves a part out of the coarser versions when its extent in metres would shrink to a few pixels. */
   sized(extent: number, limit: number, draw: () => void): void {
-    if (extent * this.size < limit) this.only(NEAR, draw);
+    const metres = extent * this.size;
+    if (metres < limit) this.only(metres < limit * MID_SHARE ? NEAR : CLOSE, draw);
     else draw();
   }
 
   /** Selects the material and its tint. `shade` multiplies the tint. */
   use(key: MatKey, hex = '#ffffff', shade = 1): this {
     let buffer = this.buffers.get(key);
-    if (!buffer) this.buffers.set(key, (buffer = new MeshBuffer()));
+    if (!buffer) this.buffers.set(key, (buffer = new MeshBuffer(this.inside)));
     this.current = buffer;
     const [r, g, b] = linearRgb(hex);
     this.r = r * shade;
@@ -311,6 +381,7 @@ export class Builder {
   tri(a: number, b: number, c: number): void {
     const buffer = this.current!;
     if (this.levels & FAR) buffer.pushFar(a, b, c);
+    if (this.levels & MID) buffer.pushMid(a, b, c);
     if (!(this.levels & NEAR)) return;
     if (buffer.indices + 3 > buffer.idx.length) buffer.growIndices(3);
     buffer.idx[buffer.indices++] = a;
@@ -346,6 +417,7 @@ export class Builder {
         }
         for (let i = 0; i < from.indices; i++) to.idx[to.indices++] = from.idx[i]! + base;
         for (let i = 0; i < from.farIndices; i += 3) to.pushFar(from.far[i]! + base, from.far[i + 1]! + base, from.far[i + 2]! + base);
+        for (let i = 0; i < from.midIndices; i += 3) to.pushMid(from.mid[i]! + base, from.mid[i + 1]! + base, from.mid[i + 2]! + base);
       }
     });
   }

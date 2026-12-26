@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
 import type { Vec3 } from '../../contracts';
-import { FAR, NEAR, type Builder } from './builder';
+import { CLOSE, FAR, MID, NEAR, type Builder } from './builder';
 
 /**
  * Basic shapes. Rules shared by all of them: hard edges get a bevel whose normals blend between the
@@ -9,7 +9,11 @@ import { FAR, NEAR, type Builder } from './builder';
  */
 
 /** Parts below this extent in metres vanish from the distant version. */
-const SMALL = 0.2;
+const SMALL = 0.16;
+
+/** How far in metres the outline of the middle and of the distant version may leave the true one: about a pixel each. */
+const MID_ERROR = 0.011;
+const FAR_ERROR = 0.05;
 
 export type Point2 = readonly [number, number];
 
@@ -33,6 +37,8 @@ export interface BeamOptions {
   grain?: number;
   /** Bevelled ends by default; `none` for ends that vanish in other parts, `flat` for hidden corners. */
   ends?: 'bevel' | 'flat' | 'none';
+  /** Lies half sunk on a wall in the XY plane, so that nobody ever sees its back. */
+  sunk?: boolean;
 }
 
 /** Glazing bar or trim on a wall in the XY plane: a front and two slanted sides, six triangles. */
@@ -61,7 +67,7 @@ export function pad(b: Builder, cx: number, cy: number, w: number, h: number, z0
     });
   const outer = ring(w / 2, h / 2, z0, 1, 0.35), inner = ring(w / 2 - c, h / 2 - c, z1, 0.16, 1);
   b.quad(inner[0], inner[1], inner[2], inner[3]);
-  b.only(NEAR, () => {
+  b.only(CLOSE, () => {
     for (let i = 0; i < 4; i++) {
       const n = (i + 1) % 4;
       b.quad(outer[i], outer[n], inner[n], inner[i]);
@@ -118,22 +124,41 @@ function beamShape(b: Builder, from: Vec3, to: Vec3, w: number, h: number, optio
       put(t, -W + c, -H, down, 2 * h + w), put(t, W - c, -H, down, 2 * h + 2 * w),
     ]);
   }
-  const full = () => {
-    for (let i = 0; i < seg; i++) {
-      const p = rings[i], q = rings[i + 1];
-      for (let k = 0; k < 8; k++) b.quad(p[k], p[(k + 1) % 8], q[(k + 1) % 8], q[k]);
+  // The face towards the wall and the bevels beside it, in the order of the ring.
+  const buried = options.sunk && Math.abs(s[2]) > 0.9 ? (s[2] > 0 ? 4 : 0) : null;
+  const hidden = (k: number) => buried !== null && (k === buried || k === (buried + 1) % 8 || k === (buried + 7) % 8);
+  const skin = (step: number) => {
+    for (let i = 0; i < seg; i += step) {
+      const p = rings[i], q = rings[i + step];
+      for (let k = 0; k < 8; k++) if (!hidden(k)) b.quad(p[k], p[(k + 1) % 8], q[(k + 1) % 8], q[k]);
     }
+  };
+  const full = () => {
+    skin(1);
     if (ends !== 'none') caps();
   };
-  // Large blocks keep their form; slender parts become four plain sides in the distance.
+  // Large blocks keep their form; slender parts lose their rings and bevels step by step.
+  const step = Math.abs(bend) * b.scale > MID_ERROR ? 1 : seg;
   if (Math.max(w, h) > 0.5) full();
   else {
     b.only(NEAR, full);
+    b.only(MID, () => {
+      skin(step);
+      if (ends === 'flat') caps();
+      else if (ends === 'bevel') {
+        for (const end of [0, 1]) {
+          const k = end ? taper : 1, W = (w / 2) * k, H = (h / 2) * k, n: Vec3 = end ? a : [-a[0], -a[1], -a[2]], t = end ? 1 - endInset / length : endInset / length;
+          const p = put(t, W, -H, n, 0), q = put(t, W, H, n, h), r = put(t, -W, H, n, h), o = put(t, -W, -H, n, 0);
+          if (end) b.quad(p, q, r, o);
+          else b.quad(o, r, q, p);
+        }
+      }
+    });
     b.only(FAR, () => {
-      const step = bend ? 1 : seg;
+      const step = Math.abs(bend) * b.scale > FAR_ERROR ? 1 : seg;
       for (let i = 0; i < seg; i += step) {
         const p = rings[i], q = rings[i + step];
-        for (let k = 1; k < 8; k += 2) b.quad(p[k], p[(k + 2) % 8], q[(k + 2) % 8], q[k]);
+        for (let k = 1; k < 8; k += 2) if (buried === null || k !== (buried + 7) % 8) b.quad(p[k], p[(k + 2) % 8], q[(k + 2) % 8], q[k]);
       }
       if (ends === 'none') return;
       const p = rings[0], q = rings[seg];
@@ -256,8 +281,9 @@ function tubeShape(b: Builder, path: readonly Vec3[], radiusAt: (t: number) => n
   };
   if (sides < 5) skin(1);
   else {
-    b.only(NEAR, () => skin(1));
-    b.only(FAR, () => skin(2));
+    const thick = Math.max(radiusAt(0), radiusAt(0.5), radiusAt(1)) * b.scale, coarse = thick * (1 - Math.cos((Math.PI * 2) / sides));
+    b.only(coarse > MID_ERROR ? CLOSE : NEAR, () => skin(1));
+    b.only(coarse > MID_ERROR ? FAR : FAR | MID, () => skin(2));
   }
   if (closed) return;
   const first = norm(sub(path[0], path[1]));
@@ -337,6 +363,9 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
     }
     return;
   }
+  // Half the sides are enough where the outline then stays within a pixel.
+  const widest = Math.max(...profile.map(([r]) => r)) * b.scale, half = widest * (1 - Math.cos((to - from) / segments));
+  const every = shape ? CLOSE : half > MID_ERROR ? (half > FAR_ERROR ? CLOSE | FAR : CLOSE) : NEAR;
   let previous: number[] | null = null, lastRadius = 1;
   const circle = Array.from({ length: segments + 1 }, (_, k) => {
     const angle = from + ((to - from) * k) / segments;
@@ -361,8 +390,8 @@ function latheShape(b: Builder, profile: readonly Point2[], options: LatheOption
       };
       if (segments < 7) band(1);
       else {
-        b.only(NEAR, () => band(1));
-        b.only(FAR, () => band(2));
+        b.only(every, () => band(1));
+        b.only((CLOSE | FAR) & ~every, () => band(2));
       }
     }
     previous = ring;
@@ -510,12 +539,14 @@ export function surface(
   point: (i: number, j: number, out: number[]) => void,
   options: {
     shade?: (i: number, j: number) => number;
+    /** Sets the colour of a point with `b.rgb`, from its place and its unit normal. */
+    tone?: (i: number, j: number, at: Vec3, normal: Vec3) => void;
     skip?: (i: number, j: number) => boolean;
     uv?: (i: number, j: number) => Point2;
     /** First and last column coincide. */
     wrap?: boolean;
-    /** Every second grid line is enough in the distance, and those named here, by column and row. */
-    coarse?: boolean | readonly [columns: (i: number) => boolean, rows: (j: number) => boolean];
+    /** Leaves out grid lines in the distance wherever the shape hardly changes. */
+    coarse?: boolean;
   } = {},
 ): void {
   const at = new Float64Array(columns * rows * 3);
@@ -555,6 +586,10 @@ export function surface(
     let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
     // Collapsed columns, such as the tip of a dome, have no area and point up.
     if (nx * nx + ny * ny + nz * nz < 1e-14) [nx, ny, nz] = [0, 1, 0];
+    if (options.tone) {
+      const l = Math.hypot(nx, ny, nz);
+      options.tone(i, j, [at[k], at[k + 1], at[k + 2]], [nx / l, ny / l, nz / l]);
+    }
     ids[slot] = b.v(
       at[k], at[k + 1], at[k + 2],
       nx, ny, nz,
@@ -563,7 +598,29 @@ export function surface(
     );
     return ids[slot];
   };
-  const lines = (count: number, keep?: (i: number) => boolean) => Array.from({ length: count }, (_, i) => i).filter((i) => !keep || i % 2 === 0 || i === count - 1 || keep(i));
+  const all = (count: number) => Array.from({ length: count }, (_, i) => i);
+  /** Squared distance of a grid point from the line between two others. */
+  const off = (p: number, q: number, m: number) => {
+    const ax = at[p * 3], ay = at[p * 3 + 1], az = at[p * 3 + 2];
+    const ux = at[q * 3] - ax, uy = at[q * 3 + 1] - ay, uz = at[q * 3 + 2] - az, vx = at[m * 3] - ax, vy = at[m * 3 + 1] - ay, vz = at[m * 3 + 2] - az;
+    const t = Math.min(1, Math.max(0, (vx * ux + vy * uy + vz * uz) / (ux * ux + uy * uy + uz * uz || 1)));
+    const dx = vx - ux * t, dy = vy - uy * t, dz = vz - uz * t;
+    return dx * dx + dy * dy + dz * dz;
+  };
+  /** Grid lines that are needed to stay within `error`: from each line on to the last one that skips nothing of note. */
+  const needed = (count: number, across: number, slot: (line: number, k: number) => number, error: number) => {
+    // On a fine grid every second point across the lines tells enough.
+    const out = [0], hop = across > 9 ? 2 : 1, limit = error * error;
+    for (let from = 0; from < count - 1; ) {
+      let to = from + 1;
+      search: while (to < count - 1 && to - from < 4) {
+        for (let m = from + 1; m <= to; m++) for (let k = 0; k < across; k += hop) if (off(slot(from, k), slot(to + 1, k), slot(m, k)) > limit) break search;
+        to++;
+      }
+      out.push((from = to));
+    }
+    return out;
+  };
   const cells = (is: readonly number[], js: readonly number[]) => {
     for (let q = 0; q < js.length - 1; q++) {
       const j = js[q], n = js[q + 1];
@@ -577,9 +634,10 @@ export function surface(
       }
     }
   };
-  const { coarse } = options;
-  if (!coarse) return cells(lines(columns), lines(rows));
-  b.only(NEAR, () => cells(lines(columns), lines(rows)));
-  const [i2, j2] = coarse === true ? [() => false, () => false] : coarse;
-  b.only(FAR, () => cells(lines(columns, i2), lines(rows, j2)));
+  if (!options.coarse) return cells(all(columns), all(rows));
+  b.only(NEAR, () => cells(all(columns), all(rows)));
+  for (const [level, limit] of [[MID, MID_ERROR], [FAR, FAR_ERROR]] as const) {
+    const error = limit / b.scale;
+    b.only(level, () => cells(needed(columns, rows, (i, j) => j * columns + i, error), needed(rows, columns, (j, i) => j * columns + i, error)));
+  }
 }
