@@ -1,4 +1,6 @@
 import { Mixer } from '../mixer';
+import { MusicBox } from '../music';
+import { TUNES } from '../score';
 import { buildBank, soundIds, sounds, type SoundId } from '../sounds';
 import { measure, wav } from './measure';
 
@@ -6,6 +8,7 @@ const RATE = 48_000;
 const LOOPS = ['wind', 'hush', 'lampHum', 'windowHum', 'steam'] as const;
 const offline = (seconds: number) => new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
 const volume = { volume: 1 };
+const musicSeconds = Math.ceil(TUNES.reduce((sum, { seconds }) => sum + seconds, 4));
 
 function scene(mixer: Mixer) {
   mixer.loop('wind', 0.72, -0.15, 0.05);
@@ -25,6 +28,17 @@ function scene(mixer: Mixer) {
   mixer.play('fragment', 1, 0, 1, 0, 3.19);
   mixer.play('restoration', 0.87, 0, 0.93, 0, 3.35);
   for (const id of LOOPS) mixer.loop(id, 0, 0, 7.18);
+}
+
+/** Both tunes, alone or over a walk through the wind. */
+function musicBox(mixer: Mixer, context: BaseAudioContext, walk: boolean) {
+  const music = new MusicBox(context, mixer.music);
+  for (let now = 0; now < musicSeconds - 5; now += 0.25) music.update(true, now);
+  if (!walk) return;
+  mixer.loop('wind', 0.72, -0.15, 0.05);
+  mixer.loop('hush', 0.79, 0.18, 0.05);
+  for (let at = 1; at < musicSeconds - 2; at += 0.55) mixer.play('snow', 0.86, 0, 1, Math.floor(at * 7) % 4, at);
+  for (const id of ['wind', 'hush'] as const) mixer.loop(id, 0, 0, musicSeconds - 1.5);
 }
 
 function stress(mixer: Mixer) {
@@ -52,7 +66,7 @@ function stress(mixer: Mixer) {
 async function review() {
   const bank = buildBank(offline(0.1));
   const clips: {
-    id: SoundId | 'street-mix' | 'stress-mix';
+    id: SoundId | 'street-mix' | 'stress-mix' | 'music' | 'music-walk';
     variant: number; bus: string; stats: ReturnType<typeof measure>; audio?: string; loopJump?: number;
   }[] = [];
   for (const id of soundIds) {
@@ -78,10 +92,14 @@ async function review() {
       mixer.dispose();
     }
   }
-  for (const [id, seconds, arrange] of [['street-mix', 8.22, scene], ['stress-mix', 4.2, stress]] as const) {
+  for (const [id, seconds, arrange] of [
+    ['street-mix', 8.22, scene], ['stress-mix', 4.2, stress],
+    ['music', musicSeconds, (mixer: Mixer, context: BaseAudioContext) => musicBox(mixer, context, false)],
+    ['music-walk', musicSeconds, (mixer: Mixer, context: BaseAudioContext) => musicBox(mixer, context, true)],
+  ] as const) {
     const context = offline(seconds);
     const mixer = new Mixer(context, volume, false, false, bank);
-    arrange(mixer);
+    arrange(mixer, context);
     const rendered = await context.startRendering();
     clips.push({ id, variant: 0, bus: 'master', stats: measure(rendered), audio: wav(rendered) });
     mixer.dispose();
