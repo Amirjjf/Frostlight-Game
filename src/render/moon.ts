@@ -21,6 +21,17 @@ export function withFire(source: string) {
       float d2 = dot(toFire, toFire);
       directLight.direction = toFire * inversesqrt(max(d2, 0.0001));
       directLight.color *= (1.0 - smoothstep(25.0, 60.0, d2)) / (0.65 + d2);
+    } else {
+      // The many boughs form one broad source above the plaza. Keep a
+      // little wrap on turned faces, and let the opposite street go blue.
+      vec3 toTree = (viewMatrix * vec4(hearth.xyz, 1.0)).xyz - geometryPosition;
+      float d2 = dot(toTree, toTree);
+      float facing = saturate(0.32 + dot(geometryNormal, toTree) * inversesqrt(max(d2, 1.0)));
+      float reach = (1.0 - smoothstep(820.0, 1850.0, d2)) / (1.0 + 0.0032 * d2);
+      // Snow under the canopy also lights the outward faces of the pickets.
+      float bounce = 0.23 * (1.0 - smoothstep(90.0, 275.0, d2));
+      reflectedLight.directDiffuse += material.diffuseContribution * vec3(1.02, 0.53, 0.16)
+        * (-hearth.w * reach * (0.11 + 0.89 * facing + bounce));
     }
   `);
 }

@@ -4,6 +4,7 @@ import { ball, beam, box, curve, extrude, hang, lathe, surface, tube, type Point
 import { FIR } from '../palette';
 import { bough, type BoughStyle } from '../parts/fir';
 import { bow } from '../parts/greenery';
+import { treeLights } from './fairyLights';
 import { knob, panel } from './bakehouse';
 import type { Room, RoomBulb } from './room';
 import { CREAM, FOREST, GOLD, HONEY, RUBY } from './tones';
@@ -303,6 +304,7 @@ export function grandTree(r: Room, h: number, spread: number): void {
       r.put(`bough-${kind}`, (m) => bough(m, dice, DRY, 1.7), { y: at(f) + dice.spread(0.015), ry: a, rx: 0.26 - f * 0.88 + dice.spread(0.08), rz: dice.spread(0.16), s: reach * (k % 2 ? 0.84 : 1) * dice.range(0.9, 1.12) });
     }
   }
+  treeLights(r, y0, h - 0.06, outline);
   const lights = 210;
   for (let i = 0; i < lights; i++) {
     const f = ((i + 0.5) / lights) ** 1.2 * 0.985, a = i * 2.399, q = outline(f) * dice.range(0.8, 0.98);

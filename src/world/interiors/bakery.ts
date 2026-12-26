@@ -7,6 +7,8 @@ import { breadShelves, counter, doughTable, dresser, oven, potRail, sack } from 
 import { armchair, braidedRug, doormat, indoorTree, pegs, pendulum, presents, sideTable, sled, sleepingCat, wallClock, wallLantern } from './home';
 import { dryWreath, fireplace, framing, greens } from './hearth';
 import { Room } from './room';
+import { swags } from './fairyLights';
+import { figure } from './lightFigures';
 import { casement, floorboards, hewn, nightView, pendant, plasterWall, roomDoor, wainscot, type RoomWindow } from './shell';
 import { CREAM, HONEY, RUBY } from './tones';
 
@@ -131,6 +133,18 @@ function build(r: Room): void {
     hewn(shell, dice, [x, HEIGHT - 0.1, -HALF_DEPTH], [x, HEIGHT - 0.1, HALF_DEPTH], 0.15, 0.2);
   }
   hewn(shell, dice, [-HALF_WIDTH, HEIGHT - 0.31, -0.62], [HALF_WIDTH, HEIGHT - 0.31, -0.62], 0.25, 0.27, HONEY.beam);
+  b.at({ y: 3.32, z: -0.47 }, () => swags(r, 7.64, 4, 0.24));
+  b.at({ x: -1.66, y: 2.52, z: -3.04 }, () => swags(r, 1.32, 1, 0.12));
+  b.at(right, () => {
+    b.at({ x: DRESSER_Z, y: 2.04, z: 0.31 }, () => swags(r, 1.3, 1, 0.1));
+    figure(r, 'snowman', -2.36, 1.62, 0.1, 0.88);
+    for (const x of [0.83, 1.57]) figure(r, 'cane', x, 2.26, 0.1, 0.65);
+  });
+  b.at(left, () => {
+    figure(r, 'sleigh', -0.56, 1.58, 0.05, 0.72);
+    figure(r, 'deer', 0.27, 1.68, 0.05, 0.72);
+    figure(r, 'star', 1.55, 1.6, 0.1, 0.64);
+  });
   for (const s of [-1, 1]) hewn(b, dice, [s * (HALF_WIDTH - 0.05), HEIGHT - 1.15, -0.62], [s * (HALF_WIDTH - 0.72), HEIGHT - 0.4, -0.62], 0.13, 0.14);
 
   // ---- the fire and what gathers around it
