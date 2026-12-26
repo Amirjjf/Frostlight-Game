@@ -12,6 +12,7 @@ import { mingle } from './crowd';
 import { type Detail, inSight, simplify } from './detail';
 import { dialogue } from './dialogue';
 import { Folk, NOTICE_RANGE, type PipState, type Surroundings } from './folk';
+import { homecoming } from './homecoming';
 import { hut } from './neighbours';
 import { SNOWPAL, SOLIDS } from './places';
 import { type Arms, findArms } from './pose';
@@ -123,7 +124,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   /** The room Pip is in, with its host and the day the host left outside. */
   let inside: {
     around: Surroundings;
-    host: { person: Townsperson; outdoors: Folk; wasOut: boolean } | null;
+    host: { person: Townsperson; outdoors: Folk; wasOut: boolean; skipWayIn: () => boolean } | null;
   } | null = null;
   /** Those due to walk in, once nobody can see where they start. */
   const coming: Townsperson[] = [];
@@ -177,7 +178,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   });
   const bubbles = createBubbles(
     folk.map((person) => person.member.greeting).filter((name): name is string => !!name),
-    folk.flatMap((person) => person.member.routine.flatMap((task) => (task.say ? [task.say] : []))),
+    folk.flatMap(({ member }) => [...member.routine.map((task) => task.say), member.comesIn].filter((say): say is string => !!say)),
   );
   scene.add(scenery.root, bubbles.root);
   roots.add(scenery.root).add(bubbles.root);
@@ -300,7 +301,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       if (at >= 0) brains.splice(at, 1);
       scene.remove(person.body.root);
     } else {
-      if (at < 0) brains.push(person.brain);
+      // A host coming in at home is not one of the street.
+      if (at < 0 && inside?.host?.person !== person) brains.push(person.brain);
       scene.add(person.body.root);
     }
   };
@@ -391,7 +393,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const { host } = inside;
     inside = null;
     for (const person of folk) person.body.root.visible = true;
-    snowpal.root.visible = scenery.root.visible = bubbles.root.visible = true;
+    snowpal.root.visible = scenery.root.visible = true;
+    bubbles.clear();
     if (host) {
       const { person, outdoors, wasOut } = host;
       person.brain = outdoors;
@@ -409,23 +412,12 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     }
   };
 
-  /** The host stands at their place in the room, on a short day of their own. */
+  /** The host stands at their place in the room, or follows Pip in from the street, on a short day of their own. */
   const welcome = (person: Townsperson, room: InteriorBuild) => {
-    const [x, , z] = room.host.position;
-    const { facing } = room.host;
-    const home = { x, z };
-    const brain = new Folk({
-      ...person.member,
-      home,
-      heading: facing,
-      perch: undefined,
-      mount: undefined,
-      startAt: 0,
-      mood: 'happy',
-      // The first gesture is the greeting.
-      routine: [{ do: 'stand', time: [600, 600], heading: facing, look: [room.entry[0], 1, room.entry[2]], gestures: ['wave', 'nod', 'think', 'nod'], every: 4 }],
-    }, context.random(`npc:${person.member.id}:indoors`));
-    const host = { person, outdoors: person.brain, wasOut: person.present };
+    const late = person.present && !person.brain.within;
+    const { config, skipWayIn } = homecoming(person.member, room, late ? pip : null);
+    const brain = new Folk(config, context.random(`npc:${person.member.id}:indoors`));
+    const host = { person, outdoors: person.brain, wasOut: person.present, skipWayIn };
     person.holding?.release();
     person.holding = null;
     // Out of the street's sight and ways while at home.
@@ -433,10 +425,11 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     if (at >= 0) brains.splice(at, 1);
     person.brain = brain;
     person.present = true;
-    person.away = false;
+    person.away = brain.hidden;
     person.owed = 0;
     person.item.radius = HOST_REACH;
-    scene.add(person.body.root);
+    if (person.away) scene.remove(person.body.root);
+    else scene.add(person.body.root);
     person.body.root.visible = true;
     person.held?.update(null, null, 0);
     person.body.setMotion(brain.motion);
@@ -500,7 +493,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       const person = folk.find((each) => each.member.id === room.host.npc);
       inside = { around: { pip, folk: [], obstacles: createObstacles(room.colliders) }, host: null };
       for (const each of folk) each.body.root.visible = false;
-      snowpal.root.visible = scenery.root.visible = bubbles.root.visible = false;
+      snowpal.root.visible = scenery.root.visible = false;
+      bubbles.clear();
       if (person) inside.host = welcome(person, room);
     },
 
@@ -540,10 +534,13 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       // Indoors the street waits, and only the host goes on living.
       if (inside) {
         inside.around.pip = around.pip;
-        const person = inside.host?.person;
-        if (!person) return;
+        if (!inside.host) return;
+        const { person, skipWayIn } = inside.host;
+        // Frozen time, as for screenshots: the host is at home already.
+        if (dt === 0 && skipWayIn()) person.brain.settle();
         person.owed = Math.min(person.owed + dt, 0.4);
         step(person, time, save.finished, inside.around);
+        bubbles.update(dt);
         return;
       }
 
