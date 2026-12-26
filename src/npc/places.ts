@@ -36,20 +36,20 @@ export const SNOWPAL = { x: -5.5, z: 13.8, radius: 0.34 } as const;
 /** The one they are building now. */
 export const SNOWMAN = at(-3.4, 12.4);
 export const FIR = at(-3.27, 65.45);
-export const BAUBLE_BOX = at(-2.75, 67.15);
+export const BAUBLE_BOX = at(-2.65, 64.15);
 /** The two snow walls, each between a child and the other side. */
 export const WALLS = [at(3.6, 15.5), at(6.0, 13.5)] as const;
 /** Turn of both walls, to stand across the line between the two children. */
 export const WALL_TURN = 0.695;
 export const FIGHTERS = [at(3.0, 16.0), at(6.6, 13.0)] as const;
-export const DANCE_FLOOR = at(-0.9, 17.2);
+export const DANCE_FLOOR = at(5.75, 9.2);
 export const SLEDGE_SEAT = SEAT_HEIGHT;
 /** The door a parcel is for: inside it, on the step, and where the courier waits. */
 export const PARCEL_DOOR = at(4.6, 62.26);
 export const PARCEL_STEP = at(3.85, 62.1);
 export const PARCEL_POST = at(2.85, 61.9);
 /** Where the shoveller stands for each stretch, working from the lamplighter's side out to the street. */
-export const PATH = [at(2.15, 86.1), at(1.65, 86.1), at(1.15, 86.1), at(0.65, 86.1)] as const;
+export const PATH = [at(2.15, 86.1), at(1.83, 86.1), at(1.51, 86.1), at(1.19, 86.1)] as const;
 /** Where the shovelled snow is thrown. */
 export const HEAP = at(1.55, 85.25);
 

@@ -68,10 +68,11 @@ const DRAW: Record<Item, (shape: Shape) => void> = {
     }
   },
   parcel(s) {
-    s.add(new RoundedBoxGeometry(0.29, 0.21, 0.23, 2, 0.02), '#2f7a5e');
-    s.add(new BoxGeometry(0.046, 0.216, 0.236), BRASS);
-    s.add(new BoxGeometry(0.296, 0.04, 0.236), BRASS);
-    for (const side of [-1, 1]) s.add(new TorusGeometry(0.038, 0.014, 6, 14), BRASS, { at: [side * 0.038, 0.13, 0], turn: [0.3, 0, side * 0.5] });
+    const ribbon = '#f3c768';
+    s.add(new RoundedBoxGeometry(0.32, 0.23, 0.25, 2, 0.02), '#c8394b');
+    s.add(new BoxGeometry(0.048, 0.236, 0.256), ribbon);
+    s.add(new BoxGeometry(0.326, 0.046, 0.256), ribbon);
+    for (const side of [-1, 1]) s.add(new TorusGeometry(0.038, 0.014, 6, 14), ribbon, { at: [side * 0.038, 0.14, 0], turn: [0.3, 0, side * 0.5] });
   },
   bauble: (s) => bauble(s, '#ff3b4e', 0, 0, 0, 0.082),
   shovel(s) {

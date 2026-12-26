@@ -63,7 +63,27 @@ test('at ten frames a second, walkers updated every fourth frame still report th
   expect(Math.min(...steps.map((step) => step.dt))).toBeGreaterThan(0.05);
   expect(Math.max(...steps.map((step) => step.dt))).toBeLessThanOrEqual(0.1 + 1e-9);
   // The speed the legs see is that of the last step of a turn.
-  expect(steps.filter((step) => step.id === 'lamplighter').at(-1)!.speed).toBeGreaterThan(0.3);
+  expect(steps.filter((step) => step.id === 'posy').at(-1)!.speed).toBeGreaterThan(0.3);
+  npcs.dispose();
+  physics.dispose();
+});
+
+test('waiting on the title screen leaves a clear opening and a courier already on the delivery', async () => {
+  const { npcs, player, physics } = await street();
+  const spawn = world.spots.get('start')!.position;
+  player.teleport(spawn);
+  const openingZ = roster.get('posy')!.z;
+
+  gameStore.setState({ phase: 'menu' });
+  for (let frame = 1; frame <= 140; frame++) npcs.update(0.1, frame * 0.1);
+  expect(Math.abs(roster.get('posy')!.z - openingZ)).toBeGreaterThan(3);
+
+  gameStore.setState({ phase: 'playing' });
+  npcs.update(1 / 60, 14 + 1 / 60);
+  expect(roster.get('posy')!.z).toBeCloseTo(openingZ, 0);
+  for (const person of roster.values()) {
+    expect(Math.hypot(person.x - spawn[0], person.z - spawn[2]), person.name).toBeGreaterThanOrEqual(1.5);
+  }
   npcs.dispose();
   physics.dispose();
 });

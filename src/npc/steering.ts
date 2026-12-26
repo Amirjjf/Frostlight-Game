@@ -14,6 +14,17 @@ export const headingTo = (fromX: number, fromZ: number, toX: number, toZ: number
 
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
+/** A whole stride must miss the circle, including the space between its ends. */
+export function crossesCircle(fromX: number, fromZ: number, to: Point, centre: Point, radius: number): boolean {
+  const x = fromX - centre.x;
+  const z = fromZ - centre.z;
+  const dx = to.x - fromX;
+  const dz = to.z - fromZ;
+  const squared = dx * dx + dz * dz;
+  const t = squared > 0 ? clamp(-(x * dx + z * dz) / squared, 0, 1) : 0;
+  return (x + t * dx) ** 2 + (z + t * dz) ** 2 < radius * radius;
+}
+
 /** Colliders lower than this are floor, not obstacle. */
 const STEP_HEIGHT = 0.2;
 
@@ -38,6 +49,27 @@ export interface Obstacles {
   resolve(point: Point, radius: number): void;
   /** Distance to the nearest obstacle; negative inside one. */
   clearance(x: number, z: number): number;
+}
+
+/** Keeps a moving body outside a circle. When the circle moves into it, step out towards open ground. */
+export function yieldSpace(point: Point, fromX: number, fromZ: number, centre: Point, space: number, obstacles: Obstacles, radius: number, heading: number): void {
+  if (!crossesCircle(fromX, fromZ, point, centre, space)) return;
+  const dx = fromX - centre.x;
+  const dz = fromZ - centre.z;
+  if (dx * dx + dz * dz < space * space) {
+    const away = dx !== 0 || dz !== 0 ? Math.atan2(dx, dz) : heading + Math.PI;
+    for (let i = 0; i <= 8; i++) {
+      const turn = away + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 4;
+      const x = centre.x + Math.sin(turn) * (space + 0.001);
+      const z = centre.z + Math.cos(turn) * (space + 0.001);
+      if (obstacles.clearance(x, z) < radius) continue;
+      point.x = x;
+      point.z = z;
+      return;
+    }
+  }
+  point.x = fromX;
+  point.z = fromZ;
 }
 
 export function createObstacles(colliders: readonly ColliderDesc[]): Obstacles {

@@ -6,7 +6,6 @@ import { CanvasTexture, Group, type Object3D, Sprite, SpriteMaterial, SRGBColorS
 
 const WORDS = ['Evening', 'Hello', 'Merry night'];
 const SECONDS = 2.2;
-const SHOWN_AT_ONCE = 3;
 /** A greeting further from the camera than this is not worth reading. */
 const EARSHOT = 17;
 
@@ -41,6 +40,7 @@ export interface Bubbles {
    */
   say(name: string, speaker: Object3D, height: number, distance: number, x?: number, z?: number): void;
   update(dt: number): void;
+  clear(): void;
   dispose(): void;
 }
 
@@ -69,45 +69,51 @@ export function createBubbles(names: readonly string[], calls: readonly string[]
       }
     });
   }
-  const pool = Array.from({ length: SHOWN_AT_ONCE }, () => {
-    const sprite = new Sprite();
+  const sprite = new Sprite();
+  const blank = sprite.material;
+  sprite.visible = false;
+  sprite.scale.set(1.25, 0.26, 1);
+  root.add(sprite);
+  let speaker: Object3D | null = null;
+  let left = 0;
+  let height = 0;
+  let x = 0;
+  let z = 0;
+  const clear = () => {
+    speaker = null;
     sprite.visible = false;
-    sprite.scale.set(1.25, 0.26, 1);
-    root.add(sprite);
-    return { sprite, speaker: null as Object3D | null, height: 0, left: 0, x: 0, z: 0 };
-  });
+  };
 
   return {
     root,
     cards: [...cards.values()],
-    say(name, speaker, height, distance, x = 0, z = 0) {
+    say(name, who, top, distance, dx = 0, dz = 0) {
+      // Only one card in the camera's earshot, even if speakers line up at different depths.
+      if (speaker || distance > EARSHOT || !who.parent) return;
       const material = cards.get(name);
-      if (!material || distance > EARSHOT) return;
-      const free = pool.find((each) => each.left <= 0);
-      if (!free || pool.some((each) => each.left > 0 && each.speaker === speaker)) return;
-      free.sprite.material = material;
-      free.speaker = speaker;
-      free.height = height;
-      free.x = x;
-      free.z = z;
-      free.left = SECONDS;
-      free.sprite.visible = true;
+      if (!material) return;
+      sprite.material = material;
+      speaker = who;
+      height = top;
+      x = dx;
+      z = dz;
+      left = SECONDS;
+      sprite.visible = true;
     },
     update(dt) {
-      for (const each of pool) {
-        if (each.left <= 0) continue;
-        each.left -= dt;
-        if (each.left <= 0 || !each.speaker!.parent) {
-          each.left = 0;
-          each.sprite.visible = false;
-          continue;
-        }
-        const { x, y, z } = each.speaker!.position;
-        each.sprite.position.set(x + each.x, y + each.height + 0.3 + Math.min(0.1, (SECONDS - each.left) * 0.4), z + each.z);
+      if (!speaker) return;
+      left -= dt;
+      if (left <= 0 || !speaker.parent) {
+        clear();
+        return;
       }
+      const { position } = speaker;
+      sprite.position.set(position.x + x, position.y + height + 0.3 + Math.min(0.1, (SECONDS - left) * 0.4), position.z + z);
     },
+    clear,
     dispose() {
       root.removeFromParent();
+      blank.dispose();
       for (const material of cards.values()) {
         material.map?.dispose();
         material.dispose();
