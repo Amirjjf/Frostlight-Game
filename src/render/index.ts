@@ -1,8 +1,8 @@
 import {
-  Mesh, NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, Scene,
+  HalfFloatType, Mesh, NoToneMapping, PCFShadowMap, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, Scene,
   type PerspectiveCamera,
 } from 'three';
-import type { GameContext, InteriorBuild, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
+import type { GameContext, InteriorBuild, InteriorId, LightDirector, MaterialLibrary, Player, QualityLevel, RenderView, WorldBuild } from '../contracts';
 import { gameStore } from '../state';
 import { createFire, warmCasters } from './fire';
 import { CityLights } from './lights';
@@ -44,7 +44,8 @@ export function createLights(scene: Scene, camera: PerspectiveCamera, _quality: 
   return new CityLights(scene, camera);
 }
 
-export function createView(context: GameContext, world: WorldBuild, player: Player): RenderView {
+export function createView(context: GameContext, world: WorldBuild, player: Player, roomsBuilt = true):
+  RenderView & { prepareInterior(room: InteriorBuild): Promise<void> } {
   const { camera, renderer, lights, materials } = context;
   const params = new URLSearchParams(location.search);
   const scene = params.get('lookdev') === 'pip' ? new Scene() : context.scene;
@@ -88,11 +89,9 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const focus = new Vector3();
   resize(width, height, ratio);
 
-  // Core compiles even hidden children before the menu. Attach all the room
-  // programs now, never while crossing a threshold.
-  const fires = new Map<InteriorBuild, ReturnType<typeof createFire>>();
-  if (!study) for (const room of world.interiors.values()) {
-    fires.set(room, createFire(room, context.random('hearth:' + room.id)));
+  const fires = new Map<InteriorId, ReturnType<typeof createFire>>();
+  function addFire(room: InteriorBuild): void {
+    fires.set(room.id, createFire(room, context.random('hearth:' + room.id)));
     room.root.traverse(object => {
       if (object instanceof Mesh && object.material.isMeshStandardMaterial) {
         object.receiveShadow = true;
@@ -100,7 +99,37 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       }
     });
   }
-  const releaseCasters = fires.size ? warmCasters(scene) : null;
+  if (!study && roomsBuilt) for (const room of world.interiors.values()) addFire(room);
+  let releaseCasters = fires.size ? warmCasters(scene) : null;
+  let casterPrograms: Promise<unknown> | undefined;
+  async function prepareInterior(room: InteriorBuild): Promise<void> {
+    if (study) return;
+    library?.separateInstances(room.root);
+    addFire(room);
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(target);
+      let interiorPrograms: Promise<unknown>;
+      try {
+        if (!releaseCasters) {
+          const casters = new Scene();
+          releaseCasters = warmCasters(casters);
+          casterPrograms = renderer.compileAsync(casters, camera, scene);
+        }
+        interiorPrograms = renderer.compileAsync(room.root, camera, scene);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+      await Promise.all([interiorPrograms, casterPrograms]);
+    } catch (error) {
+      fires.get(room.id)?.dispose();
+      fires.delete(room.id);
+      throw error;
+    } finally {
+      target.dispose();
+    }
+  }
   let room: InteriorBuild | null = null;
   let timeNow = 0;
   function setInterior(next: InteriorBuild | null) {
@@ -124,6 +153,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
 
   return {
     setInterior,
+    prepareInterior,
     prepare() {
       if (study) return;
       ground?.prepare();
@@ -146,7 +176,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     },
     render(dt) {
       if (room) {
-        const power = fires.get(room)?.update(timeNow, gameStore.getState().settings.reducedMotion,
+        const power = fires.get(room.id)?.update(timeNow, gameStore.getState().settings.reducedMotion,
           renderer.domElement.height) ?? 1;
         moon.flicker(power);
         director?.place(dt, power);

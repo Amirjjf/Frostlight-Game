@@ -1,5 +1,5 @@
 import { HalfFloatType, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget } from 'three';
-import type { DebugApi, GameContext, GameHandle, InteriorId, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
+import type { DebugApi, GameContext, GameHandle, InteriorBuild, InteriorId, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
 import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
 import { createPlaces, keepInside, type Places } from '../interiors';
@@ -18,6 +18,7 @@ import { createEventBus } from './events';
 import { createInteractions } from './interactions';
 import { createFrameMeter } from './meter';
 import { createRandom } from './random';
+import { resumePosition, savedRoom } from './room-save';
 
 const DEFAULT_SEED = 1224;
 
@@ -46,6 +47,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   // Diagnostic entry points need the complete world for immediate camera changes and input.
   const diagnostic = ['view', 'play', 'lookdev', 'debug'].some((key) => params.has(key));
   const detailBake = diagnostic ? undefined : new DetailBake();
+  // Direct screenshot links have no title. Their first picture can be inside.
+  const deferRooms = !params.has('view');
   const settings = gameStore.getState().settings;
   const progress = (value: number, stage: string) => updateStartup(value, stage, gameStore.getState().settings.reducedMotion);
   progress(10, 'Starting the game');
@@ -64,6 +67,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   mark('foundation');
   progress(20, 'Building the snowy city');
   const lamps: LampDesc[] = [];
+  const registerLamp = (lamp: LampDesc) => { lights.addLamp(lamp); lamps.push(lamp); };
   const [physics, world] = await Promise.all([
     createPhysics().then((physics) => { mark('physics'); return physics; }),
     // Let the loading screen paint and the render module queue the warmup.
@@ -73,13 +77,13 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       const world = await buildWorld({
         materials, quality, random,
         lights: {
-          addLamp(lamp) { lights.addLamp(lamp); lamps.push(lamp); },
+          addLamp: registerLamp,
           setRestoration: lights.setRestoration.bind(lights),
           getRestoration: lights.getRestoration.bind(lights),
           update: lights.update.bind(lights),
           dispose: lights.dispose.bind(lights),
         },
-      }, detailBake);
+      }, detailBake, deferRooms);
       mark('world-built');
       return world;
     }),
@@ -87,7 +91,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const context: GameContext = { scene, camera, renderer, events, materials, lights, physics, quality, random };
   scene.add(world.root);
   // Rooms stand apart from the city, hidden until Pip is inside one.
-  for (const room of world.interiors.values()) scene.add(room.root);
+  if (!deferRooms) for (const room of world.interiors.values()) scene.add(room.root);
   mark('world');
   // The leaves of the doors that open go in one by one, as their owner takes each out while it is open.
   const leaves = new Set([...(world.doors?.values() ?? [])].map((door) => door.leaf));
@@ -100,8 +104,21 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   scene.add(pip.root);
   const player = createPlayer(context, world, pip, true);
   const rig = createCameraRig(context, player);
-  const view = createView(context, world, player);
+  const view = createView(context, world, player, !deferRooms);
   mark('view');
+  // Start compiling the real outdoor programs while the townsfolk and their
+  // geometry are being made. The full scene compile below also covers actors.
+  const warmup = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+  if (deferRooms && renderer.extensions.has('KHR_parallel_shader_compile')) {
+    renderer.setRenderTarget(warmup);
+    try {
+      renderer.compile(world.root, camera, scene);
+      renderer.getContext().flush();
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    mark('outdoor-shaders-queued');
+  }
 
   const meter = createFrameMeter(renderer);
   // Made further down, once everything it moves exists.
@@ -125,9 +142,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const spawn = (position?: Vec3) => {
     const start = world.spots.get('start');
     player.teleport(position ?? start?.position ?? [0, 0, 0], start?.facing ?? 0);
-    rig.snap();
   };
-  spawn();
+  // A named outdoor view keeps Pip at the normal spawn. The title sets its
+  // own position and camera, and start() snaps the follow camera when needed.
+  if (params.has('view')) spawn();
 
   /** On the title screen Pip stands in the lamplight beside the menu and looks at the viewer. */
   let nextWave = 0;
@@ -143,8 +161,14 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     nextWave = time + 2.5;
   };
 
-  // Saved indoors, the game continues in the street outside the door.
-  gameStore.getState().addSaveSource(() => ({ position: places.savedPosition() ?? player.position.toArray() }));
+  gameStore.getState().addSaveSource(() => {
+    const position = player.position.toArray();
+    const inside = places.room;
+    return {
+      position: places.savedPosition() ?? position,
+      room: inside ? { id: inside.id, position } : null,
+    };
+  });
 
   let fixedView = params.get('view');
   let freeCamera = false;
@@ -184,6 +208,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const debugThrowing = params.has('debug') || params.has('view') || params.has('play') || import.meta.env.DEV;
   if (debugThrowing) void prepareThrowing().catch(() => undefined);
 
+  const loadedRooms = new Set<InteriorId>();
+  const loadRoom = (id: InteriorId, curtain?: Promise<void>) => loadedRooms.has(id) ? undefined : world.rooms.request(id, curtain);
   places = createPlaces({
     events, world, scene, player, pip, rig, view, npcs, interactions,
     walk: {
@@ -191,6 +217,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       reducedMotion: () => gameStore.getState().settings.reducedMotion,
     },
     playing: () => gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera,
+    load: deferRooms ? loadRoom : undefined,
     changed(room) {
       // No snowballs indoors.
       if (room) throwing?.thrower.stop();
@@ -202,12 +229,24 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   /** The city's named views and the rooms' own. */
   const views = new Map(world.views);
   const viewRooms = new Map<string, InteriorId>();
-  for (const room of world.interiors.values()) {
+  const addViews = (room: InteriorBuild) => {
     for (const [name, named] of room.views) {
       views.set(name, named);
       viewRooms.set(name, room.id);
     }
+  };
+  if (!deferRooms) for (const room of world.interiors.values()) {
+    addViews(room);
+    loadedRooms.add(room.id);
   }
+  const addRoom = (room: InteriorBuild) => {
+    scene.add(room.root);
+    physics.addColliders(room.colliders);
+    places.addExit(room);
+    addViews(room);
+    loadedRooms.add(room.id);
+    mark(`room:${room.id}`);
+  };
   /** Draws what a named view looks at: its room, with Pip just inside, or the city. */
   const visit = (name: string) => {
     const id = viewRooms.get(name);
@@ -294,11 +333,19 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     events.emit('quality:changed', { quality: level });
   };
 
-  const start = (fresh: boolean) => {
+  const start = (fresh: boolean, inside: ReturnType<typeof savedRoom>) => {
     const save = fresh ? gameStore.getState().resetSave() : gameStore.getState().save;
     pip.setLook(save.look);
     places.reset();
-    spawn(fresh ? undefined : save.position);
+    const room = inside && world.interiors.get(inside.id);
+    if (room && inside) {
+      places.go(room);
+      player.teleport(resumePosition(room, inside.position), room.entryFacing);
+      rig.snap();
+    } else {
+      spawn(fresh ? undefined : save.position);
+      rig.snap();
+    }
     setPhase('playing');
     canvas.focus();
   };
@@ -307,8 +354,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     events,
     start(fresh) {
       if (pendingStart !== undefined) return;
-      if (!detailBake?.pending && throwing) {
-        start(fresh);
+      const inside = fresh ? null : savedRoom(gameStore.getState().save, world.interiors);
+      const loadingRoom = inside ? loadRoom(inside.id) : undefined;
+      if (!detailBake?.pending && throwing && !loadingRoom) {
+        start(fresh, inside);
         return;
       }
       pendingStart = fresh;
@@ -318,10 +367,11 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       void Promise.all([
         prepareThrowing().then(() => progress(50, 'Snowballs are ready')),
         detailReady,
-      ]).then(() => {
+        loadingRoom?.then(() => inside, () => null) ?? inside,
+      ]).then(([, , room]) => {
         pendingStart = undefined;
         progress(100, 'Ready to play');
-        start(fresh);
+        start(fresh, room);
         hideStartup();
       }, (error: unknown) => {
         pendingStart = undefined;
@@ -346,8 +396,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   progress(80, 'Preparing lights and shadows');
   // Shaders are compiled before the first visible frame, so the game does not stutter as things come into view.
   // three.js builds other programs for the screen than for a render target, and the game draws into a target.
-  const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
-  renderer.setRenderTarget(target);
+  renderer.setRenderTarget(warmup);
   const compiled = renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(null);
   mark('shaders-queued');
@@ -356,7 +405,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   view.prepare?.();
   mark('prepared');
   await compiled;
-  target.dispose();
+  warmup.dispose();
   mark('shaders');
   progress(95, 'Drawing the first picture');
   const audio = createAudio(context, world, player, pip, npcs, lamps, places);
@@ -364,6 +413,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   if (fixedView !== null) visit(fixedView);
   if (params.has('play') && fixedView === null) handle.start(false);
   else setPhase(fixedView === null ? 'menu' : 'playing');
+  let pictureDrawn!: () => void;
+  const firstPicture = new Promise<void>((resolve) => { pictureDrawn = resolve; });
   let firstFrame = true;
   renderer.setAnimationLoop((now) => {
     frame(now);
@@ -374,14 +425,20 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
         progress(100, 'Ready to play');
         hideStartup(fixedView !== null || params.has('lookdev') || params.has('play'));
       }
+      // Let the loading card finish revealing the menu before running room work.
+      const leaving = document.getElementById('startup')?.getAnimations()
+        .filter((animation) => animation instanceof CSSTransition) ?? [];
+      void Promise.allSettled(leaving.map((animation) => animation.finished)).then(pictureDrawn);
     }
   });
+  const roomsReady = firstPicture.then(() => deferRooms ? world.loadRooms(addRoom, view.prepareInterior) : undefined);
+  void roomsReady.catch((error: unknown) => console.error(error));
   detailReady = (async () => {
     await detailBake?.run();
     if (detailBake) mark('world-detail');
   })();
   const ready = (async () => {
-    await detailReady;
+    await Promise.all([detailReady, roomsReady]);
     if (debugThrowing) await prepareThrowing();
     await new Promise<void>((resolve) => {
       let left = 3;
@@ -389,6 +446,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       tick();
     });
   })();
+  void ready.catch(() => {});
 
   const debug: GameDebug = {
     ready,

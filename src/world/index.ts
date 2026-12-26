@@ -1,4 +1,5 @@
-import type { Vec3, WorldBuild, WorldInput } from '../contracts';
+import type { ColliderDesc, InteriorBuild, Vec3, WorldBuild, WorldInput } from '../contracts';
+import { roomAt, RoomQueue } from '../interiors/loading';
 import { festiveRow, festiveSquare } from './districts/festive';
 import { rowLights, squareLights } from './districts/lightGarden';
 import { buildRow } from './districts/row';
@@ -12,11 +13,16 @@ import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOT
 import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
-import { buildInteriors, roomAt } from './interiors';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
-export async function buildWorld({ materials, lights, quality, random }: WorldInput, detailBake?: DetailBake): Promise<WorldBuild> {
+interface CityBuild extends WorldBuild {
+  readonly rooms: RoomQueue;
+  loadRooms(register: (room: InteriorBuild) => void, prepare: (room: InteriorBuild) => Promise<void>): Promise<void>;
+}
+
+export async function buildWorld(input: WorldInput, detailBake?: DetailBake, deferRooms = false): Promise<CityBuild> {
+  const { materials, lights, quality, random } = input;
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
@@ -35,8 +41,24 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   buildSkyline(site('row', 'skyline-south','world:skyline'));
   // The snow takes the colours of whatever is full of light on it.
   for (const ground of assembly.drawn('-ground')) {
-    const wash = new Wash(ground, 2.7, true);
-    for (const { at: [x, y, z], colors, strength } of data.shines) wash.add([x, y, z], [x, y + 0.5, z], colors, strength);
+    const reach = 2.7;
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (const { pos, vertices } of ground.buffers.values()) {
+      for (let i = 0; i < vertices * 3; i += 3) {
+        const x = pos[i], z = pos[i + 2];
+        minX = Math.min(minX, x);
+        minZ = Math.min(minZ, z);
+        maxX = Math.max(maxX, x);
+        maxZ = Math.max(maxZ, z);
+      }
+    }
+    const wash = new Wash(ground, reach, true);
+    // Both ends have the same x and z. A light outside this padded box
+    // cannot reach any vertex in the chunk.
+    for (const { at: [x, y, z], colors, strength } of data.shines) {
+      if (x + reach < minX || x - reach > maxX || z + reach < minZ || z - reach > maxZ) continue;
+      wash.add([x, y, z], [x, y + 0.5, z], colors, strength);
+    }
     wash.apply();
   }
   walks(data);
@@ -62,14 +84,22 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   const smoke = createSmoke(data.smoke, random('world:smoke'), lights);
   root.add(smoke.mesh);
 
-  const interiors = buildInteriors({ materials, lights, quality, random });
-  for (const room of interiors.values()) for (const lamp of room.lamps) lights.addLamp(lamp);
+  const rooms = new RoomQueue(input);
+  const interiors = rooms.rooms;
+  const colliders: ColliderDesc[] = [...data.colliders];
+  const register = (room: InteriorBuild) => {
+    colliders.push(...room.colliders);
+    for (const lamp of room.lamps) lights.addLamp(lamp);
+  };
+  if (!deferRooms) await rooms.run(register, false);
 
   return {
-    root, interiors, doors, spots: data.spots, paths: data.paths, views: data.views, districtAt,
-    colliders: [...data.colliders, ...[...interiors.values()].flatMap((room) => room.colliders)],
-    groundHeight: (x, z) => (roomAt(interiors, x, z) ? 0 : hallFloor(x, z, groundHeight(x, z))),
-    groundKind: (x, z) => (roomAt(interiors, x, z) || inHall(x, z) ? 'wood' : groundKind(x, z)),
+    root, interiors, rooms, doors, spots: data.spots, paths: data.paths, views: data.views, districtAt, colliders,
+    loadRooms(addRoom, prepare) {
+      return rooms.run((room) => { register(room); addRoom(room); }, true, prepare);
+    },
+    groundHeight: (x, z) => (roomAt(interiors, x, z, 1) ? 0 : hallFloor(x, z, groundHeight(x, z))),
+    groundKind: (x, z) => (roomAt(interiors, x, z, 1) || inHall(x, z) ? 'wood' : groundKind(x, z)),
     update(dt, time) {
       smoke.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);

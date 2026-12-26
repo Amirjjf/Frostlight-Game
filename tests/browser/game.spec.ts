@@ -24,7 +24,7 @@ const menu = (page: Page) => page.getByRole('navigation', { name: 'Main menu' })
 const pause = (page: Page) => page.getByRole('navigation', { name: 'Pause menu' });
 const horizontalDistance = (first: Vec3, second: Vec3) => Math.hypot(first[0] - second[0], first[2] - second[2]);
 
-async function newGame(page: Page) {
+async function newGame(page: Page, allRooms = true) {
   const response = await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
   expect(response?.ok()).toBe(true);
   const loading = page.getByText('Lighting the lamps of the city…');
@@ -33,7 +33,7 @@ async function newGame(page: Page) {
   await expect(menu(page)).toBeVisible({ timeout: 32_000 });
   await menu(page).getByRole('button', { name: 'New game' }).click();
   await expect(menu(page)).toBeHidden();
-  await page.evaluate(() => window.__frost!.ready);
+  if (allRooms) await page.evaluate(() => window.__frost!.ready);
 }
 
 test('loads, walks, runs, jumps and continues at the saved position after reload', async ({ page }) => {
@@ -150,7 +150,12 @@ test('Esc pauses and resumes with or without capture, and settings apply in plac
 
 test('walks into the bakery, melts a little by waiting, and freezes again outside', async ({ page }) => {
   await watchAudio(page);
-  await newGame(page);
+  let releaseBakery!: () => void;
+  const bakeryDownload = new Promise<void>((resolve) => { releaseBakery = resolve; });
+  await page.route('**/assets/bakery-*.js', async (route) => {
+    await bakeryDownload;
+    await route.continue();
+  });
   const inside = () => page.evaluate(() => (window.__frost as GameDebug).interiorState());
   const pass = (seconds: number) => page.evaluate((s) => (window.__frost as GameDebug).passTime(s), seconds);
   const prompt = (text: string) => page.getByText(text, { exact: true });
@@ -160,18 +165,26 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   const facing = 1.863;
   // Where Pip comes out again: a step past the lamp post.
   const doorstep: Vec3 = [door[0] + Math.sin(facing), 0, door[2] + Math.cos(facing)];
-  await page.evaluate(({ door, facing }) => {
-    window.__frost!.teleport([door[0] + Math.sin(facing) * 2, door[1], door[2] + Math.cos(facing) * 2], facing + Math.PI);
-  }, { door, facing });
-  await page.keyboard.down('w');
   try {
-    await expect(prompt('Go into the bakery')).toBeVisible();
-  } finally {
-    await page.keyboard.up('w');
-  }
+    await newGame(page, false);
+    await page.evaluate(({ door, facing }) => {
+      window.__frost!.teleport([door[0] + Math.sin(facing) * 2, door[1], door[2] + Math.cos(facing) * 2], facing + Math.PI);
+    }, { door, facing });
+    await page.keyboard.down('w');
+    try {
+      await expect(prompt('Go into the bakery')).toBeVisible();
+    } finally {
+      await page.keyboard.up('w');
+    }
 
-  await page.keyboard.press('e');
+    await page.keyboard.press('e');
+    await expect(page.locator('.fl-gold')).toHaveCSS('opacity', '0.62');
+    expect((await inside()).id).toBeNull();
+  } finally {
+    releaseBakery();
+  }
   await expect.poll(async () => (await inside()).id).toBe('bakery');
+  await expect(page.locator('.fl-gold')).toBeHidden();
   await expect(fade).toBeHidden();
   await expect.poll(() => heard(page, 'shopBell')).toBeGreaterThan(0);
   expect((await inside()).melt).toBe(0);
@@ -180,13 +193,18 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   expect(warm).toBeGreaterThan(0.2);
   await expect(page.getByText('Pip is getting a little soft.')).toBeVisible();
   await expect.poll(async () => (await inside()).melt).toBeGreaterThan(warm);
-  // Saved indoors, the game would continue in the street.
+  // The saved street position is the fallback for a build without the room.
   await page.keyboard.press('Escape');
   await expect(pause(page)).toBeVisible();
+  const insidePosition = await position(page);
   const stored = await page.evaluate(() => window.__frost!.save().position);
   expect(horizontalDistance(stored, doorstep)).toBeLessThan(0.1);
-  await page.keyboard.press('Escape');
-  await expect(pause(page)).toBeHidden();
+  await page.reload({ waitUntil: 'commit' });
+  await expect(menu(page)).toBeVisible({ timeout: 32_000 });
+  await menu(page).getByRole('button', { name: 'Continue' }).click();
+  await expect.poll(async () => (await inside()).id).toBe('bakery');
+  await expect.poll(async () => horizontalDistance(await position(page), insidePosition)).toBeLessThan(0.3);
+  await pass(45);
 
   // Turn round and walk back to the door.
   await page.keyboard.down('s');
@@ -205,6 +223,14 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   await pass(15);
   expect((await inside()).melt).toBe(0);
   await expect.poll(() => heard(page, 'frost')).toBeGreaterThan(0);
+});
+
+test('exposes an indoor named view on direct navigation', async ({ page }) => {
+  await page.goto('/?view=bakery-inside&quality=low&freeze=1', { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__frost, null, { timeout: 32_000 });
+  await page.evaluate(() => window.__frost!.ready);
+  expect(await page.evaluate(() => (window.__frost as GameDebug).interiorState().id)).toBe('bakery');
+  expect(await page.evaluate(() => window.__frost!.views())).toContain('christmas-inside');
 });
 
 async function approach(page: Page, id: string, distance = 1.4) {
