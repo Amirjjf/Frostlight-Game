@@ -76,11 +76,14 @@ const DRAW: Record<Item, (shape: Shape) => void> = {
   },
   bauble: (s) => bauble(s, '#ff3b4e', 0, 0, 0, 0.082),
   shovel(s) {
-    s.tube([[0, 0, -0.14], [0, 0, 0.2], [0, 0, 0.52]], 0.022, WOOD, 4);
-    s.tube([[-0.06, 0, -0.14], [0.06, 0, -0.14]], 0.022, WOOD, 2);
-    s.add(new RoundedBoxGeometry(0.28, 0.028, 0.22, 2, 0.01), '#7d8da8', { at: [0, -0.01, 0.62] });
-    s.add(new RoundedBoxGeometry(0.28, 0.07, 0.024, 2, 0.008), '#7d8da8', { at: [0, 0.015, 0.515] });
-    s.add(new IcosahedronGeometry(0.1, 2), '#e9f0fa', { at: [0, 0.02, 0.64], scale: [1.25, 0.55, 0.95] });
+    // A pale handle and a broad red scoop, heaped with snow: a snow shovel from every side.
+    s.tube([[0, 0, -0.2], [0, 0, 0.2], [0, 0, 0.6]], 0.02, '#d9b078', 4);
+    s.tube([[-0.085, 0, -0.2], [0.085, 0, -0.2]], 0.024, '#b3262e', 2);
+    s.add(new RoundedBoxGeometry(0.44, 0.026, 0.34, 2, 0.01), '#b3262e', { at: [0, -0.015, 0.76] });
+    s.add(new RoundedBoxGeometry(0.44, 0.13, 0.026, 2, 0.01), '#b3262e', { at: [0, 0.04, 0.6] });
+    for (const x of [-0.21, 0.21]) s.add(new RoundedBoxGeometry(0.026, 0.09, 0.32, 2, 0.01), '#b3262e', { at: [x, 0.022, 0.75] });
+    s.add(new RoundedBoxGeometry(0.44, 0.03, 0.03, 2, 0.01), '#c9d2de', { at: [0, -0.015, 0.93] });
+    s.add(new IcosahedronGeometry(0.16, 3), '#eef4ff', { at: [0, 0.05, 0.76], scale: [1.15, 0.6, 0.85] });
   },
   pole(s) {
     s.tube([[0, -0.42, 0], [0, 0.6, 0], [0, 1.68, 0]], 0.022, DARK_WOOD, 4);
