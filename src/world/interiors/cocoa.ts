@@ -106,12 +106,13 @@ export function cocoaRoom({ materials, random }: WorldInput): InteriorBuild {
   for (const each of moving) each.update(0);
   root.updateMatrixWorld(true);
 
-  const [hx, hz] = barPlace(0.52, 1.7);
+  // In front of the bar: behind it the pot and the kettle hide a small host.
+  const [hx, hz] = barPlace(0.44, 3.3);
   return {
     id: 'cocoa', root, doorSpot: 'row-door-cocoa', colliders: r.colliders, height: HEIGHT,
     entry: [X, 0, Z + HALF_DEPTH - 2.6], entryFacing: Math.PI, exit: [X, 0, Z + HALF_DEPTH - 0.2],
     fire: [X + fx, 0.5, Z + fz],
-    host: { npc: 'maple', position: [X + hx, 0, Z + hz], facing: 0.86 },
+    host: { npc: 'maple', position: [X + hx, 0, Z + hz], facing: 0.45 },
     bounds: { min: [X - HALF_WIDTH, Z - HALF_DEPTH], max: [X + HALF_WIDTH, Z + HALF_DEPTH] },
     lamps: r.lamps.map((lamp) => ({ ...lamp, position: r.world(lamp.position) })),
     views: new Map([
