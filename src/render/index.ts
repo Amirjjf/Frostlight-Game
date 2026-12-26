@@ -50,6 +50,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const scene = params.get('lookdev') === 'pip' ? new Scene() : context.scene;
   const study = scene === context.scene ? null : pipStudy({ ...context, scene }, params);
   const library = materials instanceof WinterMaterials ? materials : null;
+  library?.separateInstances(scene);
   const director = lights instanceof CityLights ? lights : null;
   if (director) {
     library?.connect(director.waves, director.permanent);
@@ -143,7 +144,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     update(dt, time) {
       study?.update(dt, time);
       timeNow = time;
-      library?.update(time);
+      library?.update(time, !study);
       if (room) return;
       library?.trail.update(dt, player, world);
       let sum = 0;

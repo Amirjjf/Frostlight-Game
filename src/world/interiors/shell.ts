@@ -1,6 +1,7 @@
 import type { Builder } from '../kit/builder';
 import { fbm2, noise2, type Dice } from '../kit/math';
 import { arc, ball, bar, beam, box, curve, extrude, lathe, surface, tube, wall, type Hole } from '../kit/shapes';
+import { lightCurtain } from './fairyLights';
 import { HONEY } from './tones';
 import { light } from './light';
 import type { Room } from './room';
@@ -96,6 +97,7 @@ const DEPTH = 0.32;
 export function casement(r: Room, { x, y, w, h }: RoomWindow): void {
   const { b, panes, dice } = r;
   r.at({ x, y }, () => {
+    lightCurtain(r, w, h);
     const a = w / 2, splay = 0.07;
     b.use('plaster', HONEY.plaster, 0.96);
     const side = (p: readonly [number, number], q: readonly [number, number], n: readonly [number, number, number]) => {

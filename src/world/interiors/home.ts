@@ -10,6 +10,7 @@ import { bough, type BoughStyle } from '../parts/fir';
 import { bow } from '../parts/greenery';
 import { gift } from '../parts/shop';
 import { clockFace } from '../parts/signs';
+import { treeLights } from './fairyLights';
 import { mug } from './hearth';
 import type { Room, RoomBulb } from './room';
 import { CREAM, FOREST, GOLD, HONEY, RUBY } from './tones';
@@ -182,7 +183,8 @@ export function indoorTree(r: Room, h: number, spread: number): void {
     }
   }
   const outline = (f: number) => (spread * (1 - f) ** 0.84 + 0.05) * 0.93;
-  const bulbs: readonly RoomBulb[] = ['gold', 'amber', 'gold', 'ruby', 'gold', 'amber', 'gold', 'blue', 'amber', 'gold', 'gold', 'green'];
+  treeLights(r, y0, h - 0.06, outline);
+  const bulbs: readonly RoomBulb[] = ['gold', 'gold', 'ruby', 'gold'];
   for (let i = 0; i < 54; i++) {
     const f = ((i + 0.5) / 54) ** 1.15, a = i * 2.399, q = outline(f) * dice.range(0.88, 1.0);
     r.bulb(Math.sin(a) * q, y0 + (h - y0 - 0.06) * f - 0.02, Math.cos(a) * q, bulbs[i % bulbs.length], 0.0175);
