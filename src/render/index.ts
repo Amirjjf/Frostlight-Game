@@ -124,6 +124,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     setInterior,
     prepare() {
       if (study) return;
+      ground?.prepare();
       sky.draw(renderer);
       camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
       moon.follow(focus);

@@ -69,7 +69,7 @@ export function surfaceProgram(id: SurfaceId) {
     case 'timber': case 'brick': case 'roofTile': case 'plaster': return 'facade';
     case 'pine': case 'paint': return 'tree';
     case 'felt': case 'knit': case 'cloth': return 'fabric';
-    case 'stone': case 'cobble': case 'ice': return id;
+    case 'stone': case 'cobble': case 'ice': case 'glass': return id;
     default: return 'plain';
   }
 }
@@ -78,6 +78,7 @@ type Program = ReturnType<typeof surfaceProgram>;
 
 export function surfaceDetail(id: Program) {
   switch (id) {
+    case 'glass': return `if (silvered < 0.5) { ${detail} }`;
     case 'cobble': return detail + /* glsl */ `
       // The mesh supplies the dome. Keep the water film fairly smooth,
       // then filter both the rim and the physical slope before the last LOD.
@@ -155,12 +156,32 @@ export function surfaceDetail(id: Program) {
 }
 
 export function surfaceLight(id: Program) {
+  if (id === 'glass') return /* glsl */ `
+    if (silvered > 0.5) {
+      // Silvered glass reflects the sky, a dark horizon and the band of
+      // lit shopfronts below. Use the smooth silhouette even at coarse LOD.
+      vec3 eye = normalize(vViewPosition);
+      vec3 ray = reflect(-eye, nonPerturbedNormal);
+      vec3 dye = diffuseColor.rgb;
+      float rim = 1.0 - saturate(dot(eye, nonPerturbedNormal));
+      float sky = smoothstep(0.12, 0.85, ray.y);
+      float band = exp2(-52.0 * pow(abs(ray.y + 0.36 + 0.1 * ray.x), 2.0));
+      float key = saturate(dot(ray, vec3(-0.49, 0.67, 0.556)));
+      float fill = saturate(dot(ray, vec3(0.81, -0.37, 0.454)));
+      float gold = smoothstep(0.09, 0.31, dye.g);
+      float glow = 1.0 + 0.36 * smoothstep(0.35, 1.0, treeLight);
+      outgoingLight = min(outgoingLight, vec3(1.0)) * 0.38 + dye * (0.24 + 0.35 * sky)
+        + vec3(0.095, 0.17, 0.34) * (sky * 0.5 + rim * rim)
+        + glow * (dye + vec3(0.075, 0.035, 0.012)) * vec3(1.0, 0.74, 0.36) * (0.62 * band + 0.65 * pow(fill, 38.0))
+        + vec3(1.0, 0.93, 0.78) * (0.25 * pow(key, 13.0) + 3.4 * pow(key, mix(94.0, 65.0, gold)));
+    }
+  `;
   if (id === 'cobble') return /* glsl */ `
     vec4 ground = groundAt(frostPosition);
     outgoingLight += ground.rgb * diffuseColor.rgb;
     // Let the slush and unresolved stones meet the surrounding snow colour.
-    float gold = smoothstep(0.11, 0.32, lantern.r);
-    vec3 scatter = mix(vec3(0.28, 0.55, 1.0), vec3(1.0, 0.69, 0.255), gold);
+    float gold = smoothstep(0.18, 0.5, lantern.r);
+    vec3 scatter = mix(vec3(0.28, 0.51, 0.92), vec3(1.0, 0.73, 0.42), gold);
     outgoingLight += (1.0 - nearSett + nearSett * joint) * (scatter * lantern.r - lantern + vec3(0.008, 0.021, 0.053));
     vec3 film = transformNormalByInverseViewMatrix(normal, viewMatrix);
     float grazing = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
@@ -180,22 +201,31 @@ export function surfaceLight(id: Program) {
     // Keep a tight golden centre. A much fainter skirt reaches the outer
     // walks without carrying the lamp grade across the whole square.
     float radius = length(frostPosition.xz);
-    float restored = 0.4 + 0.6 * smoothstep(0.38, 1.0, treeLight);
-    float tree = (1.0 - smoothstep(4.0, 15.0, radius)) * restored;
-    float halo = (1.0 - smoothstep(6.0, 24.0, radius)) * restored;
+    float restored = smoothstep(0.38, 1.0, treeLight);
+    float tree = 1.0 - smoothstep(4.0, 15.0, radius);
+    float halo = (1.0 - smoothstep(6.0, 21.0, radius)) * (0.4 + 0.6 * restored);
+    float ring = (1.0 - smoothstep(0.0, 5.2, abs(radius - 8.9))) * (1.0 - smoothstep(0.3, 1.0, frostPosition.y));
     outgoingLight += vec3(0.066, 0.034, 0.008) * halo * diffuseColor.rgb * max(0.0, worldN.y);
-    lantern += vec3(0.26, 0.15, 0.045) * tree * diffuseColor.rgb * (0.7 + 0.3 * worldN.y);
+    lantern.r += 0.14 * tree * diffuseColor.r * (0.7 + 0.3 * worldN.y);
+    // The spiral reflects over packed snow as well as over fresh drifts.
+    // Add its soft gold separately so dark hollows don't cut the ring.
+    outgoingLight += vec3(0.55, 0.344, 0.111) * restored * ring * (0.55 + 0.45 * diffuseColor.r);
     // At the feathered edge the crystals still reflect mostly blue sky.
     // Bring out pale gold in the pool and soften the brightest highlights.
     float warmth = lantern.r;
-    float gold = smoothstep(0.11, 0.32, warmth);
-    vec3 scatter = mix(vec3(0.28, 0.55, 1.0), vec3(1.0, 0.69, 0.255), gold);
-    scatter.b += 0.17 * smoothstep(0.52, 1.38, warmth);
+    float gold = smoothstep(0.18, 0.5, warmth);
+    vec3 scatter = mix(vec3(0.28, 0.51, 0.92), vec3(1.0, 0.73, 0.38), gold);
+    scatter.b += 0.13 * smoothstep(0.52, 1.38, warmth);
     outgoingLight += scatter * warmth;
     // A close pool also returns the cool skylight scattered by neighbouring
     // crystals. Preserve the amber falloff and distant colour of the street.
     float cream = (1.0 - smoothstep(4.0, 12.0, metres)) * gold;
-    outgoingLight += vec3(0.17, 0.27, 0.39) * cream * min(warmth, 0.9);
+    outgoingLight += vec3(0.09, 0.16, 0.28) * cream * min(warmth, 0.9);
+    // Sample the broad undulations of the crust at a second, oblique
+    // scale. Let cool skylight show through the lee of each ripple.
+    vec2 drift = mat2(0.066, 0.041, -0.035, 0.053) * frostPosition.xz;
+    float roll = textureLod(finishTile, drift, 2.45).b - 0.582;
+    outgoingLight *= 1.0 + vec3(5.8, 4.3, 2.7) * roll * max(0.0, worldN.y);
     // Broad snowfield bounce on the sides of small snow sculptures and
     // drift edges. Leave contact at the base and upward-facing paths alone.
     float reflectedSky = smoothstep(0.04, 0.27, frostPosition.y) * (1.0 - smoothstep(1.0, 2.4, frostPosition.y));
@@ -211,8 +241,8 @@ export function surfaceLight(id: Program) {
       float mask = (1.0 - smoothstep(6.0, 8.0, range)) * smoothstep(0.55, 0.9, worldN.y);
       outgoingLight *= 1.0 + (slopeLight * 0.56 - vec3(0.83, 0.68, 0.46) * (128.0 / 255.0 - height)) * mask;
     }
-    glitter *= 1.0 - smoothstep(0.0, 0.06 + 0.18 * gold, sparkAngle);
-    outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.32 + 0.7 * gold);
+    glitter *= 1.0 - smoothstep(0.0, 0.095 + 0.15 * gold, sparkAngle);
+    outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.46 + 0.7 * gold);
     outgoingLight *= 1.0 - vec3(0.84, 0.77, 0.59) * ground.a;
     // Keep even point-blank lamp reflections below the bloom extraction knee.
     float brightest = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
@@ -240,10 +270,11 @@ export function surfaceLight(id: Program) {
   `;
   if (id === 'tree') return /* glsl */ `
     float tree = (1.0 - smoothstep(7.0, 9.0, length(frostPosition.xz))) * smoothstep(0.5, 2.0, frostPosition.y);
-    float lit = 0.38 + 0.62 * smoothstep(0.34, 1.0, treeLight);
-    float wrap = 0.55 + 0.45 * worldN.y;
-    outgoingLight += tree * diffuseColor.rgb * (vec3(0.038, 0.076, 0.125)
-      + lit * vec3(0.75, 0.38, 0.085)) * wrap;
+    float lit = 0.48 + 0.75 * smoothstep(0.34, 1.0, treeLight);
+    float crown = smoothstep(16.0, 24.0, frostPosition.y);
+    float wrap = 0.85 + 0.15 * worldN.y + 0.48 * crown;
+    outgoingLight += tree * wrap * (diffuseColor.rgb * (vec3(0.055, 0.105, 0.16)
+      + lit * vec3(0.84, 0.46, 0.12)) + lit * vec3(0.032, 0.012, 0.003));
   `;
   return '';
 }

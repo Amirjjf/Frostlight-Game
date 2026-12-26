@@ -134,8 +134,16 @@ export function makeMaterial(library: MaterialLibrary, hero = false) {
         } else if (velvet || puff || felt) {
           outgoingLight += (dye * (puff ? 0.38 : 0.157) + (0.038 + dye * 0.52) * rim * rim)
             * (0.39 + 0.61 * nearby);
-        } else if (grainType == ${Finish.Glint} || grainType == ${Finish.Glow}) {
-          outgoingLight += dye * (grainType == ${Finish.Glow} ? 3.4 : 1.35);
+        } else if (grainType == ${Finish.Glint}) {
+          outgoingLight += dye * 1.35;
+        } else if (grainType == ${Finish.Glow}) {
+          vec2 pane = vec2(fract(clothUv.x), clothUv.y) * 2.0 - 1.0;
+          float border = max(abs(pane.x), abs(pane.y));
+          pane.x *= 1.65 + 0.55 * pane.y;
+          pane.y += 0.11;
+          float core = exp2(-7.2 * dot(pane, pane));
+          outgoingLight = vec3(0.19, 0.045, 0.008) + vec3(1.52, 0.63, 0.06)
+            * (1.0 - smoothstep(0.22, 1.04, border)) + vec3(5.7, 5.4, 3.82) * core;
         } else if (grainType == ${Finish.Glass}) {
           outgoingLight += vec3(0.035,0.042,0.08) * smoothstep(0.08,0.9,-normal.y) + 0.03 * rim;
         } else {

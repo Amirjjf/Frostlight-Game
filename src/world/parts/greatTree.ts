@@ -31,12 +31,22 @@ const boughDroop = (t: number) => -0.2 * t * t + 0.05 * t;
 
 const ornament = (level: 0 | 1 | 2 | 3) =>
   template((b) => {
-    b.use('paint', '#ffffff');
-    const [segments, rows] = ([[18, 11], [11, 7], [7, 4], [5, 3]] as const)[level];
-    ball(b, 0, -1.05, 0, 1, segments, rows);
+    b.use('glass', '#ffffff');
+    // Close the poles exactly so the lathe emits fans there. A tiny
+    // non-zero end radius would spend a full ring on degenerate faces.
+    const [segments, rows] = ([[15, 9], [9, 6], [7, 4], [5, 3]] as const)[level];
+    const profile: [number, number][] = [[0, -2.05]];
+    for (let i = 1; i < rows; i++) {
+      const a = i * Math.PI / rows;
+      profile.push([Math.sin(a), -1.05 - Math.cos(a)]);
+    }
+    profile.push([0, -0.05]);
+    lathe(b, profile, { segments, crease: 9 });
     if (level > 1) return;
-    b.use('metal', BRASS);
-    lathe(b, [[0.2, -0.12], [0.26, -0.06], [0.24, 0.1], [0, 0.14]], { segments: level ? 6 : 12 });
+    // Keep the stamped brass in the glass batch. Only the white part
+    // receives the per-instance dye.
+    b.use('glass', BRASS);
+    lathe(b, [[0.32, -0.15], [0.34, -0.095], [0.28, -0.055], [0.26, 0.09], [0, 0.13]], { segments: level ? 5 : 10 });
   });
 
 export function greatTree(site: Site): void {
@@ -153,7 +163,7 @@ export function greatTree(site: Site): void {
     new InstanceSet('ornament', 'square', [{ until: 12, model: ornament(0) }, { until: 32, model: ornament(1) }, { until: 90, model: ornament(2) }, { until: Infinity, model: ornament(3) }]));
   const colors = [PAINT.red, PAINT.gold, PAINT.red, '#c9d3e6', PAINT.gold, PAINT.wine];
   tips.forEach(({ p, a, l, t }, i) => {
-    if (i % 5 === 1 || i % 5 === 3) balls.add([p.x, p.y - 0.04, p.z], (0.25 - t * 0.12) * dice.range(0.75, 1.2), a, colors[(i * 7) % colors.length]);
+    if (i % 5 === 1 || i % 5 === 3) balls.add([p.x, p.y - 0.04, p.z], (0.188 - t * 0.058) * dice.range(0.75, 1.2), a, colors[(i * 7) % colors.length]);
     if (i % 23 === 7 && l > outlineRadius(BASE + t * (TOP - BASE)) * 0.98 && t < 0.8) {
       b.at({ x: p.x * 1.03, y: p.y + 0.12, z: p.z * 1.03, ry: a, rx: -0.2 }, () => bow(b, 0, 0, 0, 0.5 - t * 0.14));
     }

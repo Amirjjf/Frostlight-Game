@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Color, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
 import { CityLights, Lamp, selectLamps } from './lights';
 import { presets } from './presets';
+import { propContacts } from './propContacts';
 import { reflections } from './reflections';
 import { lampPower, lampSeed, Restoration } from './restoration';
 import { SnowTrail } from './trail';
@@ -42,6 +43,31 @@ describe('district light waves', () => {
     }
     expect(count / 251).toBeCloseTo(0.35, 1);
   });
+});
+
+it('finds late prop feet below a broad tabletop and distinguishes a solid base', () => {
+  const scene = new Scene(), errands = new Group(), table = new Group(), crate = new Group();
+  expect(propContacts(scene)).toEqual([]);
+  errands.name = 'errands';
+  scene.add(errands);
+  const legs = new BufferGeometry(), base = new BufferGeometry(), paint = new MeshStandardMaterial();
+  legs.setAttribute('position', new Float32BufferAttribute([
+    -0.46, 0, 0.26, 0.42, 0.01, -0.3, 0.66, 0.62, 0.43, 0, 0.2, 0,
+  ], 3));
+  base.setAttribute('position', new Float32BufferAttribute([0.3, 0, 0, 0, 0, 0.2, 0, 0.3, 0], 3));
+  table.add(new Mesh(legs, paint));
+  crate.add(new Mesh(base, paint));
+  errands.add(table, crate);
+  const contacts = propContacts(scene);
+  expect(contacts).toHaveLength(2);
+  expect(contacts[0].legs).toBe(true);
+  expect(contacts[0].footX).toBeCloseTo(0.44);
+  expect(contacts[0].footZ).toBeCloseTo(0.28);
+  expect(contacts[0].h).toBeCloseTo(0.62);
+  expect(contacts[1].legs).toBe(false);
+  legs.dispose();
+  base.dispose();
+  paint.dispose();
 });
 
 it('reflects each bulb once and invalidates the map on motion and restoration', () => {

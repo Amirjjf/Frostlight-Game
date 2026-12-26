@@ -79,6 +79,7 @@ export class CityLights implements LightDirector {
   private readonly lamps: Lamp[] = [];
   get sources(): readonly Lamp[] { return this.lamps; }
   private readonly best: Lamp[] = [];
+  get local(): readonly Lamp[] { return this.best; }
   private readonly slots = Array.from({ length: limit }, () => new Slot());
   key: Lamp | null = null;
   // Core aims named cameras after system updates. The view requests the final

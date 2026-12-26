@@ -55,8 +55,17 @@ const lighting = ShaderChunk.lights_fragment_begin.replace(
         // Only grade amber sources. Even a very weak coloured light
         // overlapping a much stronger lantern keeps its own RGB.
         if (pointLight.color.g > 0.21 * pointLight.color.r &&
-            pointLight.color.g < pointLight.color.r && pointLight.color.b < pointLight.color.g)
-          lantern += reflectedLight.directDiffuse - beforeLamp;
+            pointLight.color.g < pointLight.color.r && pointLight.color.b < pointLight.color.g) {
+          // Feather each pool before adding it. Two distant lamps shouldn't
+          // turn the blue space between them into a third golden centre.
+          vec3 toLamp = pointLight.position - geometryPosition;
+          float rise = dot(toLamp, viewMatrix[1].xyz);
+          float sideways2 = max(dot(toLamp, toLamp) - rise * rise, 0.0);
+          float pool = 1.0 - 0.76 * smoothstep(1.0, 16.0, sideways2);
+          vec3 amber = reflectedLight.directDiffuse - beforeLamp;
+          reflectedLight.directDiffuse = beforeLamp + amber * pool;
+          lantern += amber * pool;
+        }
       #endif
     }
   `),
@@ -68,7 +77,8 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
   material.customProgramCacheKey = () => 'frost/' + key;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = varyings + shader.vertexShader.replace('#include <project_vertex>', `
+    const glass = key === 'glass' ? 'flat varying float silvered;\n' : '';
+    shader.vertexShader = varyings + glass + shader.vertexShader.replace('#include <project_vertex>', `
       ${key === 'cobble' ? `
         #ifdef USE_INSTANCING
           // Once a gap is subpixel, let the continuous slush sheet take
@@ -79,6 +89,17 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
         #endif
       ` : ''}
       #include <project_vertex>
+      ${key === 'glass' ? `
+        silvered = 0.0;
+        #if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR)
+          // On two-tone ornaments only clear glass takes the instance tint.
+          vec2 anchor = (modelMatrix * instanceMatrix[3]).xz;
+          if (dot(anchor, anchor) < 70.0) {
+            silvered = 1.0;
+            if (color.b < color.r) vColor.rgb = color.rgb;
+          }
+        #endif
+      ` : ''}
       frostUv = uv;
       frostPosition = cameraPosition + (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;
       #ifdef USE_INSTANCING
@@ -92,7 +113,7 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
     `);
     // Leave the large street surfaces on their original outdoor path.
     const street = key === 'snow' || key === 'cobble' || key === 'ice';
-    shader.fragmentShader = varyings + (street ? '' : 'uniform vec4 hearth;\n') + header + shader.fragmentShader
+    shader.fragmentShader = varyings + glass + (street ? '' : 'uniform vec4 hearth;\n') + header + shader.fragmentShader
       .replace('#include <lights_fragment_begin>', street ? lighting : roomLighting)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + detail)
       .replace('#include <opaque_fragment>', finish + '\n#include <opaque_fragment>');
