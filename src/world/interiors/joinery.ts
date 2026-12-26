@@ -280,6 +280,21 @@ export function paperBasket(b: Builder, dice: Dice): void {
 const DRY: BoughStyle = { pairs: 5, teeth: 7, snow: 'none', reach: 0.52, lead: { width: 0.09, teeth: 13 }, slim: 0.24 };
 const COLOURS: readonly RoomBulb[] = ['gold', 'ruby', 'amber', 'blue', 'gold', 'green', 'amber', 'pink', 'gold', 'ruby', 'blue', 'amber', 'green'];
 
+/** Boughs of a fir brought indoors, from `y0` to its tip at `h`. Tells how far they reach and how high they are, by 0..1. */
+export function firBoughs(r: Room, h: number, spread: number, y0: number): { outline(f: number): number; at(f: number): number } {
+  const { dice } = r;
+  const outline = (f: number) => spread * (1 - f) ** 0.88 + 0.055, at = (f: number) => y0 + (h - y0 - 0.06) * f;
+  const tiers = 25;
+  for (let k = 0; k < tiers; k++) {
+    const f = k / (tiers - 0.4), reach = outline(f), count = Math.max(5, Math.round(16 - f * 11));
+    for (let i = 0; i < count; i++) {
+      const a = k * 2.4 + ((i + dice.spread(0.22)) / count) * Math.PI * 2, kind = Math.floor(dice.next() * 3);
+      r.put(`bough-${kind}`, (m) => bough(m, dice, DRY, 1.7), { y: at(f) + dice.spread(0.015), ry: a, rx: 0.26 - f * 0.88 + dice.spread(0.08), rz: dice.spread(0.16), s: reach * (k % 2 ? 0.84 : 1) * dice.range(0.9, 1.12) });
+    }
+  }
+  return { outline, at };
+}
+
 /** The tree of the shop: `h` metres of lights in every colour, blown glass, paper stars and a golden garland. */
 export function grandTree(r: Room, h: number, spread: number): void {
   const { b, dice, lit } = r, y0 = 0.5;
@@ -295,15 +310,7 @@ export function grandTree(r: Room, h: number, spread: number): void {
   b.use('pine', FIR.deep, 0.5);
   lathe(b, [[0.05, y0], [spread * 0.36, y0 + 0.12], [spread * 0.25, h * 0.48], [spread * 0.12, h * 0.75], [0, h * 0.94]], { segments: 18, crease: 9 });
 
-  const outline = (f: number) => spread * (1 - f) ** 0.88 + 0.055, at = (f: number) => y0 + (h - y0 - 0.06) * f;
-  const tiers = 25;
-  for (let k = 0; k < tiers; k++) {
-    const f = k / (tiers - 0.4), reach = outline(f), count = Math.max(5, Math.round(16 - f * 11));
-    for (let i = 0; i < count; i++) {
-      const a = k * 2.4 + ((i + dice.spread(0.22)) / count) * Math.PI * 2, kind = Math.floor(dice.next() * 3);
-      r.put(`bough-${kind}`, (m) => bough(m, dice, DRY, 1.7), { y: at(f) + dice.spread(0.015), ry: a, rx: 0.26 - f * 0.88 + dice.spread(0.08), rz: dice.spread(0.16), s: reach * (k % 2 ? 0.84 : 1) * dice.range(0.9, 1.12) });
-    }
-  }
+  const { outline, at } = firBoughs(r, h, spread, y0);
   treeLights(r, y0, h - 0.06, outline);
   const lights = 210;
   for (let i = 0; i < lights; i++) {

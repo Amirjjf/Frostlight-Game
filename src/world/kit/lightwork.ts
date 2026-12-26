@@ -30,6 +30,9 @@ export interface Limb extends Strand {
   skip?: (p: Vec3) => boolean;
 }
 
+/** Where a figure is built: a street, or a room. */
+export type LightSite = Pick<Site, 'b' | 'spark'>;
+
 const WIRE = '#dfe5ee';
 /** Lights on a string are points with air between them: seen from close by they must never melt into one surface. */
 const FINE = 0.6, AIR = 1.3;
@@ -55,7 +58,7 @@ export class LightWork {
   private n = 0;
 
   /** `awake` is the share of the lights that burn before the restoration. */
-  constructor(readonly site: Site, private readonly size = 0.024, private readonly awake = 0.85) {}
+  constructor(readonly site: LightSite, private readonly size = 0.024, private readonly awake = 0.85) {}
 
   /** A single light. */
   dot(p: Vec3, color: string, size = this.size, gain = 1): void {

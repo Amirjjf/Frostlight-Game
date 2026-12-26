@@ -28,6 +28,8 @@ export interface CastMember extends FolkConfig {
    * place, or, for those who sit, the spot they sit down from.
    */
   arrives?: readonly Point[];
+  /** Called out on coming home to find Pip there. */
+  comesIn?: string;
   /** Where their greeting and call cards hang, from where they stand: stallholders' clear the awning. */
   card?: Point;
   /** Never in the street: the host of a room, met only there. */
@@ -48,6 +50,7 @@ function baker(board: Board, shop: Doorway): CastMember {
     id: 'baker',
     name: 'Baker Crumble',
     greeting: 'Crumble',
+    comesIn: 'Oh, a guest! Welcome!',
     greets: true,
     busy: true,
     height: 1.45,

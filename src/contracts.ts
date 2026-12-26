@@ -364,3 +364,18 @@ export interface DebugApi {
   load(data: SaveData): void;
   measure(seconds: number): Promise<FrameStats>;
 }
+
+// ---------------------------------------------------------------- the ending
+
+/** What the ending looks like: the star itself, its flight and the lights over the city. The staging in `src/finale` runs it. */
+export interface FinaleShow {
+  readonly root: Object3D;
+  /** The star leaves `from`, flies to the top of the Great Tree and wakes. Takes `seconds` until it sits there. */
+  begin(from: Vec3, seconds: number): void;
+  /** The star is on the tree and glows, for a save that has finished the story. Also ends a flight at once. */
+  settle(): void;
+  /** No star on the tree, for a new game or an earlier save. */
+  clear(): void;
+  update(dt: number, time: number): void;
+  dispose(): void;
+}

@@ -132,6 +132,8 @@ describe('the door of the bakery', () => {
 
     expect([world.root.visible, bakery.root.visible, pipRoot.visible, lamp.visible]).toEqual([false, true, true, true]);
     expect([snow.visible, asleep.visible]).toEqual([false, false]);
+    // Crumble was out in the street, and follows Pip in.
+    game.run(14);
     // Only the host is drawn, at their place.
     const drawn = snowfolk(scene).filter((body) => body.visible);
     expect(drawn).toHaveLength(1);
