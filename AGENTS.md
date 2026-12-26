@@ -44,5 +44,5 @@ A task may assign other files. The task wins.
 - three.js runs the world, React renders UI only. React never touches the scene and world code never imports React.
 - No allocation inside per-frame `update`. Dispose what you create.
 - Randomness in world building uses the seeded generator, so screenshots are repeatable.
-- No music. No network requests at runtime. Assets are original or CC0 and listed in `docs/ASSETS.md`.
+- The only music is the quiet music box in `src/audio/music.ts`. No network requests at runtime. Assets are original or CC0 and listed in `docs/ASSETS.md`.
 - Before reporting: `npm run typecheck` and `npm test`.

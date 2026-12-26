@@ -289,6 +289,8 @@ export interface Settings {
   /** Older callers may omit audio settings. The settings store fills in the defaults. */
   volume?: number;
   muted?: boolean;
+  /** Volume of the music box in the background, within `volume`. */
+  music?: number;
 }
 
 /** Everything that is saved. Plain JSON. Raise `version` and migrate when its shape changes. */
