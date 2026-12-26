@@ -28,8 +28,12 @@ beforeAll(async () => {
   // The doors on the way are open while anyone goes through them.
   const leaves = new Set([...world.doors!.values()].map((door) => door.leaf));
   obstacles = createObstacles([...world.colliders.filter((solid) => !leaves.has(solid)), ...SOLIDS]);
-  members = cast(world, world.colliders, obstacles);
+  members = street();
 }, 90_000);
+
+/** Those with a day out of doors: the hosts only ever met at home have none. */
+const street = (board?: Parameters<typeof cast>[3]) =>
+  cast(world, world.colliders, obstacles, board).filter((member) => !member.atHome);
 
 /** Every point a member walks to, in order, round the whole loop. */
 const round = ({ home, routine, startAt = 0 }: CastMember) => {
@@ -44,12 +48,12 @@ const walked = (member: CastMember) => [
   ...(member.arrives ? [member.arrives] : []),
 ];
 
-test('thirty-eight out from the first evening, forty by the light, each with a name and a look of their own', () => {
-  expect(members.length).toBe(40);
-  expect(members.filter((m) => !m.arrives).length).toBe(38);
-  expect(new Set(members.map((m) => m.id)).size).toBe(40);
-  expect(new Set(members.map((m) => m.name)).size).toBe(40);
-  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(40);
+test('forty-five out from the first evening, forty-seven by the light, each with a name and a look of their own', () => {
+  expect(members.length).toBe(47);
+  expect(members.filter((m) => !m.arrives).length).toBe(45);
+  expect(new Set(members.map((m) => m.id)).size).toBe(47);
+  expect(new Set(members.map((m) => m.name)).size).toBe(47);
+  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(47);
 });
 
 test('nobody waits with nothing to do', () => {
@@ -61,7 +65,7 @@ test('nobody waits with nothing to do', () => {
 
 test('the market: a seller who stays in at every stall, and somebody in front of four or more', () => {
   const board = createBoard();
-  const own = cast(world, world.colliders, obstacles, board);
+  const own = street(board);
   const chance = createRandom(1224);
   const folk = own.map((member) => new Folk(member, chance(`npc:${member.id}`)));
   const around: Surroundings = { pip: null, folk: [], obstacles };
@@ -159,7 +163,7 @@ test('the lamplighter visits lamps on both sides of the street', () => {
 
 test('twenty minutes of errands: all of them go round, and nobody ends up inside anything', () => {
   const board = createBoard();
-  const own = cast(world, world.colliders, obstacles, board);
+  const own = street(board);
   const chance = createRandom(1224);
   const folk = own.map((member) => new Folk(member, chance(`npc:${member.id}`)));
   const around: Surroundings = { pip: null, folk: [], obstacles };

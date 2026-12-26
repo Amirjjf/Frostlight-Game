@@ -5,6 +5,7 @@
  */
 import type { SnowfolkLook, Vec3, WorldBuild } from '../contracts';
 import type { Speech } from '../quests/lines';
+import { admirers } from './admirers';
 import { type Board, createBoard, LOAVES } from './board';
 import { comeOut, type Doorway, doorway, goIn } from './doorways';
 import { errands } from './errands';
@@ -300,6 +301,7 @@ export function cast(places: Places, colliders: WorldBuild['colliders'], obstacl
     ...neighbours(places.spots, board),
     ...errands(board, hut(places.spots), stalls(places.spots), { bread: doorway(places, 'row-door-clockmaker'), parcel }),
     ...market(places.spots, board),
+    ...admirers(board),
     ...hosts(places.interiors),
   ];
 }

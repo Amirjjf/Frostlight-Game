@@ -1,6 +1,6 @@
 /** Pip walking through the bakery door, both ways, among the real street and the real room. */
 import { Group, Vector3 } from 'three';
-import { afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { InteriorBuild, Motion, Vec3, WorldBuild } from '../contracts';
 import { createDoors } from '../core/doors';
 import { createInteractions } from '../core/interactions';
@@ -11,6 +11,9 @@ import { CameraOrbit, FollowCamera } from '../player/camera';
 import { gameStore } from '../state';
 import { createPlaces } from './index';
 import { placeView } from './view';
+
+// The whole town walks in these tests, which takes longer than the usual limit on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let world: WorldBuild;
 let bakery: InteriorBuild;

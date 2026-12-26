@@ -1,6 +1,6 @@
 /** Going in and out among the real streets and the real room: what is drawn, where everyone is, and the camera. */
 import { Group, Mesh, PointLight, Vector3 } from 'three';
-import { afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { GameEvents, InteriorBuild, Interactable, Vec3, WorldBuild } from '../contracts';
 import { acrossDoor } from '../core/doors';
 import { createInteractions } from '../core/interactions';
@@ -12,6 +12,9 @@ import { buildStreet, createContext, createStandingPip } from '../npc/testStreet
 import { CameraOrbit, FollowCamera } from '../player/camera';
 import { LINES } from '../quests/lines';
 import { gameStore } from '../state';
+
+// The whole town lives in these tests, which takes longer than the usual limit on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 import { createPlaces, keepInside, LEAVE_PROMPT, MELT_HINT } from './index';
 import { placeView } from './view';
 

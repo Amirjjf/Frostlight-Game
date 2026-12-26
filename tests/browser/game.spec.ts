@@ -198,7 +198,8 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   await page.keyboard.press('e');
   await expect.poll(async () => (await inside()).id).toBeNull();
   await expect(fade).toBeHidden();
-  expect(horizontalDistance(await position(page), doorstep)).toBeLessThan(0.3);
+  // The room is left halfway through the walk, so Pip still has some steps to go.
+  await expect.poll(async () => horizontalDistance(await position(page), doorstep)).toBeLessThan(0.3);
   const left = (await inside()).melt;
   await expect.poll(async () => (await inside()).melt).toBeLessThan(left);
   await pass(15);

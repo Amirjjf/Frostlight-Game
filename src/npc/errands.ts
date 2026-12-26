@@ -98,7 +98,8 @@ function cocoaGuest(board: Board, who: Who, home: Point, place: Point, friend: P
 
 function cocoaGuests(board: Board): CastMember[] {
   const first = at(-3.78, 73.55);
-  const second = at(-4.05, 72.2);
+  // Both well clear of the toy shop door at (-5.86, 72.43), where Pip goes into the Christmas shop.
+  const second = at(-3.4, 72.1);
   return [
     cocoaGuest(board, {
       id: 'pudding',

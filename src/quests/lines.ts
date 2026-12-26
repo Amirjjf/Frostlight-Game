@@ -69,18 +69,21 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
       ['I am Noelle. I sell Christmas, by the piece.', 'nod'],
     ],
     [
-      'That nutcracker has never cracked a single nut.',
-      ['He says he is in management.', 'think'],
+      'The little train has gone round since breakfast. It has not arrived anywhere.',
+      ['It seems perfectly happy. I have stopped asking.', 'think'],
     ],
     [
-      ['I have four hundred baubles and one favourite. Do not tell the others.', 'nod'],
-      'It has a dent. It has had a very full life.',
+      ['That globe is Star Square. There is a very small tree and a very small fuss.', 'nod'],
+      'Shake it gently. Somebody in there has just swept.',
     ],
     [
-      'When the star went out, people came in and bought all my little ones.',
-      ['So there is a star in every window on the Row. A small one. It helps.', 'think'],
+      'The music box knows one tune. It is very sure about it.',
+      ['By New Year so am I.', 'think'],
     ],
-    [['Shake the snow globe if you like. They enjoy it in there. I am fairly sure.', 'nod']],
+    [
+      ['The rocking horse is not for snowmen. He knows what happened last time.', 'nod'],
+      'Damp saddle. We do not speak of it.',
+    ],
   ],
   'noelle.melt1': [
     [['Pip, darling, you are dripping on the tinsel. It has never looked so shiny, but still.', 'think']],

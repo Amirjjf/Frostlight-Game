@@ -12,6 +12,9 @@ import { roster } from './roster';
 import { createObstacles } from './steering';
 import { buildStreet, createContext, createStandingPip, noInteractions } from './testStreet';
 
+// The whole town is made and lived in here, which takes longer than the usual limit on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 let world: WorldBuild;
 beforeAll(async () => {
   world = await buildStreet();
@@ -127,8 +130,8 @@ test('as the light spreads over the square, the later neighbours walk in to thei
   const { scene, camera, npcs, physics, restoration } = await street();
   camera.position.set(0, 2, 30);
   npcs.update(1 / 20, 0);
-  // Thirty-eight from the first evening, one of them behind her door waiting for a knock.
-  expect(bodies(scene)).toBe(37);
+  // Forty-five from the first evening, one of them behind her door waiting for a knock.
+  expect(bodies(scene)).toBe(44);
   // Out of reach until then.
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
 
@@ -174,12 +177,12 @@ test('a lit square that is simply loaded has everyone in place at once, and a ne
   restoration.square = 1;
   // Frozen time, as for screenshots.
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(39);
+  expect(bodies(scene)).toBe(46);
   for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.05);
 
   restoration.square = 0.3;
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(37);
+  expect(bodies(scene)).toBe(44);
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
   npcs.dispose();
   expect(roster.size).toBe(0);

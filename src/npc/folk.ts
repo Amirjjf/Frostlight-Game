@@ -35,8 +35,8 @@ export interface Fidget {
   gesture?: Gesture;
   /** Radians to look round, from the way the step faces. */
   turn?: number;
-  /** Little hops. */
-  hop?: boolean;
+  /** Little hops, or how high in metres for a joyful one. */
+  hop?: boolean | number;
 }
 
 /** Where something else is carrying somebody: a sledge, or a dancing partner. */
@@ -680,7 +680,8 @@ export class Folk {
     }
     this.halt(dt);
     if (this.config.perch === undefined) {
-      const hop = this.fidget?.hop ? Math.abs(Math.sin(this.clock * 7)) * 0.07 : 0;
+      const high = this.fidget?.hop;
+      const hop = high ? Math.abs(Math.sin(this.clock * 7)) * (high === true ? 0.07 : high) : 0;
       this.lift += clamp((task.lift ?? 0) + hop - this.lift, -1.6 * dt, 1.6 * dt);
     }
     this.gestureClock -= dt;
