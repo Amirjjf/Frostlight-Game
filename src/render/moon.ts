@@ -124,6 +124,7 @@ export function createMoon(scene: Scene, sharedEnvironment?: Texture) {
       }
     },
     get position() { return moon.position; },
+    get updatingShadow() { return shadow.autoUpdate || shadow.needsUpdate; },
     flicker(scale: number) { moon.intensity = firePower * scale; },
     configure(preset: Preset) {
       if (shadow.mapSize.x !== preset.shadowSize) {

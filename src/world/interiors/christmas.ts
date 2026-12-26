@@ -41,8 +41,8 @@ const MUSIC = { x: 3.0, z: 2.62, turn: -2.4 } as const;
 const LANTERN = { x: -1.7, y: 2.05 } as const;
 const STAR = { x: -0.45, y: 2.72, z: 0.75 } as const;
 const TRACK = 2.88;
-/** The great globe on the counter, at the end towards the door. */
-const GLOBE_AT: Vec3 = [COUNTER.x - 0.03, COUNTER_TOP, COUNTER.z + 0.88];
+/** At the customer edge, clear of the sight line from the door to Noelle. */
+const GLOBE_AT: Vec3 = [COUNTER.x - 0.11, COUNTER_TOP, COUNTER.z + 0.24];
 
 const line = railway([
   [HALF_WIDTH - 0.21, HALF_DEPTH - 0.21], [-HALF_WIDTH + 0.21, HALF_DEPTH - 0.21],
@@ -208,9 +208,9 @@ function build(r: Room): void {
   // ---- counter with the great globe
   r.at({ x: COUNTER.x, z: COUNTER.z, ry: -Math.PI / 2 }, () => shopCounter(r, COUNTER.w, COUNTER.d));
   r.at({ x: GLOBE_AT[0], y: GLOBE_AT[1], z: GLOBE_AT[2], ry: -0.75 }, () => squareGlobe(r));
-  caneJar(r, COUNTER.x - 0.05, COUNTER_TOP, COUNTER.z + 0.5);
-  r.candle(COUNTER.x - 0.2, COUNTER_TOP, COUNTER.z + 0.52, 0.13, 0.032);
-  r.candle(COUNTER.x + 0.18, COUNTER_TOP, COUNTER.z + 0.58, 0.18, 0.028, '#c4303a');
+  caneJar(r, COUNTER.x + 0.21, COUNTER_TOP, COUNTER.z + 1.1);
+  r.candle(COUNTER.x - 0.2, COUNTER_TOP, COUNTER.z + 0.88, 0.13, 0.032);
+  r.candle(COUNTER.x + 0.075, COUNTER_TOP, COUNTER.z + 1.13, 0.18, 0.028, '#c4303a');
 
   // ---- the music box on its own table
   b.at({ x: MUSIC.x, z: MUSIC.z }, () => velvetTable(b));
