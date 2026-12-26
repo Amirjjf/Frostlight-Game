@@ -1,17 +1,11 @@
 import type { ColliderDesc, DistrictId } from '../contracts';
-import { clamp, smoothstep } from './kit/math';
 import { PAINT, PLASTER, ROOF, TIMBER } from './palette';
 import { anchorsOf, PASSAGE, type HouseSpec } from './parts/house';
+import { ROW_LAMPS, STREET, streetX } from './street';
 
 /** Where everything stands. Pure data and functions, shared by building, gameplay data and tests. */
 
-export const STREET = { north: 30, south: 95, half: 4.5 } as const;
-
-/** Centre line of Gingerbread Row: a gentle S. */
-export const streetX = (z: number) => {
-  const t = clamp((z - STREET.north) / (STREET.south - STREET.north), 0, 1);
-  return 2.3 * Math.sin(t * Math.PI * 2) * smoothstep(0, 0.12, t) * smoothstep(1, 0.9, t);
-};
+export { ROW_LAMPS, STREET, streetX };
 const streetSlope = (z: number) => (streetX(z + 0.2) - streetX(z - 0.2)) / 0.4;
 
 export interface Lot {
@@ -220,6 +214,9 @@ const squareLots: Lot[] = [
 ];
 
 export const LOTS: readonly Lot[] = [...rowLots, gate, ...squareLots];
+
+/** The fir in the Row that two helpers decorate. The errands in `src/npc` hang their baubles on its boughs. */
+export const TRIMMED_FIR = { x: -3.27, z: 65.45, tub: 1.2, height: 2.25, turn: 0.7 } as const;
 
 /** Alley between the cocoa house and the narrow house, opening into a hidden courtyard. */
 export const ALLEY = { x0: 4, x1: 15.2, z: 75.35, half: 1.75 } as const;

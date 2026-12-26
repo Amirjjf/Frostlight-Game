@@ -1,4 +1,4 @@
-import { NEAR, type Place, type Warp } from '../kit/builder';
+import type { Place, Warp } from '../kit/builder';
 import { fbm2, noise2 } from '../kit/math';
 import { arc, ball, beam, box, extrude, lathe, pad, wall, type Hole } from '../kit/shapes';
 import { snowDome, snowPad } from '../kit/snow';
@@ -112,8 +112,10 @@ function crooked(s: HouseSpec, a: HouseAnchors): Warp {
 export function house(site: Site, s: HouseSpec, place: Place): HouseAnchors {
   const a = anchorsOf(s);
   const wash = new Wash(site.b, site.district === 'square' ? 2.9 : 1.7);
-  site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
-  wash.apply();
+  site.b.part(s.id, () => {
+    site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
+    wash.apply();
+  });
   return a;
 }
 
@@ -143,12 +145,16 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
   const later: (() => void)[] = [];
   const addDoor = (x: number, w: number, h: number, extra: object = {}) => {
     holes.push(holeFor(x, raise, w, h));
-    later.push(() => b.at({ x, y: raise }, () => doorUnit(site, { w, h, color: s.door, wall: s.plaster, raise, ...extra })));
+    later.push(() => b.at({ x, y: raise }, () => {
+      doorUnit(site, { w, h, color: s.door, wall: s.plaster, raise, ...extra });
+      // Whoever stands at a door has its lights right in front of them.
+      if (!s.grand && s.base !== 'home') windowLights(site, w + 0.04, h - 0.02, 0, 0, [mood[1], mood[0], mood[2]], wash);
+    }));
   };
   const addShop = (x: number, w: number) => {
     const h = Math.min(s.ground - 0.12, 2.95);
     holes.push({ x0: x - w / 2, x1: x + w / 2, y0: 0.5, y1: h - 0.42 });
-    later.push(() => b.at({ x }, () => shopWindow(site, { w, h, paint: s.shopPaint ?? PAINT.green, kind: s.shop ?? 'bakery', awning: s.awning ?? null, garland: s.garlands })));
+    later.push(() => b.at({ x }, () => shopWindow(site, { w, h, paint: s.shopPaint ?? PAINT.green, kind: s.shop ?? 'bakery', awning: s.awning ?? null, garland: s.garlands, lights: s.grand ? undefined : mood })));
   };
   const doorH = 2.12;
   if (s.base === 'shopLeft' || s.base === 'shopRight') {
@@ -167,7 +173,10 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
     for (let i = 0; i < count; i++) {
       const x = a.doorX + dir * (0.9 + (free * (i + 0.5)) / count);
       holes.push(holeFor(x, 1.0, 1.1, 1.35));
-      later.push(() => b.at({ x, y: 1.0 }, () => windowUnit(site, windowStyle(1.1, 1.35, { flowers: true, surround: s.grand ? 'stone' : 'timber' }))));
+      later.push(() => b.at({ x, y: 1.0 }, () => {
+        windowUnit(site, windowStyle(1.1, 1.35, { flowers: true, surround: s.grand ? 'stone' : 'timber' }));
+        if (!s.grand) windowLights(site, 1.1, 1.35, 0, s.shutters ? 0.03 : 0, [mood[0], mood[2]], wash);
+      }));
     }
   } else if (s.base === 'arcade') {
     const bays = arcadeBays(s);
@@ -442,10 +451,8 @@ function sideWalls(site: Site, s: HouseSpec, a: HouseAnchors): void {
         if (!i) {
           // Even a narrow gap between two houses is somebody's wall.
           const near = (d: number) => (side > 0 ? x0 + d : x1 - d);
-          b.only(NEAR, () => {
-            b.at({ x: near(1.3), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.7, h * dice.range(0.8, 1.15), 0.8));
-            if (open) b.at({ x: near(5.6), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.5, h * 0.8, 0.8));
-          });
+          b.at({ x: near(1.3), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.7, h * dice.range(0.8, 1.15), 0.8));
+          if (open) b.at({ x: near(5.6), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.5, h * 0.8, 0.8));
           vent(site, near(2.75), 0.95);
           if (open && !s.grand) wallLantern(site, near(3.5), 2.35, 0.02);
           b.use(stone ? 'stone' : 'plaster', stone ? STONE.warm : s.plaster, 0.96);

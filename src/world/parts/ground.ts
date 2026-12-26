@@ -1,5 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { FAR, linearRgb, NEAR, template, type Builder } from '../kit/builder';
+import { FAR, linearRgb, MID, NEAR, template, type Builder } from '../kit/builder';
 import { InstanceSet } from '../kit/instances';
 import { fbm2, lerp, noise2, smoothstep, steps } from '../kit/math';
 import { surface } from '../kit/shapes';
@@ -122,7 +122,7 @@ class Sheet {
     const { step } = this;
     for (const layer of ['packed', 'loose'] as const) {
       b.only(NEAR, () => this.draw(b, layer, i0, i1, j0, j1, 1));
-      b.only(FAR, () => this.draw(b, layer, i0, i1, j0, j1, step));
+      b.only(MID | FAR, () => this.draw(b, layer, i0, i1, j0, j1, step));
     }
   }
 
@@ -220,11 +220,14 @@ const SETT_TONES = ['#8f9fc6', '#9ca3bf', '#aaa6b2', '#7d8cb0', '#b4adb0', '#768
 const place = new Vector3(), size = new Vector3(), lean = new Quaternion(), euler = new Euler();
 const spot = ground();
 
-/** Lays one stone if the snow is worn away at this place. */
-function sett(site: Site, x: number, z: number, w: number, d: number, turn: number, v: number): void {
+/** How deep the snow may cover the middle of a stone whose rim still looks out of it. Patches fade out over such stones. */
+const HALF_BURIED = 0.012;
+
+/** Lays one stone if the snow is worn away at this place. `drop` is how much lower than surveyed the snow is drawn here. */
+function sett(site: Site, x: number, z: number, w: number, d: number, turn: number, v: number, drop = 0): void {
   survey(x, z, spot);
   const top = SETT_TOP + 0.002 + (v - 0.5) * 0.007;
-  if (spot.wall < 0 || top - 0.006 < Math.max(spot.packed, spot.loose)) return;
+  if (spot.wall < 0 || top + HALF_BURIED < Math.max(spot.packed, spot.loose)) return;
   const { assembly, district } = site;
   const kind = Math.floor(v * 977) % 3;
   const model = (corners: number, rings: number) => assembly.model(`sett-${kind}-${corners}`, () => settModel(kind, corners, rings));
@@ -232,7 +235,7 @@ function sett(site: Site, x: number, z: number, w: number, d: number, turn: numb
   const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: 36, model: model(6, 1) }], { grounded: true }));
   const tilt = (n: number) => (noise2(x * 21, z * 21, 98 + n) - 0.5) * 0.09;
   lean.setFromEuler(euler.set(tilt(0), turn + (v > 0.5 ? Math.PI : 0), tilt(1), 'YXZ'));
-  set.addMatrix(new Matrix4().compose(place.set(x, top, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);
+  set.addMatrix(new Matrix4().compose(place.set(x, top - drop, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);
 }
 
 /** A course of stones of different widths from one side to the other. */
@@ -304,17 +307,20 @@ export function squareGround(site: Site): void {
   });
 }
 
+/** The snow of the court lies a little below that of the street, where both overlap. */
+const COURT_DROP = 0.014;
+
 export function courtGround(site: Site): void {
   // Starts below the street patch, which ends nine metres from the bent centre line.
   const x0 = streetX(ALLEY.z) + 8.4, x1 = COURT.x1 + 0.4, z0 = COURT.z0 - 0.4, z1 = COURT.z1 + 0.4, columns = 120, rows = 106;
   const sheet = new Sheet(columns + 1, rows + 1, 2, (i, j, point) => {
     point[0] = x0 + ((x1 - x0) * i) / columns;
     point[1] = z1 + ((z0 - z1) * j) / rows;
-  }, 0.014);
+  }, COURT_DROP);
   sheet.tile(site.chunk('row-court-ground', GROUND_REACH).b, 0, columns, 0, rows);
   if (site.detail < 0.5) return;
   for (let z = COURT.z0, row = 0; z < COURT.z1; z += 0.152, row++) {
-    course(x0 + 0.4, COURT.x1, row + 2000, (x, width, v) => sett(site, x, z + (v - 0.5) * 0.014, width, 0.136 + v * 0.014, (v - 0.5) * 0.16, v));
+    course(x0 + 0.4, COURT.x1, row + 2000, (x, width, v) => sett(site, x, z + (v - 0.5) * 0.014, width, 0.136 + v * 0.014, (v - 0.5) * 0.16, v, COURT_DROP));
   }
 }
 

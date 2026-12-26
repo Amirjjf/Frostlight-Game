@@ -1,11 +1,12 @@
 import type { Vec3 } from '../../contracts';
-import { NEAR } from '../kit/builder';
+import { CLOSE, MID, NEAR } from '../kit/builder';
 import { arc, ball, bar, beam, box, curve, lathe, pad, tube } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
-import { BRASS, PAINT, WOOD } from '../palette';
+import { BRASS, PAINT, WOOD, type BulbColor } from '../palette';
 import type { Site } from '../site';
 import { bakeryGoods, frostCorner, tableBread } from './bakery';
 import { bow, garland, swags } from './greenery';
+import { lightString } from './houseLights';
 import { lanternBody } from './openings';
 import { pictogram } from './signs';
 
@@ -19,6 +20,8 @@ export interface ShopWindowStyle {
   awning?: readonly [string, string] | null;
   /** Fir swags along the fascia. */
   garland?: boolean;
+  /** Bulbs along the front edge of the awning. */
+  lights?: readonly BulbColor[];
 }
 
 /**
@@ -77,7 +80,7 @@ export function shopWindow(site: Site, s: ShopWindowStyle): void {
   b.at({ y: base + 0.06, z: front + 0.015 }, () => snowPad(b, w - 0.05, 0.08, 0.055, { step: 0.3, rough: 0.8, seed: dice.next() * 9, over: 0.03 }));
 
   // The edge of each pane catches the street, and frost grows out of its lower corners.
-  b.only(NEAR, () => {
+  b.only(CLOSE, () => {
     const y0 = base + 0.065, y1 = top - 0.485, z = front - 0.024;
     for (let i = 0; i < posts; i++) {
       const x0 = -half + (w * i) / posts + (i % 2 ? 0.018 : 0.031), x1 = -half + (w * (i + 1)) / posts - (i % 2 ? 0.031 : 0.018);
@@ -100,7 +103,11 @@ export function shopWindow(site: Site, s: ShopWindowStyle): void {
   box(b, 0, h + 0.05, front / 2 + 0.09, w + 0.5, 0.1, front + 0.24, 0.028, 3);
   b.at({ y: h + 0.1, z: front / 2 + 0.09 }, () => snowPad(b, w + 0.46, front + 0.2, 0.16, { step: 0.28, seed: dice.next() * 9, over: 0.05 }));
 
-  if (s.awning) awning(site, w + 0.3, h - 0.42, front + 0.06, s.awning);
+  if (s.awning) {
+    const y = h - 0.42, z = front + 0.06, reach = 1.05, drop = 0.52, a = w / 2 + 0.1;
+    awning(site, w + 0.3, y, z, s.awning, reach, drop);
+    if (s.lights) lightString(site, [[-a, y - drop, z + reach + 0.05], [a, y - drop, z + reach + 0.05]], s.lights, { every: 0.21, size: 0.034 });
+  }
   else if (s.garland) swags(site, -half, half, h - 0.12, front + 0.13, Math.max(2, Math.round(w / 1.1)), 0.2);
   // Light spilling from the display.
   site.displayLight(0, 1.9, front + 0.8, deep, { intensity: 7, range: 5.5 });
@@ -144,7 +151,9 @@ export function awning(site: Site, w: number, y: number, z: number, colors: read
       }
     }
     b.use('cloth', PAINT.gold, 0.8);
-    b.only(NEAR, () => tube(b, hem.map(([u, v, out]) => [x0 + sw * u, ey + v, ez + out] as const), 0.009, 5));
+    const cord = hem.map(([u, v, out]) => [x0 + sw * u, ey + v, ez + out] as const);
+    b.only(NEAR, () => tube(b, cord, 0.009, 5));
+    b.only(MID, () => tube(b, cord.filter((_, k) => k % 3 === 0), 0.009, 3));
   }
   b.use('metal', '#4a4d58');
   for (const side of [-1, 1]) {

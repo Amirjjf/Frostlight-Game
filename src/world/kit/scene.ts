@@ -1,17 +1,18 @@
 import { Box3, Group, Mesh, Vector3, type BufferGeometry } from 'three';
 import type { DistrictId, MaterialLibrary, Vec3 } from '../../contracts';
-import { BoxLevels } from './boxLevels';
-import { Builder, castCoarseShadow, isLit, type MatKey, type ShadeBuffer } from './builder';
+import { Builder, isLit, type MatKey, type ShadeBuffer } from './builder';
 import { ContactMap } from './contact';
 import type { DetailBake } from './detailBake';
 import { resolveMaterial, type InstanceSet } from './instances';
 import { OcclusionGrid } from './occlusion';
+import { levelAt, partsOf, PartLevels, PartSheet, runsOf } from './partLevels';
 
 /** Small or flat parts whose shadows nobody would miss. */
 const NO_SHADOW: ReadonlySet<string> = new Set(['cobble', 'snowPacked', 'ice', 'paint', 'pine']);
 
-/** Distance from the box of a chunk beyond which its coarse version is drawn. */
-const FAR_FROM_EDGE = 26;
+/** Distances from the box of a part up to which it is drawn finely, and in its middle version. */
+const FINE_UNTIL = 10;
+const MIDDLE_UNTIL = 28;
 
 /** Beyond this distance parts in these materials are only a few pixels large and are left out. */
 const MINOR_UNTIL = 90;
@@ -39,8 +40,8 @@ export class Assembly {
     return found;
   }
 
-  /** `reach` is the distance from the box of the chunk within which it is drawn finely. */
-  chunk(name: string, district: DistrictId, reach = FAR_FROM_EDGE): Builder {
+  /** `reach` is the distance from the box of a part within which it is drawn finely. */
+  chunk(name: string, district: DistrictId, reach = FINE_UNTIL): Builder {
     let found = this.chunks.get(name);
     if (!found) this.chunks.set(name, (found = { builder: new Builder(), district, reach }));
     return found.builder;
@@ -71,28 +72,26 @@ export class Assembly {
     contact.soften();
     const eye = menu && new Vector3(...menu.eye);
     for (const [name, { builder, district, reach }] of this.chunks) {
-      const near = new Group(), far = new Group(), minor: Mesh[] = [];
+      const still = builder.backdrop || name === 'outer';
+      const parts = still ? null : partsOf(builder);
+      const scenery = new Group(), sheets: PartSheet[] = [];
       const bounds = new Box3();
-      const put = (group: Group, key: MatKey, geometry: BufferGeometry) => {
+      const put = (key: MatKey, geometry: BufferGeometry) => {
         const mesh = new Mesh(geometry, resolveMaterial(materials, key, district));
         mesh.name = `${name}:${key}`;
         mesh.castShadow = !isLit(key) && !NO_SHADOW.has(key) && !name.endsWith('ground') && name !== 'outer' && !builder.backdrop;
         mesh.receiveShadow = !isLit(key);
-        group.add(mesh);
         return mesh;
       };
       const meshes = [];
       for (const [key, buffer] of builder.buffers) {
         if (buffer.vertices === 0) continue;
-        const layered = !builder.backdrop && buffer.indices > 0 && buffer.farIndices > 0;
-        const geometry = buffer.toGeometry(!isLit(key), layered);
+        const runs = parts && runsOf(buffer, parts);
+        const geometry = buffer.toGeometry(!isLit(key), false, runs ? PartSheet.capacity(buffer, runs) : 0);
         bounds.union(geometry.boundingBox!);
-        meshes.push({ key, buffer, geometry, layered });
+        meshes.push({ key, buffer, geometry, runs });
       }
-      // The title camera can only sway within this distance. Its far meshes use the same
-      // indices, attributes and shadow casters as a fully baked scene.
-      const distant = menu && eye && !builder.backdrop && name !== 'outer' && bounds.distanceToPoint(eye) > reach + menu.sway;
-      for (const { key, buffer, geometry, layered } of meshes) {
+      for (const { key, buffer, geometry, runs } of meshes) {
         if (!isLit(key)) {
           const ground = GROUND.has(key);
           const color = geometry.getAttribute('color');
@@ -109,33 +108,34 @@ export class Assembly {
             grid.apply(shade, 1, from, to, mask, selected);
             contact.apply(shade, ground, from, to, mask, selected);
           };
-          if (distant) {
-            const coarse = new Uint8Array(vertices);
-            for (let i = 0; i < buffer.farIndices; i++) coarse[buffer.far[i]] = 1;
-            bake(0, vertices, coarse);
+          if (menu && eye && runs) {
+            // The title camera can only sway a little, so only what it may show has to be ready before the first picture.
+            // The shadow map takes the coarse triangles of everything.
+            const first = new Uint8Array(vertices);
+            const show = (from: Uint32Array, start: number, count: number) => { for (let i = start; i < start + count; i++) first[from[i]] = 1; };
+            show(buffer.far, 0, buffer.farIndices);
+            for (const { part, from, count } of runs) {
+              const distance = part.box.distanceToPoint(eye);
+              if (levelAt(distance - menu.sway, reach, MIDDLE_UNTIL) === 0) show(buffer.idx, from[0], count[0]);
+              if (distance + menu.sway > reach && distance - menu.sway <= MIDDLE_UNTIL) show(buffer.mid, from[1], count[1]);
+            }
+            bake(0, vertices, first);
             menu.detail.add(vertices, (from, to) => {
-              bake(from, to, coarse, 0);
+              bake(from, to, first, 0);
               if (to === vertices) color.needsUpdate = true;
             });
           } else bake(0, vertices);
         }
-        if (buffer.indices) {
-          const mesh = put(near, key, geometry);
-          if (layered && mesh.castShadow) castCoarseShadow(mesh, buffer);
-        }
-        if (!builder.backdrop && buffer.farIndices) {
-          const mesh = put(far, key, buffer.toFarGeometry(geometry));
-          if (MINOR.has(key)) minor.push(mesh);
-        }
+        const mesh = put(key, geometry);
+        if (runs) {
+          const sheet = new PartSheet(mesh, buffer, runs);
+          sheet.hiddenFar = MINOR.has(key);
+          sheets.push(sheet);
+        } else if (buffer.indices) scenery.add(mesh);
       }
-      if (builder.backdrop || name === 'outer') {
-        near.name = name;
-        root.add(near);
-        continue;
-      }
-      const levels = new BoxLevels(near, far, bounds, reach, minor, MINOR_UNTIL);
-      levels.name = name;
-      root.add(levels);
+      const object = parts ? new PartLevels([...parts.values()], sheets, bounds, reach, MIDDLE_UNTIL, MINOR_UNTIL) : scenery;
+      object.name = name;
+      root.add(object);
     }
     for (const set of this.instances.values()) if (set.matrices.length) root.add(set.build(materials, contact));
     root.traverse((o) => {

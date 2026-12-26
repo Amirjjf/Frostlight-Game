@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../contracts';
-import { NEAR, type Builder } from '../kit/builder';
+import { CLOSE, type Builder } from '../kit/builder';
 import { arc, ball, bar, beam, box, curve, extrude, lathe, pad, tube, type Hole } from '../kit/shapes';
 import { snowDome, snowPad } from '../kit/snow';
 import { BRASS, IRON, STONE, TIMBER, WOOD } from '../palette';
@@ -195,7 +195,7 @@ export function windowUnit(site: Site, s: WindowStyle): void {
         // Frame around the panels, and slats in the upper one.
         for (const [y, tall] of [[0.02, 0.05], [0.52, 0.06], [0.955, 0.05]] as const) pad(b, cx, h * (y + 0.01), sw * 0.97, h * tall, 0.015, 0.038, 0.01);
         b.use('paint', s.shutters!, 0.72);
-        b.only(NEAR, () => { for (let i = 0; i < 5; i++) pad(b, cx, h * (0.64 + i * 0.055), sw * 0.56, h * 0.016, 0.04, 0.052, 0.004); });
+        b.only(CLOSE, () => { for (let i = 0; i < 5; i++) pad(b, cx, h * (0.64 + i * 0.055), sw * 0.56, h * 0.016, 0.04, 0.052, 0.004); });
         b.use('metal', IRON);
         for (const y of [0.13, 0.87]) pad(b, side * sw * 0.2, h * y, sw * 0.42, 0.028, 0.018, 0.034, 0.005);
         b.at({ x: cx, y: h, z: 0 }, () => snowPad(b, sw, 0.05, 0.035, { step: 0.4, over: 0.015 }));

@@ -5,7 +5,7 @@ import { arc, ball, beam, box, curve, hang, lathe, surface, tube } from '../kit/
 import { snowDome, snowMound, snowPad } from '../kit/snow';
 import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, PARTY_MIX, type BulbColor } from '../palette';
 import type { Site } from '../site';
-import { firSet, shrubSet } from './fir';
+import { firSet, firTips, shrubSet } from './fir';
 import { garland, sprig, wreath } from './greenery';
 import { lanternBody } from './openings';
 
@@ -160,26 +160,38 @@ export function broom(b: Builder): void {
 }
 
 /** Tub with a small fir, lights and a red pot band. */
-export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = 'gold'): void {
+export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = 'gold', options: { count?: number; turn?: number } = {}): void {
   const { b, dice } = site;
   b.use('planks', WOOD.plank);
   lathe(b, [[0.2, 0], [0.26, 0.36], [0.23, 0.36], [0.22, 0.3], [0, 0.3]], { segments: 10, facets: true, grainUp: true });
   b.use('paint', PAINT.red);
   lathe(b, [[0.238, 0.2], [0.256, 0.2], [0.262, 0.27], [0.244, 0.27]], { segments: 10, facets: true });
   b.at({ y: 0.3 }, () => snowDome(b, 0.17, 0.08, dice.next() * 9, 10));
-  firSet(site).addMatrix(b.toMatrix({ y: 0.24, ry: dice.range(0, 6), s: height }));
-  if (!lights) return;
-  firLights(site, height, 0.36, 44, 0.027, lights);
+  const place = { y: 0.24, ry: options.turn ?? dice.range(0, 6), s: height };
+  firSet(site).addMatrix(b.toMatrix(place));
+  if (lights) firLights(site, place, options.count ?? 58, 0.027, lights);
 }
 
-/** A string of coloured lights wound round a fir that stands at the origin of the builder. */
-function firLights(site: Site, height: number, foot: number, count: number, size: number, warm: BulbColor): void {
-  const start = Math.round(height * 10);
+/** Points of a fir of height one on which a light can sit: on the outer half of every bough. */
+let perches: readonly Vec3[] | null = null;
+
+/** A string of coloured lights wound round a fir. Every bulb sits on the bough that the wire passes. */
+function firLights(site: Site, fir: { y: number; ry: number; s: number }, count: number, size: number, warm: BulbColor): void {
+  perches ??= [0.94, 0.72, 0.5].flatMap((along) => firTips(along));
+  const start = Math.round(fir.s * 10), free = new Set(perches);
   for (let i = 0; i < count; i++) {
     // Even spacing along the wire: more of them low down, where the turns are long.
     const t = 1 - Math.sqrt(1 - (i + 0.5) / count), a = Math.sqrt(count) * 1.5 * t * Math.PI * 2 + start;
-    const r = (1 - t) ** 0.86 * height * 0.31 + 0.03, color = PARTY_MIX[(i + start) % PARTY_MIX.length];
-    site.bulb(Math.sin(a) * r, foot + t * height * 0.86, Math.cos(a) * r, color === 'gold' ? warm : color, size);
+    const r = (1 - t) ** 0.86 * 0.29 + 0.02, y = 0.05 + t * 0.87, x = Math.sin(a) * r, z = Math.cos(a) * r;
+    let best: Vec3 | null = null, least = Infinity;
+    for (const perch of free) {
+      const d = (perch[0] - x) ** 2 + (perch[1] - y) ** 2 + (perch[2] - z) ** 2;
+      if (d < least) { least = d; best = perch; }
+    }
+    if (!best) return;
+    free.delete(best);
+    const [px, py, pz] = best, color = PARTY_MIX[(i + start) % PARTY_MIX.length], lift = size * 0.6;
+    site.b.at(fir, () => site.bulb(px, py + lift / fir.s, pz, color === 'gold' ? warm : color, size));
   }
 }
 
@@ -330,12 +342,12 @@ export function festoon(site: Site, from: Vec3, to: Vec3, sag: number, colors: r
 
 /** Fir standing in the snow with a drift around its foot. */
 export function gardenFir(site: Site, x: number, z: number, height: number, turn = x * 3): void {
-  const matrix = site.b.toMatrix({ x, y: 0.05, z, ry: turn, s: height });
+  const place = { x, y: 0.05, z, ry: turn, s: height }, matrix = site.b.toMatrix(place);
   firSet(site).addMatrix(matrix);
+  firLights(site, place, Math.round(30 + height * 22), 0.03 + height * 0.004, 'gold');
   site.assembly.shade(matrix.elements[12], matrix.elements[14], height * 0.34, 0.75);
   site.b.at({ x, z }, () => {
     snowMound(site.b, height * 0.27, height * 0.27, 0.12 + height * 0.05, x + z);
-    firLights(site, height, 0.05 + height * 0.12, Math.round(30 + height * 22), 0.03 + height * 0.004, 'gold');
   });
 }
 
