@@ -7,6 +7,7 @@ import { LINES } from '../quests/lines';
 import { gameStore } from '../state';
 import { createBoard, type Item } from './board';
 import { cast, type CastMember } from './cast';
+import { celebrationDay, createGathering, type Gathering, planGathering } from './celebration';
 import { createConversations } from './conversations';
 import { mingle } from './crowd';
 import { type Detail, inSight, simplify } from './detail';
@@ -65,7 +66,20 @@ export interface SpeakerPlace {
   height: number;
 }
 
+/** The townsfolk's part in the ending of the story. */
+export interface Festival {
+  /** Those near come round the Great Tree, the mayor in front, and look up. Meant to be called behind a fade. */
+  gather(): void;
+  /** Where they look, as the star climbs. */
+  watch(x: number, y: number, z: number): void;
+  /** The star is up: cheer, hop, hug and dance. */
+  cheer(): void;
+  /** Back to their errands, this many seconds from now. */
+  release(after: number): void;
+}
+
 export interface Npcs extends System {
+  readonly festival: Festival;
   /** Who Pip is talking with, or null. */
   readonly speaker: Readonly<SpeakerPlace> | null;
   /** Everything of this module's in the scene. It shows and hides these itself. */
@@ -342,6 +356,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   };
 
   const opening = () => {
+    disperse();
     board.reset();
     const rider = byId.get('button')!.member;
     board.sledge.x = rider.home.x;
@@ -381,6 +396,111 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       coming.splice(i, 1);
       appear(person, true);
     }
+  };
+
+  /** Those at the ending, each with their own day put by, and where the celebration has got to. */
+  let party: {
+    gathering: Gathering;
+    guests: Map<Townsperson, Folk>;
+    /** Guests who are back where their own day waits. */
+    back: Townsperson[];
+    /** Seconds until they go home. */
+    homeIn: number;
+    /** Until those who cannot leave their seat or sledge cheer again. */
+    beat: number;
+  } | null = null;
+  const festive: Surroundings = { ...around, pip: null };
+
+  /** Gives somebody another day to live, in their place among the others in the street. */
+  const swap = (person: Townsperson, brain: Folk) => {
+    const at = brains.indexOf(person.brain);
+    person.holding?.release();
+    person.holding = null;
+    person.brain = brain;
+    if (at >= 0) brains[at] = brain;
+    person.away = brain.hidden;
+    if (person.away) scene.remove(person.body.root);
+    else scene.add(person.body.root);
+    person.body.setMotion(brain.motion);
+    person.held?.update(null, null, 0);
+    person.owed = 0;
+    place(person);
+  };
+
+  /** Everybody takes up their own day again at once. */
+  const disperse = () => {
+    if (!party) return;
+    const { guests } = party;
+    party = null;
+    for (const [person, own] of guests) swap(person, own);
+  };
+
+  const festival: Festival = {
+    gather() {
+      goOut();
+      disperse();
+      if (talking) {
+        dialogue.abandon();
+        release();
+      }
+      const gathering = createGathering();
+      const guests = new Map<Townsperson, Folk>();
+      const back: Townsperson[] = [];
+      party = { gathering, guests, back, homeIn: Infinity, beat: 0 };
+      // Whoever is carried or still on the way somewhere goes on as before.
+      const free = folk.filter(({ present, away, brain, member }) => present && !away && !brain.arriving && !member.mount && member.group !== 'sledge');
+      const candidates = free.map(({ member, brain }) => ({
+        id: member.id,
+        x: brain.position.x,
+        z: brain.position.z,
+        rooted: !!member.card || member.perch !== undefined,
+      }));
+      planGathering(candidates, obstacles).forEach((part, index) => {
+        const person = byId.get(part.id)!;
+        const day = celebrationDay(person.member, part, index, gathering, () => back.push(person));
+        person.brain.endChat();
+        guests.set(person, person.brain);
+        swap(person, new Folk(day, context.random(`npc:${part.id}:ending`)));
+      });
+    },
+    watch(x, y, z) {
+      if (!party) return;
+      const { look } = party.gathering;
+      look[0] = x;
+      look[1] = y;
+      look[2] = z;
+    },
+    cheer() {
+      if (party && party.gathering.cue === 0) party.gathering.cue = 1;
+    },
+    release(after) {
+      if (party) party.homeIn = after;
+    },
+  };
+
+  /** Moves the celebration on. */
+  const revel = (dt: number) => {
+    if (!party) return;
+    const { gathering, guests, back } = party;
+    party.homeIn -= dt;
+    if (party.homeIn <= 0) gathering.cue = 2;
+    party.beat -= dt;
+    if (gathering.cue === 1 && party.beat <= 0) {
+      party.beat = 2.6;
+      // Those on benches, sledges and each other's arms join in from there.
+      for (const person of folk) {
+        if (person.present && (person.member.mount || person.member.perch !== undefined)) person.brain.play('cheer');
+      }
+    }
+    for (let i = back.length - 1; i >= 0; i--) {
+      const person = back[i]!;
+      if (person === talking) continue;
+      back.splice(i, 1);
+      const own = guests.get(person);
+      guests.delete(person);
+      if (own) swap(person, own);
+    }
+    if (guests.size === 0 && gathering.cue === 2) party = null;
   };
 
   /** Sends the host back to their day, and everyone outside back into view. */
@@ -457,6 +577,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     gameStore.subscribe((state, before) => {
       if (state.phase === before.phase) return;
       if (state.phase === 'menu') {
+        disperse();
         conversations.forget();
         stageOpening = true;
       } else if (state.phase === 'playing' && (before.phase === 'menu' || before.phase === 'loading')) {
@@ -473,6 +594,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     },
 
     roots,
+    festival,
 
     inDoorway(door) {
       // Asked every frame by the prompt at the door, so no iterator and no closure.
@@ -486,6 +608,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     setInterior(room) {
       goOut();
       if (!room) return;
+      disperse();
       if (talking) {
         dialogue.abandon();
         release();
@@ -545,6 +668,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       }
 
       letIn();
+      revel(dt);
       // Frozen time, as for screenshots, changes nobody's plans.
       if (dt > 0) mingle(brains, around.pip, chance);
       board.time += dt;
@@ -566,7 +690,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         const behind = distance > 10 && dx * forward.x + dz * forward.z < 0;
         const nearPip = (person.brain.position.x - pip.x) ** 2 + (person.brain.position.z - pip.z) ** 2 < NOTICE_RANGE ** 2;
         const every = person === talking || nearPip ? 1 : !seen || behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
-        if ((frame + i) % every === 0) step(person, time, save.finished);
+        // At the ending they look up at the tree, not at Pip.
+        if ((frame + i) % every === 0) step(person, time, save.finished, party && party.gathering.cue < 2 && party.guests.has(person) ? festive : around);
         const { hold } = person.brain;
         if (distance < STEAM_SEEN && !person.away && person.arms && (hold === 'mug' || hold === 'cone')) {
           person.arms.right.hand.getWorldPosition(warm);
@@ -585,6 +710,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
 
     dispose() {
       goOut();
+      disperse();
       offs.splice(0).forEach((off) => off());
       dialogue.abandon();
       talking = null;

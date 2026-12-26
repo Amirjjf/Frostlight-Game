@@ -79,6 +79,33 @@ const lastT: Letter = {
 
 const WORD: readonly Letter[] = [F, r, o, s, t, l, i, g, h, lastT];
 
+// The closing screen's "The End", in the same hand.
+const T: Letter = {
+  advance: 62,
+  strokes: ['4 30  C 6 18 22 16 38 19  C 52 22 66 22 72 12', '40 22  C 39 46 37 74 31 89  C 26 102 13 105 8 95'],
+};
+const e: Letter = {
+  advance: 40,
+  strokes: ['6 78  C 18 79 34 73 34 63  C 34 54 26 52 20 53  C 9 55 4 65 4 77  C 4 92 13 100 22 99  C 29 98 34 95 37 90'],
+};
+const E: Letter = {
+  advance: 57,
+  lift: -1,
+  strokes: ['48 24  C 42 12 17 12 16 30  C 15 45 28 51 40 49', '40 49  C 20 48 5 59 5 76  C 5 94 19 101 31 100  C 41 99 48 94 51 86'],
+};
+const n: Letter = {
+  advance: 51,
+  tilt: 2,
+  strokes: ['1 60  C 4 56 7 53 12 53  C 14 66 12 86 12 99', '12 71  C 16 59 28 50 35 56  C 42 63 36 82 37 89  C 37 101 44 102 49 93'],
+};
+const d: Letter = {
+  advance: 50,
+  lift: 1,
+  strokes: ['32 58  C 27 51 4 50 4 77  C 4 102 24 103 33 86', '37 10  C 35 36 32 66 33 86  C 33 101 41 103 47 93'],
+};
+const gap: Letter = { advance: 24, strokes: [] };
+const END: readonly Letter[] = [T, h, e, gap, E, n, d];
+
 const NIB_ANGLE = (38 * Math.PI) / 180;
 const NIB_HALF = 7;
 const SAMPLES = 16;
@@ -127,10 +154,18 @@ function sweep(a: Point, b: Point, halfA: number, halfB: number): string {
 }
 
 export function letterTitle(): Lettering {
+  return write(WORD);
+}
+
+export function letterEnd(): Lettering {
+  return write(END);
+}
+
+function write(word: readonly Letter[]): Lettering {
   let path = '';
   let x = 0;
   let dot: Point = [0, 0];
-  for (const letter of WORD) {
+  for (const letter of word) {
     const angle = ((letter.tilt ?? 0) * Math.PI) / 180;
     const place = ([px, py]: Point): Point => {
       const dx = px - letter.advance / 2;

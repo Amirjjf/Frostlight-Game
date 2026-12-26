@@ -6,6 +6,7 @@ import { defaultSummary, gameStore } from '../state';
 import { FoilDefs } from './art/Ornaments';
 import { Dialogue } from './Dialogue';
 import { Fade } from './Fade';
+import { Finale } from './Finale';
 import { focusFirst, moveFocus } from './focus';
 import { Hud } from './Hud';
 import { Journal } from './Journal';
@@ -138,6 +139,15 @@ function Screens({ game }: { game: GameHandle | null }) {
       {inGame && <Fade />}
       {inGame && <Hud visible={phase === 'playing' && !talking} />}
       {phase === 'playing' && <Dialogue />}
+      {phase === 'cinematic' && (
+        <Finale
+          save={save}
+          onTitle={() => {
+            gameStore.getState().autosave();
+            game.quitToMenu();
+          }}
+        />
+      )}
       {phase === 'paused' && <div className="fl-scrim" />}
       {phase === 'paused' && !layer && (
         <PauseMenu

@@ -1,7 +1,7 @@
 import { MeshStandardMaterial, ShaderChunk, Uniform, Vector4 } from 'three';
 import { withFire } from '../render/moon';
 import type { MaterialLibrary } from '../contracts';
-import { WinterMaterials } from '../render/materials';
+import { pointInfo, WinterMaterials } from '../render/materials';
 import { createTile } from '../render/tiles';
 import { Finish } from './sculpt';
 
@@ -10,17 +10,8 @@ import { Finish } from './sculpt';
 const townLight = withFire(ShaderChunk.lights_fragment_begin)
   // Keep the full specular response of glass, wool and melting snow.
   // Skip the BRDF for lamps outside their range or behind this surface.
-  .replace(/RE_Direct\([^;]+;/, 'if (directLight.visible && dot(geometryNormal, directLight.direction) > 0.0) { $& }')
-  .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', /* glsl */ `$&
-    {
-      vec3 delta = pointLight.position - geometryPosition;
-      float distance2 = dot(delta, delta);
-      float weight = max(0.0, pointLight.color.r - pointLight.color.b)
-        * (1.0 - smoothstep(0.24, 1.16, distance2 / max(0.01, pointLight.distance * pointLight.distance)))
-        / (5.0 + distance2);
-      windowKey += vec4(directLight.direction, 1.0) * weight * weight;
-    }
-  `);
+  .replace(/RE_Direct\([^;]+;/, 'if (directLight.visible) { $& }')
+  .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', pointInfo(true));
 
 // One PBR program per cast. Local metre UVs keep the snow and yarn locked
 // to the skin. Reuse the renderer's packed normals, dye and gloss tiles.

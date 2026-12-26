@@ -688,6 +688,43 @@
 .fl-error summary { cursor: pointer; }
 .fl-error code { display: block; margin-top: 0.4em; overflow-wrap: anywhere; user-select: text; }
 
+/* ------------------------------------------------------------ the ending */
+
+.fl-dip { position: absolute; inset: 0; background: #1a1020; }
+
+.fl-skip {
+  position: absolute;
+  right: 1.6em;
+  bottom: 1.4em;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: 0.95em;
+  text-shadow: 0 0.08em 0.35em rgb(5 8 25);
+  opacity: 0.8;
+}
+.fl-skip.is-held { opacity: 1; }
+.fl-skip svg { width: 1.7em; height: 1.7em; transform: rotate(-90deg); }
+.fl-skip circle { fill: none; stroke: rgb(244 234 211 / 0.3); stroke-width: 2.4; }
+.fl-skip circle + circle { stroke: var(--gold-light); stroke-linecap: round; }
+.fl-ui .fl-skip kbd { border-color: var(--gold); }
+
+.fl-closing .fl-column { gap: 1.05em; text-shadow: 0 0.08em 0.3em rgb(5 8 25 / 0.9); }
+.fl-title-end h1 svg { width: 68%; margin: 0 auto !important; }
+.fl-ending { font-size: 1.22em; text-align: center; text-wrap: balance; }
+.fl-thanks { margin: 0; text-align: center; font-style: italic; color: #e6e3ee; }
+.fl-thanks blockquote { margin: 0; text-wrap: balance; }
+.fl-thanks figcaption { font: 0.95em var(--font-display); font-style: normal; color: var(--gold-light); letter-spacing: 0.1em; }
+.fl-record { display: flex; justify-content: center; gap: 2em; text-align: center; }
+.fl-record dt { font: 0.85em var(--font-display); letter-spacing: 0.08em; color: var(--gold-light); }
+.fl-record dd { display: flex; align-items: center; justify-content: center; gap: 0.35em; font-size: 1.15em; }
+.fl-record svg { width: 1.15em; height: 1.15em; }
+.fl-record .fl-star { color: var(--gold-light); }
+.fl-closing .fl-column > p, .fl-closing .fl-column > figure, .fl-closing .fl-record { animation: fl-rise 0.8s 0.7s both; }
+.fl-closing .fl-column nav .fl-item { animation-delay: 1.1s; }
+.fl-closing .fl-column nav .fl-item:first-child span { font-size: 1.15em; color: var(--gold-light); }
+.fl-closing .fl-column nav .fl-item:nth-child(2) { animation-delay: 1.2s; font-size: 1.1em; }
+
 /* ------------------------------------------------------------ motion */
 
 @keyframes fl-fade { from { opacity: 0; } }

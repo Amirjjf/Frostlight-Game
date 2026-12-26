@@ -15,7 +15,7 @@ export class Curtain {
   /** 0 is open, 1 is closed. */
   amount = 0;
   private elapsed = 0;
-  private change: (() => void) | null = null;
+  private change: (() => void | boolean) | null = null;
   private done: (() => void) | null = null;
 
   get busy(): boolean {
@@ -23,7 +23,7 @@ export class Curtain {
   }
 
   /** Returns false, and does nothing, while an earlier fade is still going. */
-  start(change: () => void, done: () => void): boolean {
+  start(change: () => void | boolean, done: () => void): boolean {
     if (this.busy) return false;
     this.elapsed = 0;
     this.change = change;
@@ -37,12 +37,10 @@ export class Curtain {
     if (this.change) {
       this.amount = ease(this.elapsed / CLOSE_SECONDS);
       if (this.elapsed < CLOSE_SECONDS) return;
-      const change = this.change;
-      this.change = null;
       // The change is drawn at least once fully closed, however long the frame was.
       this.elapsed = CLOSE_SECONDS;
       this.amount = 1;
-      change();
+      if (this.change() !== false) this.change = null;
       return;
     }
     this.amount = 1 - ease((this.elapsed - CLOSE_SECONDS - HOLD_SECONDS) / OPEN_SECONDS);
