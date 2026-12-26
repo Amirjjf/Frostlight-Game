@@ -142,9 +142,9 @@ export class Assembly {
   }
 
   /** Where things stand and how much sky they take from each other. */
-  private shadeOf(region: { min: Vec3; max: Vec3 }) {
+  private shadeOf(region: { min: Vec3; max: Vec3 }, floor?: (x: number, z: number) => number) {
     const grid = new OcclusionGrid(region.min, region.max);
-    const contact = new ContactMap(region.min, region.max);
+    const contact = new ContactMap(region.min, region.max, undefined, floor);
     for (const { builder } of this.chunks.values()) {
       for (const [key, buffer] of builder.buffers) {
         if (isLit(key)) continue;
@@ -159,10 +159,10 @@ export class Assembly {
 
   /**
    * The same as `finish`, but as plain numbers that a worker can hand over. `raise` makes the scene from them.
-   * The builders cannot be used any more afterwards.
+   * The builders cannot be used any more afterwards. On a hill, `floor` tells the height of the ground.
    */
-  bake(region: { min: Vec3; max: Vec3 }): Baked {
-    const { grid, contact } = this.shadeOf(region);
+  bake(region: { min: Vec3; max: Vec3 }, floor?: (x: number, z: number) => number): Baked {
+    const { grid, contact } = this.shadeOf(region, floor);
     const chunks = [...this.chunks].map(([name, { builder, district, reach }]): BakedChunk => {
       const buffers = [...builder.buffers].filter(([, buffer]) => buffer.vertices);
       for (const [key, buffer] of buffers) {

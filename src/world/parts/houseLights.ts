@@ -5,7 +5,7 @@ import type { Wash } from '../kit/wash';
 import { BULB, FESTIVE, IRON, LIGHT, MOODS, sparkOf, type BulbColor, type LightMix } from '../palette';
 import type { Site } from '../site';
 import type { HouseAnchors, HouseSpec } from './house';
-import type { RoofShape } from './roof';
+import { GABLET, type RoofShape } from './roof';
 
 /** Christmas lights that the people of a house have hung along its roof, its floors and its windows. */
 
@@ -63,6 +63,15 @@ const SHOWS: Record<string, LightShow> = {
   'market-smith': { level: 2, line: LIGHT.party, fall: LIGHT.gold },
   'market-candymaker': { level: 2, line: LIGHT.white, fall: LIGHT.white },
   'market-fiddler': { level: 0, line: LIGHT.ice, fall: LIGHT.ice },
+  'lane-cat': { level: 1, line: LIGHT.white, fall: LIGHT.gold },
+  'lane-bell': { level: 1, line: LIGHT.gold, fall: LIGHT.white },
+  'lane-post': { level: 1, line: LIGHT.classic, fall: LIGHT.white },
+  'lane-holly': { level: 2, line: LIGHT.ruby, fall: LIGHT.white },
+  'lane-candle': { level: 1, line: LIGHT.white, fall: LIGHT.gold },
+  'lane-baker': { level: 1, line: LIGHT.rose, fall: LIGHT.white },
+  'lane-painter': { level: 2, line: LIGHT.party, fall: LIGHT.white },
+  'lane-sexton': { level: 0, line: LIGHT.gold, fall: LIGHT.gold },
+  'lane-fiddler': { level: 1, line: LIGHT.ice, fall: LIGHT.ice },
 };
 export const showOf = (s: HouseSpec): LightShow => SHOWS[s.id] ?? { level: 1, line: moodOf(s).map(sparkOf), fall: LIGHT.white };
 
@@ -221,6 +230,14 @@ export function houseLights(site: Site, s: HouseSpec, a: HouseAnchors, shape: Ro
         line(-end, -gap);
         line(gap, end);
       } else line(-end, end);
+    }
+    // Along the gables of the dormers as well. They sit where `eavesRoof` puts them.
+    if (s.gablets && s.dormers) {
+      const w = GABLET.w / 2 + 0.16 + 0.2, foot = a.eaves + GABLET.y + GABLET.h + 0.1 - 0.13;
+      for (let i = 0; i < s.dormers; i++) {
+        const x = -half + (s.width * (i + 0.5)) / s.dormers, z = a.front + GABLET.out + 0.3;
+        sparkString(site, [[x - w, foot, z], [x, foot + w * 1.05 + 0.06, z], [x + w, foot, z]], show.line, { ...roofline, every: 0.13, size: 0.034 });
+      }
     }
   }
 

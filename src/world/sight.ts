@@ -1,19 +1,37 @@
 import { Box3, BufferGeometry, Frustum, LOD, Matrix4, Mesh, MeshBasicMaterial, Points, Vector3, type Camera, type Object3D } from 'three';
 
 /**
- * Star Square and Merry Market only see each other through the arch, which is as good as a window in a wall. What lies
- * behind that wall is left out as long as the window does not show it, so each side costs nothing on the other. The choice is
- * made for every picture from the eye of its camera, before anything is drawn, so nothing can appear late.
+ * Star Square and the districts beside it only see each other through an arch, which is as good as a window in a wall. What
+ * lies behind that wall is left out as long as the window does not show it, so each side costs nothing on the other. The choice
+ * is made for every picture from the eye of its camera, before anything is drawn, so nothing can appear late.
  */
 
-/** The passage: its two ends, its walls and the crown of its vault, all a little wide. */
-const WEST = 33.7, EAST = 40.3, LEFT = -2.75, RIGHT = 1.95, CROWN = 4.25;
+/** A way through the houses around the square, along x. */
+export interface Passage {
+  /** Where it opens on the square, and where on the district. */
+  city: number;
+  far: number;
+  /** Its walls and the crown of its vault, all a little wide. */
+  z0: number;
+  z1: number;
+  crown: number;
+  /** Parts of the city that rise over the roofs around the arch or show in the gaps beside it, and stay visible from the district. */
+  tall: RegExp;
+  /** Seen from high up the passage shows little more than snow, and these. */
+  low: RegExp;
+  highUp: number;
+}
 
-/** Parts of the city that rise over the roofs around the arch or show in the gaps beside it, and stay visible from the market. */
-const TALL = /^(outer|skyline|fir-skyline|square-(east|north|4\d-ground)|sparks-(plaza|great-tree|square-east|square-north))/;
+export const EAST_ARCH: Passage = {
+  city: 33.7, far: 40.3, z0: -2.75, z1: 1.95, crown: 4.25, highUp: 6,
+  tall: /^(outer|skyline|fir-skyline|square-(east|north|4\d-ground)|sparks-(plaza|great-tree|square-east|square-north))/, low: /^sparks-market-(left|lights)/,
+};
 
-/** Seen from high up the passage shows little more than snow, and the glitter over it. */
-const LOW = /^sparks-market-(left|lights)/, HIGH_UP = 6;
+/** The lane climbs four metres, so from its upper end more of the city shows over the roofs. */
+export const WEST_ARCH: Passage = {
+  city: -33.5, far: -40.3, z0: -2.35, z1: 2.35, crown: 4.25, highUp: 9,
+  tall: /^(outer|skyline|fir-|tree-|square-(west|north|mouth|tree|0\d-ground|1\d-ground)|sparks-(plaza|great-tree|square-west|square-north))/, low: /^$/,
+};
 
 /** Firs stand all over the place. Their common box reaches into the passage, but none of them does. */
 const STREWN = /^fir-/;
@@ -21,8 +39,8 @@ const STREWN = /^fir-/;
 /** From farther away the floor of the passage is no more than a line. */
 const FLOOR_SEEN = 45;
 
-/** Halls behind the doors of the Row. The doors themselves show and hide them. */
-const OWN = /^hall-/;
+/** Halls behind the doors of the Row, which the doors show and hide, and the helpers in this file. */
+const OWN = /^(hall-|upload$|after-sight$)/;
 
 interface Item {
   object: Object3D;
@@ -34,21 +52,18 @@ interface Item {
 }
 
 const eye = new Vector3(), matrix = new Matrix4(), frustum = new Frustum();
-const gate = new Box3(new Vector3(WEST, 0, LEFT), new Vector3(EAST, CROWN, RIGHT));
-const near = new Box3(new Vector3(EAST - 0.1, 0, LEFT), new Vector3(EAST, CROWN, RIGHT));
-const back = new Box3(new Vector3(WEST, 0, LEFT), new Vector3(WEST + 0.1, CROWN, RIGHT));
 
 /** What the eye can see behind the far end of the passage: a slot from `z0` to `z1` up to `top`, at the plane `x`. */
 const slot = { x: 0, z0: 0, z1: 0, top: 0 };
 
 /** Whether any line runs from the eye through both ends. Fills `slot`. */
-function through(first: number, second: number): boolean {
+function through({ z0, z1, crown }: Passage, first: number, second: number): boolean {
   const k = (second - eye.x) / (first - eye.x);
-  const a = eye.z + (LEFT - eye.z) * k, b = eye.z + (RIGHT - eye.z) * k;
+  const a = eye.z + (z0 - eye.z) * k, b = eye.z + (z1 - eye.z) * k;
   slot.x = second;
-  slot.z0 = Math.max(LEFT, a);
-  slot.z1 = Math.min(RIGHT, b);
-  slot.top = Math.min(CROWN, eye.y + (CROWN - eye.y) * k);
+  slot.z0 = Math.max(z0, a);
+  slot.z1 = Math.min(z1, b);
+  slot.top = Math.min(crown, eye.y + (crown - eye.y) * k);
   return slot.z1 > slot.z0 && slot.top > 0;
 }
 
@@ -68,65 +83,101 @@ function inSlot({ min, max }: Box3): boolean {
   return left && right && below;
 }
 
-const itemsOf = (root: Object3D): Item[] => root.children.filter(({ name }) => !OWN.test(name))
-  .map((object) => ({ object, box: new Box3().setFromObject(object), tall: TALL.test(object.name), low: LOW.test(object.name), here: false }));
+/** For things without a box of their own. */
+const EVERYWHERE = new Box3(new Vector3(-1e4, -1e4, -1e4), new Vector3(1e4, 1e4, 1e4));
 
-/** Must be drawn before everything it decides about. */
-export class Sight extends LOD {
+/** One district behind its arch. It only ever hides things, so that several of them can work on the same picture. */
+class Wing {
   private readonly city: Item[];
-  private readonly market: Item[];
+  private readonly items: Item[];
+  private readonly gate: Box3;
+  /** The two ends of the passage. */
+  private readonly near: Box3;
+  private readonly back: Box3;
+  /** Towards the district. */
+  private readonly out: number;
 
-  constructor(city: Object3D, private readonly marketRoot: Object3D) {
-    super();
-    this.name = 'sight';
-    city.updateMatrixWorld(true);
-    marketRoot.updateMatrixWorld(true);
-    this.city = itemsOf(city);
-    this.market = itemsOf(marketRoot);
-    // Nothing of the market rises over the roofs around the square.
-    for (const item of this.market) item.tall = false;
-    for (const item of [...this.city, ...this.market]) item.here = !STREWN.test(item.object.name) && item.box.intersectsBox(gate);
-    for (const { box } of [...this.city, ...this.market]) if (box.isEmpty()) box.set(new Vector3(-1e4, -1e4, -1e4), new Vector3(1e4, 1e4, 1e4));
+  constructor(private readonly way: Passage, private readonly root: Object3D, city: readonly Object3D[], private readonly boxOf: (object: Object3D) => Box3) {
+    const { z0, z1, crown, city: inner, far } = way, slab = (a: number, b: number) => new Box3(new Vector3(Math.min(a, b), 0, z0), new Vector3(Math.max(a, b), crown, z1));
+    this.out = Math.sign(far - inner);
+    this.gate = slab(inner, far);
+    this.near = slab(far - 0.1 * this.out, far);
+    this.back = slab(inner, inner + 0.1 * this.out);
+    root.updateMatrixWorld(true);
+    this.city = this.itemsOf(city, true);
+    // Nothing of a district rises over the roofs around the square.
+    this.items = this.itemsOf(root.children, false);
   }
 
-  override update(camera: Camera): void {
-    eye.setFromMatrixPosition(camera.matrixWorld);
-    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const inside = eye.x >= WEST && eye.x <= EAST && eye.y < CROWN + 1 && eye.z > LEFT - 1 && eye.z < RIGHT + 1;
-    if (inside) {
+  private itemsOf(objects: readonly Object3D[], tall: boolean): Item[] {
+    return objects.filter(({ name }) => !OWN.test(name)).map((object) => {
+      const box = this.boxOf(object), here = !STREWN.test(object.name) && box.intersectsBox(this.gate);
+      return { object, box: box.isEmpty() ? EVERYWHERE : box, here, tall: tall && this.way.tall.test(object.name), low: this.way.low.test(object.name) };
+    });
+  }
+
+  narrow(): void {
+    const { way, gate, out } = this, { city, far, z0, z1, crown, highUp } = way;
+    const deep = (eye.x - city) * out, length = (far - city) * out;
+    if (deep >= 0 && deep <= length && eye.y < crown + 1 && eye.z > z0 - 1 && eye.z < z1 + 1) {
       // Under the vault every end is a window of its own.
-      this.show(this.city, eye.x < WEST + 0.3 || frustum.intersectsBox(back), false);
-      this.show(this.market, eye.x > EAST - 0.3 || frustum.intersectsBox(near), false);
-      this.marketRoot.visible = true;
+      this.show(this.city, deep < 0.3 || frustum.intersectsBox(this.back), false);
+      this.show(this.items, deep > length - 0.3 || frustum.intersectsBox(this.near), false);
       return;
     }
-    const east = eye.x > (WEST + EAST) / 2;
+    const beyond = deep > length / 2;
     // Over the roofs lies the whole square.
-    if (east && eye.y > HIGH_UP) {
-      this.reveal();
-      return;
-    }
-    const ahead = frustum.intersectsBox(gate), open = ahead && (east ? through(EAST, WEST) : through(WEST, EAST));
+    if (beyond && eye.y > highUp) return;
+    const ahead = frustum.intersectsBox(gate), open = ahead && (beyond ? through(way, far, city) : through(way, city, far));
     // Even where no line runs through, the floor of the passage may show.
     const floor = ahead && gate.distanceToPoint(eye) < FLOOR_SEEN;
-    this.show(this.city, !east || open, east, floor);
-    this.show(this.market, east || open, !east, floor);
-    this.marketRoot.visible = east || open || floor;
+    this.show(this.city, !beyond || open, beyond, floor);
+    this.show(this.items, beyond || open, !beyond, floor);
+    this.root.visible &&= beyond || open || floor;
   }
 
   /** With `slotted` only what the slot shows, what lies in the passage `ahead`, and what rises over the roofs. */
   private show(items: readonly Item[], open: boolean, slotted: boolean, ahead = true): void {
     for (let i = 0; i < items.length; i++) {
       const { object, box, tall, low, here } = items[i];
-      object.visible = slotted ? tall || ((low || eye.y < HIGH_UP) && ((ahead && here) || (open && inSlot(box)))) : open || here;
+      object.visible &&= slotted ? tall || ((low || eye.y < this.way.highUp) && ((ahead && here) || (open && inSlot(box)))) : open || here;
     }
+  }
+
+  reveal(): void {
+    this.root.visible = true;
+    for (let i = 0; i < this.city.length; i++) this.city[i].object.visible = true;
+    for (let i = 0; i < this.items.length; i++) this.items[i].object.visible = true;
+  }
+}
+
+/** Must be drawn before everything it decides about. For every district, the others belong to the city behind the arch. */
+export class Sight extends LOD {
+  private readonly wings: Wing[];
+
+  constructor(city: Object3D, districts: readonly { root: Object3D; passage: Passage }[]) {
+    super();
+    this.name = 'sight';
+    city.updateMatrixWorld(true);
+    // Every wing asks for the same boxes of the city.
+    const boxes = new Map<Object3D, Box3>(), boxOf = (object: Object3D) => {
+      let box = boxes.get(object);
+      if (!box) boxes.set(object, box = new Box3().setFromObject(object));
+      return box;
+    };
+    this.wings = districts.map(({ root, passage }) => new Wing(passage, root, [...city.children, ...districts.flatMap((other) => (other.root === root ? [] : [other.root]))], boxOf));
+  }
+
+  override update(camera: Camera): void {
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.reveal();
+    for (let i = 0; i < this.wings.length; i++) this.wings[i].narrow();
   }
 
   /** Everything again, for whoever is not bound to the eye of the camera. */
   reveal(): void {
-    this.marketRoot.visible = true;
-    for (let i = 0; i < this.city.length; i++) this.city[i].object.visible = true;
-    for (let i = 0; i < this.market.length; i++) this.market[i].object.visible = true;
+    for (let i = 0; i < this.wings.length; i++) this.wings[i].reveal();
   }
 }
 

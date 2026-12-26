@@ -19,6 +19,8 @@ export class ContactMap {
     private readonly min: readonly [number, number, number],
     max: readonly [number, number, number],
     private readonly cell = 0.1,
+    /** Height of the ground where it is not level. */
+    private readonly floor: ((x: number, z: number) => number) | null = null,
   ) {
     this.nx = Math.ceil((max[0] - min[0]) / cell) + 1;
     this.nz = Math.ceil((max[2] - min[2]) / cell) + 1;
@@ -33,9 +35,9 @@ export class ContactMap {
     const spacing = cell * 0.8;
     for (let t = 0; t < indices; t += 3) {
       const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
-      const ay = pos[a + 1], by = pos[b + 1], cy = pos[c + 1];
+      const ax = pos[a], az = pos[a + 2], base = this.floor ? this.floor(ax, az) : 0;
+      const ay = pos[a + 1] - base, by = pos[b + 1] - base, cy = pos[c + 1] - base;
       if (Math.min(ay, by, cy) > 1) continue;
-      const ax = pos[a], az = pos[a + 2];
       const ux = pos[b] - ax, uy = by - ay, uz = pos[b + 2] - az;
       const vx = pos[c] - ax, vy = cy - ay, vz = pos[c + 2] - az;
       const wx = ux - vx, wy = uy - vy, wz = uz - vz;
@@ -119,7 +121,7 @@ export class ContactMap {
     const { pos, nor, col } = buffer;
     for (let i = from; i < to; i++) {
       if (mask && mask[i] !== selected) continue;
-      const o = i * 3, y = pos[o + 1];
+      const o = i * 3, y = pos[o + 1] - (this.floor ? this.floor(pos[o], pos[o + 2]) : 0);
       if (y > 0.5) continue;
       let shade: number;
       if (snow) {
