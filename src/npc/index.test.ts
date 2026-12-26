@@ -128,10 +128,12 @@ const settled = () => {
 
 test('as the light spreads over the square, the later neighbours walk in to their places', async () => {
   const { scene, camera, npcs, physics, restoration } = await street();
-  camera.position.set(0, 2, 30);
+  // At the mouth of the Row, from where nobody of Merry Market is drawn, looking away from the square.
+  camera.position.set(0, 2, 40);
+  camera.lookAt(0, 2, 100);
   npcs.update(1 / 20, 0);
-  // Forty-five from the first evening, one of them behind her door waiting for a knock.
-  expect(bodies(scene)).toBe(44);
+  // Forty-six on this side of the arch from the first evening, one of them behind her door waiting for a knock.
+  expect(bodies(scene)).toBe(45);
   // Out of reach until then.
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
 
@@ -173,16 +175,17 @@ test('somebody stopped or snowballed on the way in carries on to their place', a
 }, 30_000);
 
 test('a lit square that is simply loaded has everyone in place at once, and a new game empties it', async () => {
-  const { scene, npcs, physics, restoration } = await street();
+  const { scene, camera, npcs, physics, restoration } = await street();
+  camera.position.set(0, 2, 40);
   restoration.square = 1;
   // Frozen time, as for screenshots.
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(46);
+  expect(bodies(scene)).toBe(47);
   for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.05);
 
   restoration.square = 0.3;
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(44);
+  expect(bodies(scene)).toBe(45);
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
   npcs.dispose();
   expect(roster.size).toBe(0);

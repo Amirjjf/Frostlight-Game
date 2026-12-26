@@ -88,6 +88,38 @@ function reach(out: Vector3, pose: Pose, side: 1 | -1, t: number, full: boolean)
     case 'embraceL':
       out.set(-0.6, 0.2, -0.08);
       return !right;
+    case 'pour':
+      // The pot high in one mitten, the mug under its spout in the other.
+      // The sellers' work is held high, to be seen over the goods on the counter.
+      if (right) out.set(0.24, 0.46 + 0.025 * Math.sin(t * 2.2), 0.36);
+      else out.set(-0.16, 0.28, 0.42);
+      return true;
+    case 'wrap':
+      // One holds, the other goes round and round with the ribbon.
+      if (right) out.set(0.16 + 0.06 * Math.cos(t * 3.4), 0.36 + 0.07 * Math.sin(t * 3.4), 0.4);
+      else out.set(-0.18, 0.31, 0.39);
+      return true;
+    case 'sort': {
+      // From the one side over to the other and back, with a little lift on the way.
+      const k = 0.5 - 0.5 * Math.cos(t * 2.4);
+      if (right) out.set(0.38 - 0.42 * k, 0.32 + 0.18 * Math.sin(k * Math.PI), 0.41);
+      else out.set(-0.26, 0.3, 0.38);
+      return true;
+    }
+    case 'dip':
+      out.set(side * 0.24, 0.45 + 0.09 * Math.sin(t * 1.5), 0.4);
+      return true;
+    case 'knit':
+      out.set(side * (0.11 + 0.015 * Math.sin(t * 9 + side)), 0.35 + 0.022 * Math.sin(t * 9 + side * 1.6), 0.4);
+      return true;
+    case 'hail':
+      // A big slow wave with one mitten; the other stays on the pole.
+      if (right) out.set(0.42 + 0.1 * Math.sin(t * 6), 0.48 + 0.03 * Math.cos(t * 12), 0.14);
+      else out.set(-0.05, 0.2, 0.4);
+      return true;
+    case 'grip':
+      out.set(side * 0.06, 0.2 + side * 0.04, 0.4);
+      return true;
     case 'free':
       return false;
   }

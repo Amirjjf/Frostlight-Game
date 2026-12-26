@@ -59,7 +59,7 @@ const SINGERS: readonly Singer[] = [
     fallback: [-5.0, 18.25, 0.42],
     look: { height: 1.6, roundness: 0.3, hat: 'tophat', hatColor: '#4A2F22', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#1F5B43' },
     gestures: ['talk', 'cheer', 'talk', 'wave'],
-    lines: lines('I conduct. Mostly I wave my mittens and hope.', 'A tree that tall deserves a very long note.'),
+    lines: lines('I conduct. Mostly I wave my mittens and hope.', 'A tree that tall deserves a very long note.', 'The carousel has no tune. I conduct it anyway. It is very obedient.'),
   },
   {
     id: 'ivy',
@@ -152,7 +152,7 @@ function couple(spots: WorldBuild['spots']): CastMember[] {
       name: 'Granny Sage',
       greeting: 'Sage',
       look: { height: 1.2, roundness: 0.85, hat: 'bonnet', hatColor: '#5E7391', wrap: 'shawl', wrapColor: '#E2B04A', wrapAccent: '#6B3A4A', mittenColor: '#5E7391', prop: 'mug' },
-      lines: lines('He says the tree was taller once. He was shorter once.', 'Sit a while, dear. Well. Stand a while, dear.'),
+      lines: lines('He says the tree was taller once. He was shorter once.', 'Sit a while, dear. Well. Stand a while, dear.', 'He wants the white horse at the market. At his age. I am going first.'),
     }, b, at(9.9, 29), (other) => [
       stay(7, 9, { look: eye(other, 1.2), gestures: gestures('work', 'nod', 'talk') }),
       stay(4, 6, { look: AURORA, gestures: gestures('think', 'nod') }),

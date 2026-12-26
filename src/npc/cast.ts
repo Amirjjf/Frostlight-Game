@@ -9,9 +9,10 @@ import { admirers } from './admirers';
 import { type Board, createBoard, LOAVES } from './board';
 import { comeOut, type Doorway, doorway, goIn } from './doorways';
 import { errands } from './errands';
-import type { FolkConfig, Task } from './folk';
+import type { Folk, FolkConfig, Task } from './folk';
 import { hosts } from './hosts';
 import { market, stalls } from './market';
+import { merry } from './merry';
 import { hut, neighbours } from './neighbours';
 import { at, BREAD_STAND, busy, carry, CHILD, eye, gestures, go, SNOWMAN, SNOWPAL, stay, toward } from './places';
 import type { Obstacles, Point } from './steering';
@@ -34,6 +35,17 @@ export interface CastMember extends FolkConfig {
   card?: Point;
   /** Never in the street: the host of a room, met only there. */
   atHome?: boolean;
+  /** How close Pip must be to talk, where something stands between. */
+  reach?: number;
+  /** Walks between the square and the market, and carries on while Pip is near either. */
+  roams?: boolean;
+  /**
+   * Sits on something that moves: puts them where it now is, with `lift` as the height in the world. Such a one is
+   * not there to be talked to.
+   */
+  seat?: (brain: Folk) => void;
+  /** A look round of their own, every time they are updated. */
+  watch?: (brain: Folk) => void;
 }
 
 type Places = Pick<WorldBuild, 'spots' | 'paths' | 'doors' | 'interiors'>;
@@ -305,6 +317,7 @@ export function cast(places: Places, colliders: WorldBuild['colliders'], obstacl
     ...errands(board, hut(places.spots), stalls(places.spots), { bread: doorway(places, 'row-door-clockmaker'), parcel }),
     ...market(places.spots, board),
     ...admirers(board),
+    ...merry(places.spots, board),
     ...hosts(places.interiors),
   ];
 }
