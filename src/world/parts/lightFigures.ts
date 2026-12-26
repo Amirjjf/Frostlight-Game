@@ -123,6 +123,23 @@ export function sleighOfLight(site: LightSite): void {
   ] as const) b.at({ x, y, z, ry }, () => giftOfLight(site, w, h, w, paper, ribbon));
 }
 
+/** Large ribbon bow, `size` metres from its knot to the end of a loop. Facing +Z and as fine from behind. */
+export function bowOfLight(site: LightSite, size: number): void {
+  const f = new LightWork(site, 0.03, 1), { b } = site;
+  b.at({ s: size }, () => {
+    for (const s of [-1, 1]) {
+      const loop = curve(([[0.06, 0.05], [0.36, 0.42], [0.8, 0.54], [1.0, 0.26], [0.92, -0.16], [0.6, -0.24], [0.28, -0.08], [0.06, -0.04]] as const).map(([x, y]): Vec3 => [s * x, y, 0]), 5, true);
+      const inner = loop.map(([x, y]): Vec3 => [s * 0.5 + (x - s * 0.5) * 0.74, 0.13 + (y - 0.13) * 0.7, 0.03]);
+      f.line(loop, SPARK.white, { every: 0.036, closed: true, wire: 0.012, gain: 1.35 });
+      f.line(inner, SPARK.warm, { every: 0.05, closed: true, gain: 0.9 });
+      f.net(inner.map(([x, y]) => [x, y] as const), 0, SPARK.gold, { every: 0.1, size: 0.02, gain: 0.7 });
+      const tail = curve(([[0.05, -0.08], [0.2, -0.4], [0.3, -0.78], [0.5, -1.16], [0.62, -0.98], [0.78, -1.04], [0.6, -0.66], [0.42, -0.34], [0.14, -0.04]] as const).map(([x, y]): Vec3 => [s * x, y, 0]), 4, true);
+      f.line(tail, SPARK.white, { every: 0.04, closed: true, wire: 0.012, gain: 1.2 });
+    }
+    for (const r of [0.06, 0.13]) f.line(flat(arc(0, 0.01, r, 0, Math.PI * 2, 14).slice(0, 14)), SPARK.gold, { every: 0.036, closed: true, gain: 1.4 });
+  });
+}
+
 /** Two reins from the sleigh to the collars of a pair. */
 export function reins(site: LightSite, from: Vec3, to: Vec3, gap: number): void {
   const f = new LightWork(site, 0.018);

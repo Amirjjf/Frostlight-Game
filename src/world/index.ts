@@ -13,6 +13,8 @@ import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
 import { buildInteriors, roomAt } from './interiors';
+import { raiseMarket, requestMarket } from './market';
+import { AfterSight, Sight, Upload } from './sight';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
@@ -20,6 +22,7 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
+  const market = await requestMarket(detail);
   const site = (district: 'row' | 'square', chunk: string, stream: string) => new Site(assembly, data, district, chunk, new Dice(random(stream)), detail);
 
   data.colliders.push({ shape: 'box', position: [0, -0.5, 15], halfSize: [110, 0.5, 115] }, ...houseColliders(), ...borders());
@@ -65,13 +68,26 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   const interiors = buildInteriors({ materials, lights, quality, random });
   for (const room of interiors.values()) for (const lamp of room.lamps) lights.addLamp(lamp);
 
+  // The market has been built beside all this. It is the same in every run, whoever finishes first.
+  const bake = await market(), east = raiseMarket(bake, { materials, lights });
+  data.colliders.push(...bake.colliders);
+  for (const spot of bake.spots) data.spots.set(spot.id, spot);
+  for (const [name, points] of bake.paths) data.paths.set(name, points);
+  for (const lamp of bake.lamps) lights.addLamp(lamp);
+  const sight = new Sight(root, east.root);
+  root.add(east.root, new Upload(east.root), new AfterSight(sight));
+  // First in line, because it decides about the others.
+  root.children.unshift(sight);
+  sight.parent = root;
+
   return {
-    root, interiors, doors, spots: data.spots, paths: data.paths, views: data.views, districtAt,
+    root, interiors, doors, rides: east.rides, spots: data.spots, paths: data.paths, views: data.views, districtAt,
     colliders: [...data.colliders, ...[...interiors.values()].flatMap((room) => room.colliders)],
     groundHeight: (x, z) => (roomAt(interiors, x, z) ? 0 : hallFloor(x, z, groundHeight(x, z))),
     groundKind: (x, z) => (roomAt(interiors, x, z) || inHall(x, z) ? 'wood' : groundKind(x, z)),
     update(dt, time) {
       smoke.update(time);
+      east.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);
     },
   };
@@ -128,4 +144,9 @@ function cameras(data: WorldData): void {
   view('square-south', [0.6, 2.2, 29.5], [0, 8.6, 0], 58);
   view('square-tree-up', [5.4, 1.4, 10.6], [0.2, 11.5, 0], 66);
   view('square-wide', [-21, 9, 25], [1.8, 12.4, -4], 62);
+  // Out of the arch, and the whole market at once.
+  view('market-entrance', [42.3, 2.35, -0.25], [75, 3.75, 0.1], 48);
+  view('market-carousel', [68.7, 1.75, 3.9], [75.2, 2.75, 0.3], 62);
+  view('market-stalls', [51.5, 1.65, 2.9], [53.7, 1.42, 6.6], 58);
+  view('market-wide', [43.2, 15.5, 1.5], [70.5, 0.4, -0.4], 60);
 }

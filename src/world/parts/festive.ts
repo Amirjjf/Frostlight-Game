@@ -186,7 +186,7 @@ export function giantBauble(b: Builder, r: number, color: string, band: string, 
 const STOCKING = smooth([[-0.088, 0], [-0.092, -0.16], [-0.1, -0.33], [-0.092, -0.43], [-0.01, -0.475], [0.12, -0.48], [0.212, -0.45], [0.225, -0.38], [0.16, -0.325], [0.095, -0.28], [0.088, -0.15], [0.088, 0]], 2);
 
 /** Knitted stocking that hangs from the origin, its toe towards +X, with something in it. */
-function stocking(b: Builder, color: string, trim: string, i: number): void {
+export function stocking(b: Builder, color: string, trim: string, i: number): void {
   b.use('knit', color);
   extrude(b, STOCKING, 0.12, 0.045);
   b.use('knit', trim, 1.05);

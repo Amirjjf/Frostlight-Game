@@ -119,7 +119,7 @@ function crooked(s: HouseSpec, a: HouseAnchors): Warp {
 
 export function house(site: Site, s: HouseSpec, place: Place): HouseAnchors {
   const a = anchorsOf(s);
-  const wash = new Wash(site.b, site.district === 'square' ? 2.9 : 1.7);
+  const wash = new Wash(site.b, site.district === 'row' ? 1.7 : 2.9);
   site.b.part(s.id, () => {
     site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
     wash.apply();

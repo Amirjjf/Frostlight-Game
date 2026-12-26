@@ -5,6 +5,7 @@ import { fbm2, lerp, noise2, smoothstep, steps } from '../kit/math';
 import { surface } from '../kit/shapes';
 import { cushionModel, SNOW } from '../kit/snow';
 import { ALLEY, COURT, STREET, streetDistance, streetX, WALKS } from '../layout';
+import { BRANCHES, CAROUSEL, FIELD, WAY } from '../marketPlan';
 import type { Site } from '../site';
 import { ground, groundHeight, SETT_TOP, survey } from '../terrain';
 
@@ -40,7 +41,9 @@ class Sheet {
     private readonly rows: number,
     private readonly step: number,
     at: (i: number, j: number, point: [number, number]) => void,
-    drop = 0,
+    drop: number | ((x: number) => number) = 0,
+    /** Tone of bare places in the distance, where the renderer lets the single stones sink into the slush. */
+    private readonly worn: readonly [number, number, number] = WET,
   ) {
     if ((columns - 1) % step || (rows - 1) % step) throw new Error(`grid of ${columns} x ${rows} lines does not divide by ${step}`);
     const n = columns * rows, out = ground();
@@ -55,8 +58,9 @@ class Sheet {
         survey(x, z, out);
         this.xs[k] = x;
         this.zs[k] = z;
-        this.packed[k] = out.packed - drop;
-        this.loose[k] = out.loose - drop;
+        const low = typeof drop === 'number' ? drop : drop(x);
+        this.packed[k] = out.packed - low;
+        this.loose[k] = out.loose - low;
         this.bare[k] = out.bare;
         this.wall[k] = out.wall;
       }
@@ -161,7 +165,8 @@ class Sheet {
       const clean = fresh[k] || (fresh[k] = 0.95 + 0.08 * noise2(x * 0.5, z * 0.5, 72));
       const shade = layer === 'loose' ? clean : lerp(clean, 0.88 + 0.12 * fbm2(x * 0.7, z * 0.7, 71), smoothstep(0.002, 0.035, gap(i, j)));
       const deep = coarse ? this.between(farDip, i, j) : dip[k];
-      const tone = (c: 0 | 1 | 2) => lerp(DRY[c], WET[c], bare[k]) * (1 - HOLLOW[c] * deep);
+      const wet = coarse ? this.worn : WET;
+      const tone = (c: 0 | 1 | 2) => lerp(DRY[c], wet[c], bare[k]) * (1 - HOLLOW[c] * deep);
       b.rgb(tone(0), tone(1), tone(2));
       ids[slot] = b.v(x, height(i, j), z, ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx, x, z, shade);
       return ids[slot];
@@ -232,7 +237,7 @@ function sett(site: Site, x: number, z: number, w: number, d: number, turn: numb
   const kind = Math.floor(v * 977) % 3;
   const model = (corners: number, rings: number) => assembly.model(`sett-${kind}-${corners}`, () => settModel(kind, corners, rings));
   const name = `sett-${district}-${kind}`;
-  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: 36, model: model(6, 1) }], { grounded: true }));
+  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: district === 'market' ? 19 : 36, model: model(6, 1) }], { grounded: true }));
   const tilt = (n: number) => (noise2(x * 21, z * 21, 98 + n) - 0.5) * 0.09;
   lean.setFromEuler(euler.set(tilt(0), turn + (v > 0.5 ? Math.PI : 0), tilt(1), 'YXZ'));
   set.addMatrix(new Matrix4().compose(place.set(x, top - drop, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);
@@ -321,6 +326,43 @@ export function courtGround(site: Site): void {
   if (site.detail < 0.5) return;
   for (let z = COURT.z0, row = 0; z < COURT.z1; z += 0.152, row++) {
     course(x0 + 0.4, COURT.x1, row + 2000, (x, width, v) => sett(site, x, z + (v - 0.5) * 0.014, width, 0.136 + v * 0.014, (v - 0.5) * 0.16, v, COURT_DROP));
+  }
+}
+
+/** The market in twelve tiles. Below the arch it slips under the edge of the plaza. */
+export function marketGround(site: Site): void {
+  const { x0, x1, z0, z1 } = FIELD, across = 4, down = 3, lines = 112, rows = 108;
+  const sheet = new Sheet(across * lines + 1, down * rows + 1, 2, (i, j, point) => {
+    point[0] = x0 + ((x1 - x0) * i) / (across * lines);
+    point[1] = z1 + ((z0 - z1) * j) / (down * rows);
+  }, (x) => (x < 35.2 ? COURT_DROP : 0), linearRgb('#80767c'));
+  for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) sheet.tile(site.chunk(`market-${i}${j}-ground`, GROUND_REACH).b, i * lines, (i + 1) * lines, j * rows, (j + 1) * rows);
+  if (site.detail < 0.5) return;
+  // Straight courses along the ways, which bend with them.
+  const lane = (points: readonly (readonly [number, number])[], half: number, seed: number) => {
+    let row = seed, next = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [px, pz] = points[i - 1], l = Math.hypot(points[i][0] - px, points[i][1] - pz), dx = (points[i][0] - px) / l, dz = (points[i][1] - pz) / l;
+      // Each course turns a little towards the direction of the next stretch.
+      const turnOf = (k: number) => { const p = points[Math.max(0, k - 1)], q = points[Math.min(points.length - 1, k + 1)]; return Math.atan2(q[0] - p[0], q[1] - p[1]); };
+      const from = turnOf(i - 1), to = turnOf(i);
+      for (; next < l; next += 0.152, row++) {
+        const turn = lerp(from, to, next / l), nx = Math.cos(turn), nz = -Math.sin(turn), cx = px + dx * next, cz = pz + dz * next;
+        if (cx < 34.2) continue;
+        course(-half, half, row, (side, width, v) => sett(site, cx + nx * side, cz + nz * side, width, 0.136 + v * 0.014, turn + (v - 0.5) * 0.16, v));
+      }
+      next -= l;
+    }
+  };
+  lane(WAY, 1.9, 3000);
+  BRANCHES.forEach((branch, i) => lane(branch, 1.3, 4000 + i * 300));
+  for (let r = CAROUSEL.ring - 1.7, ring = 0; r < CAROUSEL.ring + 1.8; r += 0.156, ring++) {
+    course(0, Math.PI * 2 * r - 0.1, ring + 5000, (along, width, v) => {
+      const a = along / r, d = r + (v - 0.5) * 0.014, x = CAROUSEL.x + Math.sin(a) * d, z = CAROUSEL.z + Math.cos(a) * d;
+      // Where the way arrives, its own courses run on.
+      if (x < 68.4 && Math.abs(z) < 1.9) return;
+      sett(site, x, z, width, 0.14 + v * 0.014, a + (v - 0.5) * 0.16, v);
+    });
   }
 }
 

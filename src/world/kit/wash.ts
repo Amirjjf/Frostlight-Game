@@ -20,8 +20,8 @@ export class Wash {
    * The shine reaches `reach` metres. Everything drawn into `b` from now on is what the strings shine on, or with
    * `whole` all that is there already as well.
    */
-  constructor(private readonly b: Builder, private readonly reach = 1.7, whole = false) {
-    for (const key of WASHED) this.from.set(key, whole ? 0 : b.buffers.get(key)?.vertices ?? 0);
+  constructor(private readonly b: Builder, private readonly reach = 1.7, whole = false, private readonly keys = WASHED) {
+    for (const key of keys) this.from.set(key, whole ? 0 : b.buffers.get(key)?.vertices ?? 0);
   }
 
   /** A string between two world points in the average of `colors`. */
@@ -54,11 +54,23 @@ export class Wash {
     return n;
   }
 
+  /** The shine on level ground at one place, for what is not drawn into the builder. */
+  on(x: number, y: number, z: number): readonly [number, number, number] {
+    const { segments, reach } = this, out: [number, number, number] = [0, 0, 0];
+    for (let s = 0; s < segments.length; s += 9) {
+      const dx = segments[s] + segments[s + 3] / 2 - x, dy = segments[s + 1] + segments[s + 4] / 2 - y, dz = segments[s + 2] + segments[s + 5] / 2 - z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > reach * reach) continue;
+      const near = 1 - d2 / (reach * reach), w = near * near * Math.max(0, 0.45 + (0.55 * dy) / Math.sqrt(d2 + 0.02));
+      for (const c of [0, 1, 2] as const) out[c] = Math.max(out[c], w * segments[s + 6 + c]);
+    }
+    return out;
+  }
+
   apply(): void {
     const { segments, b } = this, far = this.reach ** 2;
     if (!segments.length) return;
     const close: number[] = [];
-    for (const key of WASHED) {
+    for (const key of this.keys) {
       const buffer = b.buffers.get(key);
       if (!buffer) continue;
       const { pos, nor, col, vertices } = buffer;

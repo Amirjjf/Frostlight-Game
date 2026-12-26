@@ -1,4 +1,4 @@
-import { LOD, Matrix4, MeshBasicMaterial, PerspectiveCamera, type InstancedMesh, type Mesh } from 'three';
+import { LOD, Matrix4, MeshBasicMaterial, PerspectiveCamera, Quaternion, Vector3, type InstancedMesh, type Mesh } from 'three';
 import { beforeAll, expect, test } from 'vitest';
 import type { ColliderDesc, LampDesc, Vec3, WorldBuild } from '../contracts';
 import { createRandom } from '../core/random';
@@ -29,7 +29,8 @@ function clearance(collider: ColliderDesc, x: number, z: number): number {
   if (collider.shape === 'mesh') return Infinity;
   const [cx, cy, cz] = collider.position;
   const top = cy + (collider.shape === 'box' ? collider.halfSize[1] : collider.halfHeight);
-  if (top < 0.2) return Infinity;
+  // Low enough to step on, or high enough to walk under, like the rooms above an arch.
+  if (top < 0.2 || cy * 2 - top > 1.8) return Infinity;
   const dx = x - cx, dz = z - cz;
   if (collider.shape === 'cylinder') return Math.hypot(dx, dz) - collider.radius;
   const a = collider.rotationY ?? 0;
@@ -189,6 +190,64 @@ test('a place for a light is found beside every fixture', () => {
   }
 });
 
+const flat = (from: Vec3, to: Vec3) => Math.hypot(from[0] - to[0], from[2] - to[2]);
+
+test('every hut of Merry Market has a seller inside and two buyers in front, face to face', () => {
+  for (let i = 1; i <= 9; i++) {
+    const [seller, buyer, second] = ['seller', 'buyer', 'buyer-2'].map((who) => world.spots.get(`market-stall-${i}-${who}`)!);
+    expect(flat(buyer.position, second.position), `stall ${i}`).toBeGreaterThan(0.9);
+    for (const other of [buyer, second]) {
+      const dx = other.position[0] - seller.position[0], dz = other.position[2] - seller.position[2], l = Math.hypot(dx, dz);
+      expect(l, other.id).toBeLessThan(3.2);
+      expect(Math.sin(seller.facing) * dx + Math.cos(seller.facing) * dz, other.id).toBeGreaterThan(0);
+      expect(Math.sin(other.facing) * dx + Math.cos(other.facing) * dz, other.id).toBeLessThan(0);
+    }
+  }
+});
+
+test('the story finds its places on Merry Market', () => {
+  const ids = ['npc.bram', 'npc.juniper', 'activity.lightPuzzle', 'activity.snowballRange', 'wave.market', 'present.06', 'present.07', 'present.08', 'present.09', 'market-carousel-entry', 'market-carousel-1', 'market-bench-1', 'market-fire-1'];
+  for (const id of ids) expect(world.spots.get(id), id).toMatchObject({ district: 'market' });
+  for (const name of ['market-way', 'market-ring', 'market-to-bram', 'market-to-range']) expect(world.paths.has(name), name).toBe(true);
+  for (const name of ['market-entrance', 'market-carousel', 'market-stalls', 'market-wide']) expect(world.views.has(name), name).toBe(true);
+  // The way through the arch is open, wide enough for Pip, and the lights and lamps before the restoration are enough to invite.
+  for (let x = 30; x < 62; x += 0.25) expect(nearest(x, -0.35), `x ${x}`).toBeGreaterThan(0.6);
+  expect(lamps.filter((l) => l.district === 'market' && l.alwaysOn).length).toBeGreaterThan(3);
+});
+
+test('Pip can ride the carousel', () => {
+  const ride = world.rides!.get('market-carousel')!, position = new Vector3(), rotation = new Quaternion(), before = new Vector3();
+  world.update(0.016, 3);
+  ride.seat(before, rotation);
+  world.update(0.016, 8);
+  ride.seat(position, rotation);
+  // It turns, the seat stays above the deck, and Pip looks where the animal goes.
+  const step = position.clone().sub(before).setY(0), ahead = new Vector3(0, 0, 1).applyQuaternion(rotation);
+  expect(step.length()).toBeGreaterThan(1);
+  expect(position.y).toBeGreaterThan(0.8);
+  expect(step.normalize().dot(ahead)).toBeGreaterThan(0.8);
+  expect(flat(ride.entry, [position.x, 0, position.z])).toBeLessThan(10);
+});
+
+test('the market is only drawn where the arch shows it', () => {
+  const sight = world.root.getObjectByName('sight') as LOD, market = world.root.getObjectByName('market')!;
+  const shown = (from: Vec3, to: Vec3) => {
+    const eye = new PerspectiveCamera(50, 16 / 9, 0.1, 400);
+    eye.position.set(...from);
+    eye.lookAt(...to);
+    eye.updateMatrixWorld();
+    sight.update(eye);
+    return market.visible ? market.children.filter((o) => o.visible).length : 0;
+  };
+  const all = market.children.length;
+  expect(shown([0, 2, 90], [0, 2, 0])).toBe(0);
+  expect(shown([10, 2, 0], [-30, 2, 0])).toBe(0);
+  const through = shown([14, 2.4, -0.4], [40, 2.2, -0.4]);
+  expect(through).toBeGreaterThan(0);
+  expect(through).toBeLessThan(all);
+  expect(shown([43, 2.4, 0], [75, 3, 0])).toBe(all);
+});
+
 /** Triangles drawn from a camera position without any frustum culling, so never fewer than on screen. */
 function drawn(target: WorldBuild, [x, y, z]: Vec3) {
   const eye = new PerspectiveCamera();
@@ -197,9 +256,11 @@ function drawn(target: WorldBuild, [x, y, z]: Vec3) {
   target.root.updateMatrixWorld(true);
   let triangles = 0, size = 0;
   target.root.traverse((o) => { if (o instanceof LOD) o.update(eye); });
+  // At the end everything is revealed for the shadows. The picture is made of what was chosen before.
+  (target.root.getObjectByName('sight') as LOD).update(eye);
   target.root.traverseVisible((o) => {
     const mesh = o as Mesh & Partial<InstancedMesh>;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || mesh.name === 'upload') return;
     // Fine meshes carry their shadow version behind the drawn part of the index.
     triangles += (Math.min(mesh.geometry.index!.count, mesh.geometry.drawRange.count) / 3) * (mesh.count ?? 1);
     size += mesh.geometry.boundingSphere!.radius;
@@ -215,4 +276,4 @@ test('geometry is finite and repeatable, and distant chunks switch to their coar
   expect(drawn(world, [0, 2, 400]).triangles).toBeLessThan(gate.triangles * 0.8);
   const again = await build();
   expect(drawn(again, again.views.get('menu')!.position)).toEqual(gate);
-}, 20_000);
+}, 60_000);

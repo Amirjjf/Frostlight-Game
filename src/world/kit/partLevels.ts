@@ -126,6 +126,8 @@ export class PartLevels extends LOD {
     private readonly middle: number,
     /** Beyond this distance from the chunk its smallest things are left out. */
     private readonly minor: number,
+    /** Where the boxes are counted from, for something round that turns on its place. */
+    private readonly centre: Vector3 | null = null,
   ) {
     super();
     for (const sheet of sheets) this.add(sheet.mesh);
@@ -133,6 +135,7 @@ export class PartLevels extends LOD {
 
   override update(camera: Camera): void {
     eye.setFromMatrixPosition(camera.matrixWorld);
+    if (this.centre) eye.sub(this.centre);
     const m = camera.matrixWorld.elements;
     ahead.set(-m[8], -m[9], -m[10]).normalize();
     const moved = eye.distanceToSquared(this.last), turned = ahead.dot(this.facing) < 0.995;

@@ -71,6 +71,23 @@ export class MeshBuffer implements ShadeBuffer {
     if (marks[marks.length - 1]?.part !== part) marks.push({ part, vertex, near, mid, far });
   }
 
+  /** Gives back the methods to a buffer that came from another thread. Copying leaves them behind. */
+  static revive(buffer: MeshBuffer): MeshBuffer {
+    return buffer instanceof MeshBuffer ? buffer : (Object.setPrototypeOf(buffer, MeshBuffer.prototype) as MeshBuffer);
+  }
+
+  /** Drops the spare capacity. */
+  trim(): void {
+    const { vertices, indices, farIndices, midIndices } = this;
+    this.pos = this.pos.slice(0, vertices * 3);
+    this.nor = this.nor.slice(0, vertices * 3);
+    this.col = this.col.slice(0, vertices * 3);
+    this.uv = this.uv.slice(0, vertices * 2);
+    this.idx = this.idx.slice(0, indices);
+    this.far = this.far.slice(0, farIndices);
+    this.mid = this.mid.slice(0, midIndices);
+  }
+
   growVertices(extra: number) {
     const need = this.vertices + extra;
     if (need * 2 <= this.uv.length) return;

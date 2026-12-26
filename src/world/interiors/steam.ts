@@ -1,17 +1,12 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, Points, ShaderMaterial, Sphere, Vector3 } from 'three';
 import type { Vec3 } from '../../contracts';
 import type { Dice } from '../kit/math';
+import type { Vent } from '../site';
 import type { RoomClock } from './light';
 
 /** What drifts through the air by itself: steam over hot things, and snow behind a window. Only the time is set per frame. */
 
-export interface Vent {
-  position: Vec3;
-  /** How high the steam climbs before it is gone, and how wide it spreads. */
-  rise: number;
-  width: number;
-  strength?: number;
-}
+export type { Vent };
 
 const PUFFS = 11;
 

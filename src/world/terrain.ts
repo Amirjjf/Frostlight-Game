@@ -1,5 +1,6 @@
 import { clamp, fbm2, lerp, noise2, smoothstep, steps } from './kit/math';
-import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, streetX, WALKS, wallDistance } from './layout';
+import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, MARKET_CLEARED, streetX, WALKS, wallDistance } from './layout';
+import { BRANCHES, CAROUSEL, FIELD, inField, levelled, marketWalk, SWEPT, WAY } from './marketPlan';
 import { Traces } from './traces';
 
 /**
@@ -21,10 +22,10 @@ function bank(x: number, z: number, d: number): number {
 }
 
 /** 1 where nobody shovels, down to 0 in front of doors and shop windows. */
-function uncleared(x: number, z: number): number {
+function uncleared(x: number, z: number, places: readonly { x: number; z: number; r: number; core: number }[] = CLEARED): number {
   let k = 1;
-  for (let i = 0; i < CLEARED.length; i++) {
-    const c = CLEARED[i], dx = x - c.x, dz = z - c.z, r2 = dx * dx + dz * dz;
+  for (let i = 0; i < places.length; i++) {
+    const c = places[i], dx = x - c.x, dz = z - c.z, r2 = dx * dx + dz * dz;
     if (r2 < c.r * c.r * 2.25) k *= smoothstep(c.r * c.core, c.r * 1.5, Math.sqrt(r2)) * 0.94 + 0.06;
   }
   return k;
@@ -151,6 +152,7 @@ export function survey(x: number, z: number, out: Ground): Ground {
   out.bare = 0;
   // Nobody sees the ground deep inside a house.
   if (wall < -0.5) return out;
+  if (inField(x, z)) return market(x, z, wall, out);
 
   // ---- how the snow is worn
   let bare = 0, hollow = 0, berm = 0, walk = 0;
@@ -179,7 +181,7 @@ export function survey(x: number, z: number, out: Ground): Ground {
   }
 
   // ---- packed snow
-  const lumps = (fbm2(x * 1.15, z * 0.85, 64) - 0.48) * 0.04 + (noise2(x * 2.9, z * 2.4, 90) - 0.5) * 0.022 + (noise2(x * 5.3, z * 5.1, 88) - 0.5) * 0.011;
+  const lumps = lumpy(x, z);
   const cover = 0.043 + lumps - hollow * 0.046 + berm * 0.016;
   const packed = lerp(Math.max(cover, 0.001), SLUSH + lumps * 0.12, bare);
 
@@ -197,6 +199,13 @@ export function survey(x: number, z: number, out: Ground): Ground {
     const drift = (0.22 + 0.34 * fbm2(x * 0.5, z * 0.5, 84)) * (0.5 + 0.5 * Math.cos(Math.PI * clamp((edge - 0.2) / 1.5, 0, 1))) * smoothstep(6, 8, x);
     loose = Math.max(loose, 0.05 + 0.05 * fbm2(x * 0.7, z * 0.7, 68) - 0.08 * Math.max(hollow * 2, bare) + drift);
   }
+  return layers(x, z, packed, loose, bare, out);
+}
+
+const lumpy = (x: number, z: number) => (fbm2(x * 1.15, z * 0.85, 64) - 0.48) * 0.04 + (noise2(x * 2.9, z * 2.4, 90) - 0.5) * 0.022 + (noise2(x * 5.3, z * 5.1, 88) - 0.5) * 0.011;
+
+/** Lays loose snow on packed snow and presses the traces of today into both. */
+function layers(x: number, z: number, packed: number, loose: number, bare: number, out: Ground): Ground {
   // Worn places lose this layer too, otherwise it would cover the setts again.
   loose -= 0.012 + bare * 0.06;
 
@@ -216,6 +225,27 @@ export function survey(x: number, z: number, out: Ground): Ground {
     out.loose -= press;
   }
   return out;
+}
+
+/** Merry Market: a cobbled way with much of its stone bare, swept places before the counters, and billowing snow that nobody has touched. */
+function market(x: number, z: number, wall: number, out: Ground): Ground {
+  const edge = marketWalk(x, z), d = edge < 1.8 ? edge + (fbm2(x * 0.75, z * 0.75, 191) - 0.46) * 0.75 : edge;
+  const way = smoothstep(-0.05, -0.9, d), swept = 1 - uncleared(x, z, SWEPT), flat = levelled(x, z);
+  const clearing = wall < 3.5 ? uncleared(x, z, MARKET_CLEARED) : 1;
+  const wear = Math.max(way, swept * 0.75);
+  // On the way the snow only holds in islands; before the stalls it is the other way round.
+  const bare = smoothstep(0.52, 0.58, patchiness(x, z, 165) + way * 0.37 + swept * 0.1 - 0.04) * Math.max(smoothstep(0, -0.35, d), smoothstep(0.5, 0.8, swept));
+  const lumps = lumpy(x, z), packed = lerp(Math.max(0.043 + lumps - wear * 0.02, 0.001), SLUSH + lumps * 0.12, bare);
+  // Long soft waves, higher towards the houses and level where children play.
+  const wave = 0.055 + 0.17 * fbm2(x * 0.24, z * 0.24, 166) + 0.035 * noise2(x * 0.9, z * 0.9, 197);
+  const ridge = smoothstep(-0.15, 0.45, d) * smoothstep(1.5, 0.5, d) * (0.05 + 0.13 * noise2(x * 0.7, z * 0.7, 170));
+  let loose = lerp(-0.05, wave, smoothstep(-0.4, 0.55, d)) + ridge;
+  loose = Math.max(loose, bank(x, z, wall) * clearing);
+  loose *= (0.12 + 0.88 * clearing) * (1 - 0.94 * swept) * (1 - 0.85 * flat);
+  // It rises at the rim of the market, where the quiet snow outside begins.
+  const rim = Math.min(FIELD.x1 - x, z - FIELD.z0, FIELD.z1 - z);
+  if (rim < 3) loose = Math.max(loose, (0.16 + 0.3 * fbm2(x * 0.4, z * 0.4, 171)) * smoothstep(3, 0.5, rim));
+  return layers(x, z, packed, loose, bare, out);
 }
 
 /** Fields between the walks, their shovelled ridges, and the round bed of the Great Tree. */
@@ -269,6 +299,10 @@ function tracks(): Traces {
     [polar(240, 13.6), [-17, -10.6], [-24, -14.8]], [polar(122, 13.6), [17, -9.6], [23.4, -11]],
     [[6.4, -9], [7.4, -16], [5, -24], [2, -28]], [[24, 3], [27, 8], [28.8, 10]],
     [[0.6, 30], [0.3, 25], [-0.5, 20], [0.2, 15], [-0.6, 11.6], [-0.2, 7.6]], round(-70, 10, 10.2), round(24, 110, 11.2),
+    // Merry Market: from counter to counter, once round the carousel, and across the untouched snow to the lights.
+    WAY.map(([x, z], i) => [x, z + 0.5 * Math.sin(i * 1.3)] as const), [[49, 0.4], [51.4, -1.6], [54, -3.6]], [[49.6, 1.4], [51.4, 3], [52.6, 4.2]], [[57, 0.2], [57.6, -2.8], [58.4, -4.8]], [[57.4, 1.6], [57.8, 4], [58.4, 5.2]],
+    steps(-160, 170, 6).map((deg) => [CAROUSEL.x + Math.sin((deg * Math.PI) / 180) * 7.2, CAROUSEL.z + Math.cos((deg * Math.PI) / 180) * 7.2] as const), BRANCHES[0], BRANCHES[1],
+    [[64.4, 0.8], [63.4, 3.6], [64, 7]], [[64.4, -1.6], [63.6, -4.6], [64.2, -7]],
   ];
   for (const way of ways) traces.waddle(way);
   traces.sled(steps(0, 1, 0.03).map((t) => [16.4 - 9 * t, 21.2 - 6.6 * t + Math.sin(t * 5) * 1.1]));
@@ -280,7 +314,7 @@ function tracks(): Traces {
 /** Outside the walkable city the ground is a soft snow field. */
 const field = (x: number, z: number) => 0.05 + 0.25 * fbm2(x * 0.08, z * 0.08, 69);
 
-const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || (inRow(z) && Math.abs(x - streetX(z)) < 9) || inCourt(x, z);
+const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || inField(x, z) || (inRow(z) && Math.abs(x - streetX(z)) < 9) || inCourt(x, z);
 
 const here = ground();
 
