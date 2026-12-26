@@ -31,10 +31,6 @@ export interface DoorPlan {
 }
 
 export interface HingedDoor extends Door {
-  /** Fills the way in while the door is shut. It is one of the colliders of the world; take it away to let Pip in. */
-  readonly leaf: ColliderDesc;
-  /** Round the corner of the hallway, where nobody in the street can see: `depth` straight in, then across to here. */
-  readonly inside: Vec3;
   /** Light that falls out into the street. Its strength follows the leaf. */
   readonly lamp: LampDesc;
 }
