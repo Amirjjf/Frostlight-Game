@@ -6,7 +6,7 @@ import { InstanceSet } from '../kit/instances';
 import { smoothstep } from '../kit/math';
 import { ball, box, curve, lathe, tube } from '../kit/shapes';
 import { snowPad } from '../kit/snow';
-import { BRASS, FIR, PAINT, STONE, PARTY_MIX } from '../palette';
+import { BRASS, FIR, PAINT, STONE, PARTY_MIX, SPARK } from '../palette';
 import type { Site } from '../site';
 import { TREE } from '../layout';
 import { bough, spray, type BoughStyle } from './fir';
@@ -92,6 +92,21 @@ export function greatTree(site: Site): void {
   // Everything that hangs in the tree hangs from a real bough tip.
   const tips: { p: Vector3; a: number; l: number; t: number }[] = [];
   let whorl = 0, lights = 0;
+  // The tree is full of light: thousands of small warm ones along every bough, from the heart to the tip.
+  const glow = assembly.sparkSet('great-tree', 'square', { dormant: 0.7, intensity: 4.2 });
+  const local = new Vector3();
+  const sprinkle = (matrix: Matrix4, l: number, from: number) => {
+    const n = Math.round((3 + l * 11.5) * Math.min(1, detail + 0.15));
+    for (let i = 0; i < n; i++) {
+      // Even over the area of the bough, which is widest in its middle, and a little above its needles.
+      const z = from + (1.02 - from) * ((i + dice.next()) / n), half = 0.3 * Math.sin(Math.min(1, z * 0.92 + 0.1) * Math.PI) + 0.02;
+      const x = half * dice.spread(1);
+      local.set(x, boughDroop(z) - Math.abs(x) * 0.12, z).applyMatrix4(matrix);
+      const roll = dice.next();
+      // People look up into the tree, so more of them hang below the needles than lie on the snow.
+      glow.add([local.x, local.y + (i % 5 < 3 ? -0.09 : 0.09), local.z], roll < 0.8 ? SPARK.white : roll < 0.9 ? SPARK.warm : roll < 0.96 ? SPARK.ruby : SPARK.green, dice.range(0.026, 0.042));
+    }
+  };
   for (let y = BASE; y < TOP - 0.35; whorl++) {
     const t = (y - BASE) / (TOP - BASE);
     const reach = outlineRadius(y);
@@ -111,6 +126,7 @@ export function greatTree(site: Site): void {
       // Low boughs lie in the shade of the others, the crown catches the light.
       dice.pick(l > 3.1 ? long : short).addMatrix(matrix, t < 0.25 ? '#dde4e6' : t < 0.55 ? '#eef2f2' : '#ffffff');
       tips.push({ p: new Vector3(0, boughDroop(0.88) - 0.01, 0.88).applyMatrix4(matrix), a, l, t });
+      sprinkle(matrix, l, 0.34);
       if (detail < 0.5) continue;
       for (const side of l > 3.1 ? [-0.13, 0.15] : [dice.pick([-0.18, 0.18])]) {
         const near = new Vector3(side, boughDroop(0.7) + 0.02, dice.range(0.6, 0.92)).applyMatrix4(matrix);
@@ -134,29 +150,6 @@ export function greatTree(site: Site): void {
   }
   b.use('pine', FIR.light);
   for (let i = 0; i < 7; i++) b.at({ y: TOP - 0.55, ry: (i / 7) * Math.PI * 2, rx: -0.95 }, () => spray(b, 0.9, 0.2, 4));
-
-  // Lights wound round the tree in drooping turns, carried by the bough tips they pass. The wire begins at the back,
-  // so that every turn in front is whole.
-  const height = TOP - BASE - 1.6, turns = 6.4, spacing = 0.27 / Math.min(1, detail + 0.2);
-  for (let t = 0; t < 1; ) {
-    // The turns move closer together towards the crown.
-    const y = BASE + 1.1 + height * (1 - (1 - t) ** 1.45), a = Math.PI + t * turns * Math.PI * 2;
-    let sum = 0, weight = 0;
-    for (const { p } of tips) {
-      const dy = p.y - y;
-      if (dy > 1.1 || dy < -1.1) continue;
-      const r = Math.hypot(p.x, p.z), off = Math.atan2(p.x, p.z) - a, da = Math.atan2(Math.sin(off), Math.cos(off)) * r;
-      const w = Math.exp(-(da * da) / 0.5 - (dy * dy) / 0.22);
-      sum += r * w;
-      weight += w;
-    }
-    const r = weight > 0.02 ? sum / weight : outlineRadius(y) * 0.92;
-    // Between two boughs the wire sags.
-    const sag = 0.14 * (1 - Math.min(1, weight));
-    site.bulb(Math.sin(a) * (r + 0.08), y - sag, Math.cos(a) * (r + 0.08), 'amber', 0.074 - t * 0.02);
-    const speed = Math.hypot(turns * Math.PI * 2 * r, height * 1.45 * (1 - t) ** 0.45);
-    t += (spacing * (1 - 0.35 * t)) / speed;
-  }
 
   // Glass balls below the bough tips, larger near the bottom, and velvet bows on the longest boughs.
   const balls = assembly.set('ornament', () =>

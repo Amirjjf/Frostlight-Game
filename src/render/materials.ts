@@ -1,10 +1,11 @@
-import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Texture } from 'three';
+import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Material, type Texture } from 'three';
 import { withFire } from './moon';
 import type { DistrictId, MaterialLibrary, SurfaceId, SurfaceOptions } from '../contracts';
 import { bulb, emitterHeader, room, shop } from './emitters';
 import { createDistricts, districts } from './restoration';
 import { surfaceDetail, surfaceHeader, surfaceLight, surfaceProgram } from './surfaceShader';
 import { createTile, finishes } from './tiles';
+import { sparkMaterial } from './sparks';
 import { SnowTrail } from './trail';
 
 const varyings = /* glsl */ `
@@ -132,9 +133,12 @@ export class WinterMaterials implements MaterialLibrary {
   readonly groundCentre = new Uniform(new Vector2());
   readonly treeLight = new Uniform(0);
   readonly seconds = new Uniform(0);
+  /** Height of the drawing buffer, for lights that are drawn as points. */
+  readonly screen = new Uniform(1080);
   private readonly permanent = new Uniform<Texture | null>(null);
   private readonly waves = createDistricts();
   private readonly cache = new Map<string, MeshStandardMaterial>();
+  private readonly sparkCache = new Map<string, Material>();
   private readonly tiles = new Map<SurfaceId, Texture>();
 
   connect(waves: ReturnType<typeof createDistricts>, permanent: Texture) {
@@ -189,6 +193,18 @@ export class WinterMaterials implements MaterialLibrary {
     return this.emitter('#6484ad', district, 4.1, 0.17, variant);
   }
 
+  sparks(district: DistrictId, options?: { dormant?: number; intensity?: number }) {
+    const dormant = options?.dormant ?? 0.6, intensity = options?.intensity ?? 3.2;
+    const key = [district, dormant, intensity].join('/');
+    const existing = this.sparkCache.get(key);
+    if (existing) return existing;
+    const material = sparkMaterial({
+      district: this.waves[district], permanent: this.permanent, seconds: this.seconds, screen: this.screen,
+    }, dormant, intensity);
+    this.sparkCache.set(key, material);
+    return material;
+  }
+
   private emitter(color: string, district: DistrictId, intensity: number, twinkle: number, variant: number | null) {
     const kind = variant === null ? 'bulb' : variant === 4 ? 'shop' : 'window';
     const key = [kind, district, color, intensity, twinkle, variant].join('/');
@@ -217,6 +233,8 @@ export class WinterMaterials implements MaterialLibrary {
     this.trail.texture.dispose();
     for (const texture of this.tiles.values()) texture.dispose();
     for (const material of this.cache.values()) material.dispose();
+    for (const material of this.sparkCache.values()) material.dispose();
+    this.sparkCache.clear();
     this.tiles.clear();
     this.cache.clear();
   }
