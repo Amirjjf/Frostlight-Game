@@ -25,7 +25,7 @@ export function selectLamps(lamps: readonly Lamp[], eye: Vector3, best: Lamp[]) 
   for (let i = 0; i < lamps.length; i++) {
     const lamp = lamps[i];
     const d = lamp.desc;
-    if (lamp.power <= 0) continue;
+    if (lamp.power <= 0 || d.intensity <= 0) continue;
     const dx = eye.x - d.position[0], dy = eye.y - d.position[1], dz = eye.z - d.position[2];
     const distanceSq = dx * dx + dy * dy + dz * dz;
     const reach = d.range + 22;
@@ -79,6 +79,7 @@ export class CityLights implements LightDirector {
   private readonly lamps: Lamp[] = [];
   get sources(): readonly Lamp[] { return this.lamps; }
   private readonly best: Lamp[] = [];
+  get local(): readonly Lamp[] { return this.best; }
   private readonly slots = Array.from({ length: limit }, () => new Slot());
   key: Lamp | null = null;
   // Core aims named cameras after system updates. The view requests the final

@@ -84,7 +84,7 @@ export function hat(g: Sculpt, r: Rig, look: SnowfolkLook) {
       g.tube(r.puff, i % 4 === 1 ? '#ffdb78' : gold, Finish.Fluff, [
         [pom[0] + x * 0.083, pom[1] + y * 0.083, pom[2] + z * 0.083],
         [pom[0] + x * len + curl * z, pom[1] + y * len, pom[2] + z * len - curl * x],
-      ], [g.small ? 0.005 : 0.0038, 0.00055], 3);
+      ], [g.small ? 0.0054 : 0.0042, 0], 3);
     }
     if (shape === 'bonnet') {
       for (const s of sides) g.pebble(r.hat, dye, Finish.Yarn, [s * 0.315, 0.973, 0.012], [0.047, 0.15, 0.1]);

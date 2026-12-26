@@ -22,7 +22,7 @@ beforeAll(async () => {
   world = await buildWorld({
     quality: 'high',
     random: createRandom(1224),
-    materials: { surface: () => material, glow: () => material, window: () => material },
+    materials: { surface: () => material, glow: () => material, window: () => material, sparks: () => material },
     lights: { addLamp() {}, setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   });
   obstacles = createObstacles([...world.colliders, ...SOLIDS]);

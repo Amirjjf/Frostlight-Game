@@ -74,11 +74,26 @@ export function carry(g: Sculpt, r: Rig, prop: SnowfolkLook['prop']) {
         g.pebble(r.prop, '#dc5537', Finish.Coal, at((i - 1) * 0.079, -0.141, sin(i * 3.9) * 0.059), [0.053, 0.051, 0.05], 9);
       }
     } else {
-      block('#ffa438', 0, -0.248, 0, width, 0.107, width, Finish.Glow);
-      sweep(brass, at(0, -0.17), at(0, -0.095), 0.128, 0.029);
-      sweep(iron, at(0, -0.371), at(0, -0.33), 0.115, 0.102);
+      // One turn of the square glazing. A unit of U spans one pane.
+      g.rings(r.prop, '#ffc65a', Finish.Glow, 4, 1, (p, a, t) => {
+        p.set(x + 0.092 * sin(a + Math.PI / 4), y - 0.336 + 0.17 * t, z + 0.092 * cos(a + Math.PI / 4));
+        p.u *= 4;
+      });
+      const shade = '#8d5129';
+      const profile = [
+        [0, -0.375], [0.092, -0.375], [0.103, -0.364], [0.104, -0.353],
+        [0.111, -0.348], [0.111, -0.339], [0.101, -0.33], [0, -0.33],
+        [0, -0.17], [0.113, -0.17], [0.122, -0.165], [0.122, -0.155],
+        [0.11, -0.151], [0.057, -0.103], [0.029, -0.1], [0, -0.1],
+      ];
+      g.rings(r.prop, shade, Finish.Brass, 12, profile.length - 1, (p, a, _t, j) => {
+        const [radius, rise] = profile[j];
+        p.set(x + radius * sin(a), y + rise, z + radius * cos(a));
+        if (j === 4 || j === 5 || j === 10 || j === 11 || j === 13) p.tint.set(brass);
+        else if (j <= 3 || j === 9) p.tint.set(iron);
+      });
       for (const s of [-1, 1]) for (const k of [-1, 1]) {
-        sweep(iron, at(s * 0.069, -0.35, k * 0.069), at(s * 0.069, -0.159, k * 0.069), 0.011);
+        g.tube(r.prop, shade, Finish.Brass, [at(s * 0.069, -0.34, k * 0.069), at(s * 0.069, -0.16, k * 0.069)], 0.013, 7);
       }
     }
   } else if (prop === 'mug') {

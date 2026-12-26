@@ -25,9 +25,11 @@ export function braidedRug(b: Builder, dice: Dice, radius: number): void {
     b.use('knit');
     surface(b, n + 1, 5, (i, j, out) => {
       const a = (i / n) * Math.PI * 2, t = (j / 4) * 2 - 1, braid = Math.cos(a * twist + start + t * 1.4);
-      const q = mid + t * w * 0.52;
+      const q = Math.max(0, mid + t * w * 0.54);
       out[0] = Math.cos(a) * q;
-      out[1] = 0.004 + 0.02 * Math.sqrt(Math.max(0, 1 - t * t)) * (0.8 + 0.2 * braid);
+      // The backing under each braid sits above even the ripple crests
+      // of the meltwater on the floorboards (10 mm).
+      out[1] = 0.016 + 0.017 * Math.sqrt(Math.max(0, 1 - t * t)) * (0.8 + 0.2 * braid);
       out[2] = Math.sin(a) * q;
     }, {
       wrap: true,

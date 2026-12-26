@@ -65,7 +65,7 @@ function mist(camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean
       // Contact beneath the player on any opaque receiver, including
       // uneven cobbles and low presets with screen-space AO disabled.
       vec3 foot = endPoint - footPosition;
-      float contact = exp2(-dot(foot,foot) * 5.2 - abs(foot.y) * 13.0);
+      float contact = min(1.0, 1.38 * exp2(-dot(foot,foot) * 6.4 - max(abs(foot.y) - 0.035, 0.0) * 11.0));
       // Project Pip's rounded silhouette along the moon direction. This
       // also follows the ground under a jump without dirtying the city map.
       vec2 axis = -moonKey.xz / moonKey.y;
@@ -74,7 +74,7 @@ function mist(camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean
       float penumbra = exp2(-dot(shadow, shadow) * 8.5) * (1.0 - smoothstep(0.04, 0.25, foot.y))
         * smoothstep(-1.9, -0.5, foot.y);
       vec3 shaded = src.rgb * (1.0 - vec3(0.88, 0.8, 0.64) * contact);
-      dst.rgb = mix(shaded * (1.0 - 0.29 * penumbra), tint, veil);
+      dst.rgb = mix(shaded * (1.0 - vec3(0.55, 0.46, 0.31) * penumbra), tint, veil);
     }
   `, {
     attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
