@@ -160,7 +160,7 @@ export function greatTree(site: Site): void {
 
   // Glass balls below the bough tips, larger near the bottom, and velvet bows on the longest boughs.
   const balls = assembly.set('ornament', () =>
-    new InstanceSet('ornament', 'square', [{ until: 12, model: ornament(0) }, { until: 32, model: ornament(1) }, { until: 90, model: ornament(2) }, { until: Infinity, model: ornament(3) }]));
+    new InstanceSet('ornament', 'square', [{ until: 12, model: ornament(0) }, { until: 32, model: ornament(1) }, { until: 76, model: ornament(2) }, { until: Infinity, model: ornament(3) }]));
   const colors = [PAINT.red, PAINT.gold, PAINT.red, '#c9d3e6', PAINT.gold, PAINT.wine];
   tips.forEach(({ p, a, l, t }, i) => {
     if (i % 5 === 1 || i % 5 === 3) balls.add([p.x, p.y - 0.04, p.z], (0.188 - t * 0.058) * dice.range(0.75, 1.2), a, colors[(i * 7) % colors.length]);

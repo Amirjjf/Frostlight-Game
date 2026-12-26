@@ -7,7 +7,7 @@ import { smooth } from './restoration';
 // Base sRGB, roughness, metalness, repeats per metre, relief.
 export const finishes: Record<SurfaceId, readonly [string, number, number, number, number]> = {
   snow:       ['#e9f0fa', 0.84, 0,    1.8, 0.35],
-  snowPacked: ['#c5d5ea', 0.57, 0,    1.3, 0.53],
+  snowPacked: ['#c5d5ea', 0.67, 0,    1.3, 0.53],
   cobble:     ['#79737a', 0.25, 0,    0.8, 0.62],
   plaster:    ['#d9c7a3', 0.87, 0,    0.83, 0.72],
   timber:     ['#4a2f22', 0.66, 0,    0.82, 0.65],
@@ -23,7 +23,7 @@ export const finishes: Record<SurfaceId, readonly [string, number, number, numbe
   knit:       ['#b3262e', 0.89, 0,    3.2, 1.17],
   felt:       ['#1f5b43', 0.95, 0,    3.0, 0.66],
   cloth:      ['#e1d3bb', 0.81, 0,    2.3, 0.67],
-  paint:      ['#b3262e', 0.42, 0,    1.0, 0.33],
+  paint:      ['#b3262e', 0.31, 0,    1.0, 0.24],
   coal:       ['#202033', 0.35, 0.09, 3.6, 1.1],
   carrot:     ['#ef762a', 0.57, 0,    2.0, 0.8],
 };
@@ -51,7 +51,9 @@ export function createTile(id: SurfaceId) {
   const size = 256;
   const bytes = new Uint8ClampedArray(size * size * 4);
   const relief = new Float32Array(size * size);
-  const noise = noiseTile(createRandom(1224)('finish/' + id));
+  // The packed path and its loose cover share the same broad undulations.
+  // Grain scale and slope strength still differ at the surface.
+  const noise = noiseTile(createRandom(1224)('finish/' + (id === 'snowPacked' ? 'snow' : id)));
   const strength = finishes[id][4];
 
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {

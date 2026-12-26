@@ -7,8 +7,9 @@ import {
 const SPREAD = 0.68;
 const WIDTH = 896;
 const HEIGHT = 224;
-/** It drifts so slowly that a new picture every other frame looks the same. */
+/** Spread the slow drift across four strips, without adding a draw. */
 const EVERY = 2;
+const STRIPS = 4;
 
 /** Looks the aurora up for a sight line. The map holds plain light, to be added to the sky. */
 export const auroraLookup = /* glsl */ `
@@ -86,12 +87,22 @@ export function createAurora(wisps: Texture, seconds: Uniform<number>) {
   }));
   quad.frustumCulled = false;
   scene.add(quad);
-  let frame = 0;
+  let frame = 0, strip = 0;
   let drawn = NaN;
   return {
     texture: target.texture,
     draw(renderer: WebGLRenderer) {
-      if (frame++ % EVERY || drawn === seconds.value) return;
+      if (drawn === seconds.value) return;
+      // The map stays in sky coordinates when the camera turns. Refresh
+      // it all on first use, time jumps, or returning from an interior.
+      const elapsed = seconds.value - drawn;
+      const full = !(elapsed > 0 && elapsed < 0.25);
+      if (!full && frame++ % EVERY) return;
+      target.scissorTest = !full;
+      if (!full) {
+        target.scissor.set(strip * WIDTH / STRIPS, 0, WIDTH / STRIPS, HEIGHT);
+        strip = (strip + 1) % STRIPS;
+      }
       drawn = seconds.value;
       const previous = renderer.getRenderTarget();
       renderer.setRenderTarget(target);

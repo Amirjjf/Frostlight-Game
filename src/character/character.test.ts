@@ -128,7 +128,7 @@ describe('Pip and the townsfolk', () => {
       const cost = () => meshes(p).reduce((sum, m) => sum + m.geometry.index!.count / 3, 0);
       const pip = cost();
       let max = 0, calls = 0;
-      // The four independently cached parts add linearly.
+      // The four parts contribute independently to the triangle count.
       for (const group of [hats.map(hat => ({ hat })), wraps.map(wrap => ({ wrap })), props.map(prop => ({ prop }))]) {
         let extra = 0;
         for (const change of group) {
@@ -140,7 +140,7 @@ describe('Pip and the townsfolk', () => {
       }
       console.log(detail, { pip, max: pip + max, calls });
       expect(pip + max).toBeLessThanOrEqual(detail === 'hero' ? 60000 : 15000);
-      expect(calls * 2).toBeLessThanOrEqual(detail === 'hero' ? 14 : 8);
+      expect(calls).toBeLessThanOrEqual(detail === 'hero' ? 1 : 4);
       p.dispose();
       library.dispose();
     });

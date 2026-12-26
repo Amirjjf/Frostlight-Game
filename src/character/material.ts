@@ -7,9 +7,11 @@ import { Finish } from './sculpt';
 
 // Keep the direction of lamplight beyond the hard range of the street
 // lights. Blend near ties and follow slot fades so the key never flips.
-const townLight = withFire(ShaderChunk.lights_fragment_begin).replace(
-  'getPointLightInfo( pointLight, geometryPosition, directLight );',
-  /* glsl */ `$&
+const townLight = withFire(ShaderChunk.lights_fragment_begin)
+  // Keep the full specular response of glass, wool and melting snow.
+  // Skip the BRDF for lamps outside their range or behind this surface.
+  .replace(/RE_Direct\([^;]+;/, 'if (directLight.visible && dot(geometryNormal, directLight.direction) > 0.0) { $& }')
+  .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', /* glsl */ `$&
     {
       vec3 delta = pointLight.position - geometryPosition;
       float distance2 = dot(delta, delta);
@@ -18,8 +20,7 @@ const townLight = withFire(ShaderChunk.lights_fragment_begin).replace(
         / (5.0 + distance2);
       windowKey += vec4(directLight.direction, 1.0) * weight * weight;
     }
-  `,
-);
+  `);
 
 // One PBR program per cast. Local metre UVs keep the snow and yarn locked
 // to the skin. Reuse the renderer's packed normals, dye and gloss tiles.

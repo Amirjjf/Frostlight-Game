@@ -1,4 +1,4 @@
-import { Mesh, type Object3D } from 'three';
+import { InstancedMesh, Mesh, type Object3D } from 'three';
 
 // Errand props arrive after the world, some without any physics shape.
 // Measure the bottom of the supporting mesh once, in its group's space.
@@ -8,6 +8,14 @@ export function propContacts(scene: Object3D) {
   for (const root of scene.getObjectByName('errands')?.children ?? []) {
     const support = root.children[0];
     if (!(support instanceof Mesh)) continue;
+    // The decorators now hang instanced baubles on a world-built fir.
+    // Its planter is roughly a fifth as wide as the height of the star.
+    // Sampling the bauble template would give it a 7 cm footprint.
+    if (support instanceof InstancedMesh) {
+      const h = root.children[1]?.position.y ?? 0;
+      if (h > 0) props.push({ root, w: h * 0.1, d: h * 0.1, h, legs: false, footX: 0, footZ: 0 });
+      continue;
+    }
     const vertices = support.geometry.getAttribute('position');
     let w = 0, d = 0, h = 0, innerX = Infinity, innerZ = Infinity;
     for (let i = 0; i < vertices.count; i++) {

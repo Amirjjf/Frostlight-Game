@@ -180,7 +180,7 @@ export function surfaceLight(id: Program) {
     vec4 ground = groundAt(frostPosition);
     outgoingLight += ground.rgb * diffuseColor.rgb;
     // Let the slush and unresolved stones meet the surrounding snow colour.
-    float gold = smoothstep(0.18, 0.5, lantern.r);
+    float gold = smoothstep(0.21, 0.56, lantern.r);
     vec3 scatter = mix(vec3(0.28, 0.51, 0.92), vec3(1.0, 0.73, 0.42), gold);
     outgoingLight += (1.0 - nearSett + nearSett * joint) * (scatter * lantern.r - lantern + vec3(0.008, 0.021, 0.053));
     vec3 film = transformNormalByInverseViewMatrix(normal, viewMatrix);
@@ -210,22 +210,18 @@ export function surfaceLight(id: Program) {
     // The spiral reflects over packed snow as well as over fresh drifts.
     // Add its soft gold separately so dark hollows don't cut the ring.
     outgoingLight += vec3(0.55, 0.344, 0.111) * restored * ring * (0.55 + 0.45 * diffuseColor.r);
-    // At the feathered edge the crystals still reflect mostly blue sky.
-    // Bring out pale gold in the pool and soften the brightest highlights.
-    float warmth = lantern.r;
-    float gold = smoothstep(0.18, 0.5, warmth);
-    vec3 scatter = mix(vec3(0.28, 0.51, 0.92), vec3(1.0, 0.73, 0.38), gold);
-    scatter.b += 0.13 * smoothstep(0.52, 1.38, warmth);
-    outgoingLight += scatter * warmth;
-    // A close pool also returns the cool skylight scattered by neighbouring
-    // crystals. Preserve the amber falloff and distant colour of the street.
-    float cream = (1.0 - smoothstep(4.0, 12.0, metres)) * gold;
-    outgoingLight += vec3(0.09, 0.16, 0.28) * cream * min(warmth, 0.9);
-    // Sample the broad undulations of the crust at a second, oblique
-    // scale. Let cool skylight show through the lee of each ripple.
+    // Let light catch the crests before grading the pool. Compress the
+    // incident light so the brightest part still shows relief and glints.
     vec2 drift = mat2(0.066, 0.041, -0.035, 0.053) * frostPosition.xz;
-    float roll = textureLod(finishTile, drift, 2.45).b - 0.582;
-    outgoingLight *= 1.0 + vec3(5.8, 4.3, 2.7) * roll * max(0.0, worldN.y);
+    float roll = (textureLod(finishTile, drift, 2.45).b - 0.582) * max(0.0, worldN.y);
+    float warmth = lantern.r * (1.0 + 5.0 * roll);
+    float gold = smoothstep(0.21, 0.56, warmth);
+    vec3 scatter = mix(vec3(0.26, 0.49, 0.94), vec3(1.0, 0.755, 0.41), gold);
+    float closePool = (1.0 - smoothstep(4.0, 12.0, metres)) * gold;
+    scatter += vec3(0.0, 0.075, 0.155) * closePool;
+    scatter.b += 0.09 * smoothstep(0.52, 1.38, warmth);
+    outgoingLight += scatter * (warmth / (1.0 + 0.48 * warmth));
+    outgoingLight *= 1.0 + vec3(6.0, 4.7, 3.1) * roll;
     // Broad snowfield bounce on the sides of small snow sculptures and
     // drift edges. Leave contact at the base and upward-facing paths alone.
     float reflectedSky = smoothstep(0.04, 0.27, frostPosition.y) * (1.0 - smoothstep(1.0, 2.4, frostPosition.y));
