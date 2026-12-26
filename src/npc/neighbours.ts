@@ -191,6 +191,15 @@ function seller(hut: Hut, board: Board): CastMember {
   const { seller: home, front } = nutService(hut);
   const pan = local(centre, turn, -0.6, 1.62);
   const serving = toward(home, front);
+  /** A cone held out until somebody takes it, then a wave to the passers-by. */
+  const handOut = () => [
+    stay(0.7, 0.9, {
+      hold: 'cone', pose: 'offer', heading: serving, look: eye(front, 0.9), say: 'Hot chestnuts!',
+      until: () => !board.has('nuts-ready'), patience: 2.5,
+      start: () => board.raise('nuts-ready'), end: () => void board.take('nuts-ready'), gestures: gestures('nod'),
+    }),
+    stay(2.5, 3, { hold: null, heading: serving - 0.45, look: eye(front, 1.2), gestures: gestures('wave', 'talk') }),
+  ];
   return {
     id: 'conker',
     name: 'Old Conker',
@@ -204,12 +213,9 @@ function seller(hut: Hut, board: Board): CastMember {
     look: { height: 1.42, roundness: 0.9, hat: 'pompom', hatColor: '#6B3A4A', wrap: 'apron', wrapColor: '#4A2F22', wrapAccent: '#E2B04A', mittenColor: '#E2B04A' },
     lines: lines('Hot chestnuts! Do not hold them too long. You are snow.', 'I roast them, I sell them, I stand well back.', 'One paper cone, very warm. Carry it at arm’s length.'),
     routine: [
-      stay(0.7, 0.9, {
-        hold: 'cone', pose: 'offer', heading: serving, look: eye(front, 0.9), say: 'Hot chestnuts!',
-        until: () => !board.has('nuts-ready'), patience: 2.5,
-        start: () => board.raise('nuts-ready'), end: () => void board.take('nuts-ready'), gestures: gestures('nod'),
-      }),
-      stay(2.5, 3, { hold: null, heading: serving - 0.45, look: eye(front, 1.2), gestures: gestures('wave', 'talk') }),
+      // Twice over before the pan: whoever is second in line is served while the first is still in sight.
+      ...handOut(),
+      ...handOut(),
       go(pan),
       busy(4, 6, { heading: turn + Math.PI - 0.6, gestures: gestures('work') }),
       go(home),

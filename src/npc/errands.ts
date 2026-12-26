@@ -175,8 +175,9 @@ function windowShopper(board: Board, who: Who, hut: Hut, outing: Outing): CastMe
     ...browse(board, me, stall, place, 17),
     carry({ hold: null, start: () => void (board.at[me] = -1) }, ...back, nutService(hut).queue),
   ];
-  // He is there already when the evening starts.
-  return member(who, { speed: 1, home: place, heading: toward(place, stall.home), startAt: 4, routine });
+  // The evening starts with him second in line, so that the south entrance sees one sale follow another.
+  const { queue, seller } = nutService(hut);
+  return member(who, { speed: 1, home: queue, heading: toward(queue, seller), routine });
 }
 
 function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastMember[] {
@@ -187,7 +188,7 @@ function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastM
       id: 'rosa',
       name: 'Rosa Thistle',
       greeting: 'Rosa',
-      look: { height: 1.3, roundness: 0.5, hat: 'bonnet', hatColor: '#3F7C76', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
+      look: { height: 1.3, roundness: 0.5, hat: 'bonnet', hatColor: '#486388', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
       lines: lines('Chestnuts and carols. I clap with my mouth full.', 'I come for the music. The chestnuts are a coincidence.'),
     }, hut, EAT_SPOT, {
       me: ROSA, stall: baubles, place: baubles.spot(...SECOND),
@@ -245,7 +246,7 @@ function barnaby(board: Board): CastMember {
       id: 'barnaby',
       name: 'Old Barnaby',
       greeting: 'Barnaby',
-      look: { height: 1.57, roundness: 0.62, hat: 'earmuffs', hatColor: '#5E7391', wrap: 'scarf', wrapColor: '#1F5B43', wrapAccent: '#B3262E', mittenColor: '#4A2F22' },
+      look: { height: 1.57, roundness: 0.62, hat: 'postal', hatColor: '#9A5532', wrap: 'scarf', wrapColor: '#1F5B43', wrapAccent: '#B3262E', mittenColor: '#4A2F22' },
       lines: lines('I clear the path. The sky fills it in. We have an arrangement.', 'Mind the heap. It took me all evening to teach it to stand.'),
     },
     {
