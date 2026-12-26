@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { letterTitle } from './art/lettering';
+import { letterEnd, letterTitle } from './art/lettering';
+import { playedFor } from './playedFor';
+
+test('the closing screen letters "The End" and puts the time played in words', () => {
+  expect(letterEnd().path).not.toContain('NaN');
+  expect(letterEnd().width).toBeGreaterThan(250);
+  expect([20, 125, 4380].map(playedFor)).toEqual(['under a minute', '2 min', '1 h 13 min']);
+});
 import { escapeAction } from './layers';
 
 test('Esc closes the top layer first', () => {

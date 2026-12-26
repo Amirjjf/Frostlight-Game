@@ -151,9 +151,20 @@ export interface Arms {
   apply(pose: Pose | null, t: number, dt: number, full: boolean): void;
 }
 
+/** The bone with a shoulder on either side. Pip's model does not say which it is, as the townsfolk's do. */
+function searchChest(root: Object3D): Object3D | undefined {
+  const shoulder = (bone: Object3D, side: number) =>
+    bone.children.some((child) => Math.abs(child.position.x - side * SHOULDER.x) < 1e-3 && Math.abs(child.position.y - SHOULDER.y) < 1e-3);
+  let found: Object3D | undefined;
+  root.traverse((node) => {
+    if (!found && shoulder(node, -1) && shoulder(node, 1)) found = node;
+  });
+  return found;
+}
+
 /** The arms of one snowfolk model, or null should it not be built the way this expects. */
 export function findArms(root: Object3D): Arms | null {
-  const chest = snowfolkImpactBone(root, false) as Bone | undefined;
+  const chest = (snowfolkImpactBone(root, false) as Bone | undefined) ?? searchChest(root);
   if (!chest) return null;
   const at = (side: 1 | -1) =>
     chest.children.find((bone) => Math.abs(bone.position.x - side * SHOULDER.x) < 1e-3 && Math.abs(bone.position.y - SHOULDER.y) < 1e-3);

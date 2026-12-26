@@ -1,6 +1,9 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import type { Vec3 } from '../../src/contracts';
 import type { GameDebug } from '../../src/core/game';
+import { advance } from '../../src/quests/engine';
+import type { StoryEvent } from '../../src/quests/types';
+import { newSave } from '../../src/state/save';
 import { audioTargets, heard, watchAudio } from './audio';
 
 const test = base.extend<{ consoleIssues: string[] }>({
@@ -356,6 +359,59 @@ test('restoring Star Square raises the intensity of the rendered lamps', async (
   const dim = await light(0);
   expect(dim).toBe(0);
   expect(await light(1)).toBeGreaterThan(0);
+});
+
+/** A journey one step from its end: everything done but setting the star on the tree, with Pip standing below it. */
+function eveOfTheEnding() {
+  const save = newSave();
+  const talk = (npc: string): StoryEvent => ({ on: 'talk', npc });
+  const use = (id: string): StoryEvent => ({ on: 'interact', id });
+  const act = (activity: 'lightPuzzle' | 'snowballRange' | 'iceTrail' | 'beacons'): StoryEvent => ({ on: 'activity', activity });
+  for (const event of [
+    talk('mayor'), talk('clove'), use('parcel.sled'), use('door.holly'), use('parcel.musicbox'), use('door.bell'), use('parcel.cat'), use('door.candle'), talk('clove'),
+    talk('bram'), act('lightPuzzle'), talk('bram'), talk('juniper'), act('snowballRange'), talk('juniper'), talk('nettle'), act('iceTrail'), use('ice.fragment'),
+    talk('mayor'), use('flame.lantern'), act('beacons'), use('fragment.hill'),
+  ]) save.quests = advance(save, event).story!;
+  save.position = [0, 0, 5.6];
+  return JSON.stringify(save);
+}
+
+test('sets the star, skips the ending, keeps playing and comes back to the finished city', async ({ page }) => {
+  await page.addInitScript((save) => {
+    if (!localStorage.getItem('frostlight.save')) localStorage.setItem('frostlight.save', save);
+  }, eveOfTheEnding());
+  await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
+  await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 32_000 });
+  await page.evaluate(() => window.__frost!.ready);
+  await expect(page.getByText('Set the star on the Great Tree')).toBeVisible();
+  await page.keyboard.press('e');
+
+  const finale = () => page.evaluate(() => (window.__frost as GameDebug).finaleState().screen);
+  await expect(page.getByText('to skip')).toBeVisible();
+  expect(await finale()).toBe('scene');
+  await page.keyboard.down('Escape');
+  const end = page.getByRole('dialog', { name: 'The End' });
+  await expect(end).toBeVisible();
+  await page.keyboard.up('Escape');
+  await expect(end.getByRole('button', { name: 'Keep playing' })).toBeFocused();
+  await expect(end.getByText('0 of 12')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(end.getByRole('button', { name: 'Title screen' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(end).toBeHidden();
+  expect(await finale()).toBe('none');
+  await expect.poll(async () => (await motion(page)).grounded).toBe(true);
+  await page.keyboard.down('s');
+  await expect.poll(async () => (await motion(page)).speed).toBeGreaterThan(0.5);
+  await page.keyboard.up('s');
+
+  await page.reload();
+  await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 32_000 });
+  await expect(page.getByText('The star is home')).toBeVisible();
+  await expect(page.getByText('Set the star on the Great Tree')).toBeHidden();
+  expect(await finale()).toBe('none');
+  expect(await page.evaluate(() => window.__frost!.save().finished)).toBe(true);
 });
 
 test('three returns to the menu and fresh starts keep renderer memory stable', async ({ page }) => {

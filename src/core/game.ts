@@ -2,6 +2,9 @@ import { HalfFloatType, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget 
 import type { DebugApi, GameContext, GameHandle, InteriorBuild, InteriorId, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
 import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
+import { createFinale, type Finale } from '../finale';
+import { createShow } from '../finale/show';
+import { finaleView } from '../finale/view';
 import { createPlaces, keepInside, type Places } from '../interiors';
 import { createDialogueStage, createNpcs } from '../npc';
 import { roster } from '../npc/roster';
@@ -39,6 +42,8 @@ export interface GameDebug extends DebugApi {
   interiorState(): Readonly<{ id: InteriorId | null; melt: number }>;
   /** Lets the warmth indoors, or the cold outside, work for this many seconds at once. */
   passTime(seconds: number): void;
+  /** Where the ending stands: not on, the scene at so many seconds, or the closing screen. */
+  finaleState(): Readonly<{ screen: 'none' | 'scene' | 'end'; time: number }>;
 }
 
 export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
@@ -121,8 +126,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   }
 
   const meter = createFrameMeter(renderer);
-  // Made further down, once everything it moves exists.
+  // Made further down, once everything they move exists.
   let places: Places;
+  let finale: Finale | undefined;
   const interactions = createInteractions(events, player, () => player.takeInteract(),
     () => gameStore.getState().phase === 'playing' && !places.busy);
   const npcs = createNpcs(context, world, player, interactions, doors);
@@ -130,6 +136,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     events,
     lights: {
       setRestoration(district, value, seconds, origin) {
+        // The square's wave is the ending's to send: it starts when the star arrives on the tree.
+        if (district === 'square' && seconds > 0) return;
         lights.setRestoration(district, value, seconds, origin);
         if (seconds > 0) events.emit('district:restoring', { district, seconds, origin });
       },
@@ -139,9 +147,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const stage = createDialogueStage({ camera, canvas, player, rig, pip, physics, npcs });
   const systems: System[] = [player, physics, pip, npcs, quests, interactions, lights, rig, stage, view];
   let time = 0;
-  const spawn = (position?: Vec3) => {
+  const spawn = (position?: Vec3, heading?: number) => {
     const start = world.spots.get('start');
-    player.teleport(position ?? start?.position ?? [0, 0, 0], start?.facing ?? 0);
+    player.teleport(position ?? start?.position ?? [0, 0, 0], heading ?? start?.facing ?? 0);
   };
   // A named outdoor view keeps Pip at the normal spawn. The title sets its
   // own position and camera, and start() snaps the follow camera when needed.
@@ -165,7 +173,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     const position = player.position.toArray();
     const inside = places.room;
     return {
-      position: places.savedPosition() ?? position,
+      position: finale?.savedPosition() ?? places.savedPosition() ?? position,
       room: inside ? { id: inside.id, position } : null,
     };
   });
@@ -266,6 +274,19 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     events.emit('pause', { paused: phase === 'paused' });
   };
 
+  finale = createFinale({
+    events, camera, lights, player, pip,
+    groundHeight: world.groundHeight,
+    festival: npcs.festival,
+    show: createShow(scene),
+    setPhase,
+    snapCamera: () => rig.snap(),
+    keys: window,
+  });
+  // After whatever else moves Pip or the camera, and before the picture is drawn.
+  systems.splice(systems.indexOf(view), 0, finale);
+  const ending = finale;
+
   const aim = (name: string, sway: number) => {
     const named = views.get(name);
     if (!named) return false;
@@ -295,6 +316,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     const phase = gameStore.getState().phase;
     const dt = phase === 'paused' || frozen !== null ? 0 : real;
     time = frozen ?? time + dt;
+    if (phase === 'playing' || phase === 'cinematic') gameStore.getState().addPlayTime(dt);
     meter.begin(now);
     if (phase === 'menu' && time > nextWave) {
       pip.play('wave');
@@ -341,11 +363,12 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     if (room && inside) {
       places.go(room);
       player.teleport(resumePosition(room, inside.position), room.entryFacing);
-      rig.snap();
     } else {
-      spawn(fresh ? undefined : save.position);
-      rig.snap();
+      // A finished journey taken up near the Great Tree faces it, so that the camera behind has room.
+      const [x, , z] = save.position;
+      spawn(fresh ? undefined : save.position, !fresh && save.finished && Math.hypot(x, z) < 14 ? Math.atan2(-x, -z) : undefined);
     }
+    rig.snap();
     setPhase('playing');
     canvas.focus();
   };
@@ -506,6 +529,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     snowballState: () => ({ ...shots, position: shots.position && [...shots.position] }),
     interiorState: () => ({ id: places.room?.id ?? null, melt: places.melt }),
     passTime: (seconds) => places.pass(seconds),
+    finaleState: () => ({ screen: finaleView.getState().screen, time: ending.time }),
   };
   return { handle, debug };
 }
