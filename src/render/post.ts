@@ -11,16 +11,20 @@ import type { InteriorBuild } from '../contracts';
 import type { Preset } from './presets';
 import { skyGradient } from './sky';
 import { moonAxis } from './moon';
+import { finaleLight } from './finale';
+import { ringSpeed } from './finaleSparks';
 
 // Reconstruct the end of the sight line once for every opaque surface, including
 // third-party materials. Sky pixels have untouched far depth.
-function mist(camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean>,
+function mist(scene: Scene, camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean>,
   walls: Uniform<Vector4>, host: Uniform<Vector3>) {
   return new Effect('WinterMist', /* glsl */ `
     uniform mat4 inverseLens;
     uniform mat4 eyeToWorld;
     uniform vec3 footPosition;
     uniform vec3 moonKey;
+    uniform vec4 starSource;
+    uniform vec4 starWave;
     uniform bool indoors;
     uniform vec4 walls;
     uniform vec3 host;
@@ -74,6 +78,23 @@ function mist(camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean
       float penumbra = exp2(-dot(shadow, shadow) * 8.5) * (1.0 - smoothstep(0.04, 0.25, foot.y))
         * smoothstep(-1.9, -0.5, foot.y);
       vec3 shaded = src.rgb * (1.0 - vec3(0.88, 0.8, 0.64) * contact);
+      // Reuse the reconstructed surface, so the travelling light wraps
+      // the actual branches, snow and roofs without another geometry pass.
+      if (starSource.w > 0.0) {
+        vec3 deltaStar = endPoint - starSource.xyz;
+        float spill = starSource.w * exp2(-dot(deltaStar, deltaStar) * 0.53);
+        if (starWave.w >= 0.0) {
+          float radius = length(endPoint.xz);
+          float down = starWave.x - endPoint.y;
+          float skirt = 1.0 - smoothstep(7.5, 10.0, radius);
+          float tree = skirt * (exp2(-down * down * 0.35) + 0.42 * exp2(-abs(down) * 0.29));
+          float outwards = radius - starWave.y + endPoint.y * ${ringSpeed * 0.034};
+          float ring = starWave.z
+            * (0.65 * exp2(-outwards * outwards * 0.62) + 0.35 * exp2(-abs(outwards) * 0.3));
+          spill += tree * 0.87 + ring * 1.13;
+        }
+        shaded += vec3(1.0, 0.52, 0.115) * spill * (0.17 + min(src.rgb * 2.0, vec3(0.86)));
+      }
       dst.rgb = mix(shaded * (1.0 - vec3(0.55, 0.46, 0.31) * penumbra), tint, veil);
     }
   `, {
@@ -83,6 +104,7 @@ function mist(camera: PerspectiveCamera, feet: Vector3, indoors: Uniform<boolean
       ['indoors', indoors],
       ['walls', walls], ['host', host],
       ['moonKey', new Uniform(moonAxis)],
+      ['starSource', finaleLight(scene).source], ['starWave', finaleLight(scene).wave],
       ['inverseLens', new Uniform(camera.projectionMatrixInverse)],
       ['eyeToWorld', new Uniform(camera.matrixWorld)],
     ]),
@@ -149,7 +171,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
   }
   const indoors = new Uniform(false);
   const walls = new Uniform(new Vector4()), host = new Uniform(new Vector3());
-  effects.push(mist(camera, feet, indoors, walls, host));
+  effects.push(mist(scene, camera, feet, indoors, walls, host));
   let bloom: BloomEffect | undefined;
   if (preset.bloomLevels) {
     bloom = new BloomEffect({

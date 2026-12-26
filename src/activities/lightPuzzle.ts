@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { activityRun, type Activity, type ActivityContext, type ActivityInteractions } from './activity';
 import { LightGraph, type LightPuzzleLayout } from './light-graph';
 import { ActivityProps, profile } from './props';
+import { bramGenerator } from './market-generator';
 
 export { generateLightPuzzle } from './light-graph';
 export type { LightPuzzleLayout } from './light-graph';
@@ -14,9 +15,17 @@ export type { LightPuzzleLayout } from './light-graph';
 const QUARTER = Math.PI / 2;
 const BEADS = 12;
 
+export interface LightPuzzle extends Activity {
+  startAt(turns: string): void;
+  checkpoint(): string;
+  showCompleted(): void;
+  showIdle(): void;
+}
+
 export function createLightPuzzle(
   context: ActivityContext, layout: LightPuzzleLayout, interactions: ActivityInteractions, idPrefix = 'lightPuzzle',
-): Activity {
+  market = false,
+): LightPuzzle {
   const graph = new LightGraph(layout);
   const props = new ActivityProps(context.scene);
   props.root.name = 'Bram’s lantern circuit';
@@ -28,6 +37,7 @@ export function createLightPuzzle(
   const metal = materials.surface('metal', { color: '#9e8058' });
   const green = materials.surface('paint', { color: '#285a53' });
   const red = materials.surface('paint', { color: '#93534a' });
+  const amber = market ? materials.surface('paint', { color: '#92683f' }) : green;
   const snow = materials.surface('snow');
   const copper = materials.surface('metal', { color: '#64505a' });
   const live = props.material(new MeshBasicMaterial({ color: '#ffd084' }));
@@ -49,6 +59,7 @@ export function createLightPuzzle(
     const root = new Group();
     root.position.fromArray(node.position);
     root.rotation.y = layout.facing;
+    if (market && node.kind === 'generator') bramGenerator(props, root, materials);
     const foot = new Mesh(plinth, stone);
     const cap = new Mesh(plinth, snow);
     cap.position.set(0.012, 0.103, -0.02);
@@ -58,7 +69,7 @@ export function createLightPuzzle(
     dial.position.y = 0.21;
     root.add(dial);
     const ring = new Mesh(collar, metal);
-    const paint = node.kind === 'generator' ? red : green;
+    const paint = node.kind === 'generator' ? red : node.kind === 'stall' ? amber : green;
     const body = new Mesh(caseShape, paint);
     const roof = new Mesh(hood, paint);
     const frame = new Mesh(cage, metal);
@@ -161,15 +172,26 @@ export function createLightPuzzle(
     if (node === undefined || !run.playable) return;
     graph.turn(node);
   }));
-  const reset = () => {
+  const reset = (turns?: string) => {
     graph.reset();
+    if (turns) graph.restore(turns);
     props.root.visible = true;
     draw(0, true);
   };
-  const start = () => run.begin(reset);
+  const start = () => run.begin(() => reset());
   return {
     get running() { return run.running; },
     start, replay: start,
+    startAt(turns) { run.begin(() => reset(turns)); },
+    checkpoint: () => graph.turns.join(''),
+    showIdle() { run.stop(); reset(); },
+    showCompleted() {
+      run.stop();
+      graph.restore('0'.repeat(layout.nodes.length));
+      graph.update(1, true);
+      props.root.visible = true;
+      draw(0, true);
+    },
     stop() { run.stop(); props.root.visible = false; },
     update(dt) {
       if (!run.playable || dt <= 0) return;

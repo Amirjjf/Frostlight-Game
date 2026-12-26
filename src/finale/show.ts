@@ -1,13 +1,10 @@
-/**
- * The one place that chooses what the ending looks like. To use the real star and lights, call
- * `createFinaleShow` of `src/render/finale.ts` here and delete `standIn.ts`.
- */
 import type { Scene } from 'three';
 import type { FinaleShow } from '../contracts';
-import { createStandInShow } from './standIn';
+import { createFinaleShow } from '../render/finale';
 
 export function createShow(scene: Scene): FinaleShow {
-  const show = createStandInShow();
+  // Attach even the hidden effects before core's compileAsync traverses the scene.
+  const show = createFinaleShow(scene);
   scene.add(show.root);
   return show;
 }

@@ -4,6 +4,9 @@ import type { GameDebug } from '../../src/core/game';
 import { advance } from '../../src/quests/engine';
 import type { StoryEvent } from '../../src/quests/types';
 import { newSave } from '../../src/state/save';
+import { createRandom } from '../../src/core/random';
+import { generateLightPuzzle } from '../../src/activities/light-graph';
+import { CAROUSEL } from '../../src/world/marketPlan';
 import { audioTargets, heard, watchAudio } from './audio';
 
 const test = base.extend<{ consoleIssues: string[] }>({
@@ -430,4 +433,198 @@ test('three returns to the menu and fresh starts keep renderer memory stable', a
     await expect(menu(page)).toBeHidden();
     expect(await counts()).toEqual(initial);
   }
+});
+
+async function enterMarket(page: Page, at: Vec3) {
+  const save = newSave();
+  save.quests = advance(save, { on: 'talk', npc: 'mayor' }).story!;
+  save.position = at;
+  await page.addInitScript((data) => {
+    if (!localStorage.getItem('frostlight.save')) localStorage.setItem('frostlight.save', JSON.stringify(data));
+  }, save);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
+  await continueMarket(page);
+}
+
+async function continueMarket(page: Page) {
+  await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 45_000 });
+  await expect(menu(page)).toBeHidden();
+  await expect.poll(async () => (await motion(page)).grounded, { timeout: 20_000 }).toBe(true);
+}
+
+async function marketWaypoint(page: Page, at: Vec3, heading: number) {
+  await page.evaluate(({ at, heading }) => window.__frost!.teleport(at, heading), { at, heading });
+}
+
+async function marketTalk(page: Page, name: string) {
+  const card = await talkTo(page, name);
+  for (let i = 0; i < 2; i++) {
+    await expect(card.locator('.fl-talk-more')).toHaveClass(/is-ready/);
+    await page.keyboard.press('e');
+  }
+  await expect(card).toBeHidden();
+}
+
+async function useMarketPrompt(page: Page, title: string) {
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await page.keyboard.press('e');
+  // The key edge is consumed by the running game, before the next key or pause.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+async function runMarketLeg(page: Page, x: number, z: number) {
+  const at = await position(page);
+  // Set just the heading for this leg. The keyboard covers the whole distance.
+  await marketWaypoint(page, at, Math.atan2(x - at[0], z - at[2]));
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('w');
+  try {
+    await page.waitForFunction(([x, z]) => {
+      const [px, , pz] = window.__frost!.playerPosition();
+      return Math.hypot(px - x, pz - z) < 0.6;
+    }, [x, z], { timeout: 14_000, polling: 'raf' });
+  } finally {
+    await page.keyboard.up('w');
+    await page.keyboard.up('Shift');
+  }
+}
+
+const marketQuest = (page: Page, id: 'market' | 'snowballs') =>
+  page.evaluate((id) => window.__frost!.save().quests[id], id);
+
+test('walks through the east arch, rides and saves safely from the carousel', async ({ page }) => {
+  test.setTimeout(110_000);
+  const entry: Vec3 = [CAROUSEL.x - CAROUSEL.base - 0.75, 0, CAROUSEL.z + 0.9];
+  await enterMarket(page, [28, 0, 0]);
+  // Continue faces north. Hold the sideways key to keep the direction east without auto-alignment.
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('d');
+  try {
+    await page.waitForFunction((x) => window.__frost!.playerPosition()[0] > x, entry[0] - 0.7,
+      { timeout: 20_000, polling: 'raf' });
+  } finally {
+    await page.keyboard.up('d');
+    await page.keyboard.up('Shift');
+  }
+  await useMarketPrompt(page, 'Ride the carousel');
+  await expect(page.getByText('Hop off the carousel')).toBeVisible();
+  const board = await position(page);
+  expect(board[1]).toBeGreaterThan(1.5);
+  await page.waitForFunction((p) => Math.hypot(window.__frost!.playerPosition()[0] - p[0],
+    window.__frost!.playerPosition()[2] - p[2]) > 0.6, board);
+  await page.mouse.move(400, 225);
+  await page.mouse.down();
+  await page.mouse.move(560, 260, { steps: 4 });
+  await page.mouse.up();
+  await useMarketPrompt(page, 'Hop off the carousel');
+  await expect.poll(async () => horizontalDistance(await position(page), entry)).toBeLessThan(0.8);
+  await useMarketPrompt(page, 'Ride the carousel');
+  await expect(page.getByText('Hop off the carousel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  expect(horizontalDistance(await page.evaluate(() => window.__frost!.save().position), entry)).toBeLessThan(0.8);
+  await page.reload({ waitUntil: 'commit' });
+  await continueMarket(page);
+  expect(horizontalDistance(await position(page), entry)).toBeLessThan(0.8);
+  await expect(page.getByText('Ride the carousel', { exact: true })).toBeVisible();
+  for (const [x, z] of [[70.45, 5.15], [75.4, 7.2], [80.35, 5.15], [82.4, 0.2], [80.35, -4.75],
+    [75.4, -6.8], [70.45, -4.75], [68.4, 0.2], [28, 0]]) await runMarketLeg(page, x, z);
+  // The house gaps at the east edge are closed by the snow-capped walls.
+  for (const z of [-3.4, 6.7]) {
+    await marketWaypoint(page, [95.3, 0, z], Math.PI / 2);
+    await page.keyboard.down('Shift');
+    await page.keyboard.down('w');
+    try {
+      await page.waitForFunction(() => window.__frost!.playerPosition()[0] > 97
+        && window.__frost!.playerMotion().speed < 0.1);
+      expect((await position(page))[0]).toBeLessThan(98);
+    } finally {
+      await page.keyboard.up('w');
+      await page.keyboard.up('Shift');
+    }
+  }
+});
+
+test('mends Bram’s real circuit, resumes a turned lantern and restores the market', async ({ page }) => {
+  test.setTimeout(110_000);
+  await enterMarket(page, [82, 0, -12.4]);
+  await marketTalk(page, 'Tinker Bram');
+  expect((await marketQuest(page, 'market')).step).toBe(1);
+  await marketWaypoint(page, [85.85, 0, -12.65], -Math.PI / 2);
+  await useMarketPrompt(page, 'Start the lantern circuit');
+  const layout = generateLightPuzzle(createRandom(1224)('market:lantern-grid'), [84.8, 0, -10.6]);
+  const turn = async (index: number, count: number) => {
+    const [x, y, z] = layout.nodes[index].position;
+    await marketWaypoint(page, [x, y, z + 0.85], Math.PI);
+    for (let i = 0; i < count; i++) await useMarketPrompt(page, 'Turn lantern');
+  };
+  await turn(1, 1);
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  const checkpoint = Object.keys((await marketQuest(page, 'market')).flags).find((key) => key.startsWith('mm3.v1.'));
+  expect(checkpoint).toContain(`mm3.v1.0${(layout.nodes[1].initialTurn + 1) % 4}`);
+  await page.reload({ waitUntil: 'commit' });
+  await continueMarket(page);
+  await expect(page.getByText('Turn lantern', { exact: true })).toBeVisible();
+  for (let i = 1; i <= 6; i++) {
+    const before = layout.nodes[i].initialTurn + Number(i === 1);
+    await turn(i, (4 - before % 4) % 4);
+  }
+  await expect.poll(async () => (await marketQuest(page, 'market')).step).toBe(2);
+  const lamp = () => page.evaluate(() => (window.__frost as GameDebug).lampIntensity(68.2, -8.4));
+  const frameLamp = () => page.evaluate(async () => {
+    window.__frost!.setCamera([68.2, 2.8, -6.4], [68.2, 2.5, -8.4]);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  await frameLamp();
+  expect(await lamp()).toBe(0);
+  await marketWaypoint(page, [82, 0, -12.4], Math.PI / 2);
+  await marketTalk(page, 'Tinker Bram');
+  await expect.poll(async () => (await marketQuest(page, 'market')).status).toBe('done');
+  await frameLamp();
+  expect(await lamp()).toBeLessThan(15);
+  await expect.poll(lamp, { timeout: 10_000 }).toBeGreaterThan(15);
+});
+
+test('throws at Juniper’s real targets, continues mid-range and claims the fragment', async ({ page }) => {
+  test.setTimeout(125_000);
+  await enterMarket(page, [83.05, 0, 9.4]);
+  await marketTalk(page, 'Juniper');
+  expect((await marketQuest(page, 'snowballs')).step).toBe(1);
+  await marketWaypoint(page, [84.5, 0, 13.2], Math.PI / 2);
+  await useMarketPrompt(page, 'Start the snowball range');
+  const throwAt = async (x: number, y: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(220);
+    await page.mouse.up();
+  };
+  await throwAt(330, 225);
+  await expect.poll(() => shots(page)).toMatchObject({ throws: 1, hits: 1, target: 'market.range.0.0' });
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  const checkpoint = Object.keys((await marketQuest(page, 'snowballs')).flags).find((key) => key.startsWith('mm3.v1.'));
+  expect(checkpoint).toMatch(/^mm3\.v1\.0-\d+-0-1000000$/);
+  await page.reload({ waitUntil: 'commit' });
+  await continueMarket(page);
+  await throwAt(469, 225);
+  await expect.poll(() => shots(page)).toMatchObject({ throws: 1, hits: 1, target: 'market.range.0.1' });
+  const progress = (done: number) => expect(page.locator('.fl-objective')).toContainText(
+    `Play three rounds at the snowball range (${done} of 3)`, { timeout: 20_000 });
+  await progress(1);
+  await page.waitForTimeout(1450);
+  await throwAt(375, 225);
+  await expect.poll(async () => (await shots(page)).target).toMatch(/^market\.range\.1\./);
+  await progress(2);
+  await page.waitForTimeout(4700);
+  for (const [index, x] of [288, 400, 503].entries()) {
+    await throwAt(x, 225);
+    await expect.poll(async () => (await shots(page)).target).toBe(`market.range.2.${index}`);
+  }
+  await expect.poll(async () => (await marketQuest(page, 'snowballs')).step).toBe(2);
+  expect(await page.evaluate(() => window.__frost!.save().unlocked)).toContain('market-champion-mittens');
+  await marketWaypoint(page, [83.05, 0, 9.4], Math.PI / 2);
+  await marketTalk(page, 'Juniper');
+  await expect.poll(async () => (await marketQuest(page, 'snowballs')).status).toBe('done');
 });

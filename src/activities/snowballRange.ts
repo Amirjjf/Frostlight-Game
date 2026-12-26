@@ -13,11 +13,14 @@ export interface RangeOptions {
   facing: number;
   thrower: Pick<SnowballThrowing, 'addTarget' | 'clear'>;
   idPrefix?: string;
+  inPosition?(): boolean;
 }
 
 export interface SnowballRange extends Activity {
   readonly score: number;
   readonly round: number;
+  startAt(checkpoint: string): void;
+  checkpoint(): string;
 }
 
 export function createSnowballRange(context: ActivityContext, options: RangeOptions): SnowballRange {
@@ -81,13 +84,14 @@ export function createSnowballRange(context: ActivityContext, options: RangeOpti
 
   function draw(reset = false) {
     const reduced = context.reducedMotion?.() ?? false;
+    const inPosition = options.inPosition?.() ?? true;
     for (let round = 0; round < pads.length; round++) {
       for (let index = 0; index < pads[round].length; index++) {
         const { data, root, face, prize, target, previous } = pads[round][index];
         const seen = rules.present(round, index);
         const hit = rules.hitTargets[round][index] !== 0;
         const wasActive = target.active;
-        target.active = seen && rules.shooting && !hit;
+        target.active = seen && rules.shooting && inPosition && !hit;
         root.visible = round === rules.round;
         if (!root.visible) continue;
         // The base and stand remain visible before a surprise target pops up.
@@ -128,19 +132,22 @@ export function createSnowballRange(context: ActivityContext, options: RangeOpti
     publish();
   }));
 
-  const reset = () => {
+  const reset = (checkpoint?: string) => {
     options.thrower.clear();
     rules.reset();
+    if (checkpoint) rules.restore(checkpoint);
     props.root.visible = true;
     draw(true);
   };
-  const start = () => run.begin(reset);
+  const start = () => run.begin(() => reset());
 
   return {
     get running() { return run.running; },
     get score() { return rules.score; },
     get round() { return rules.round + 1; },
     start, replay: start,
+    startAt(checkpoint) { run.begin(() => reset(checkpoint)); },
+    checkpoint: () => rules.checkpoint(),
     stop() {
       run.stop();
       props.root.visible = false;
@@ -149,7 +156,7 @@ export function createSnowballRange(context: ActivityContext, options: RangeOpti
     update(dt) {
       if (!run.playable || dt <= 0) return;
       const lastRound = rules.round;
-      rules.update(dt);
+      if (options.inPosition?.() ?? true) rules.update(dt);
       if (lastRound !== rules.round) options.thrower.clear();
       draw();
       publish();
