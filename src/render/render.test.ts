@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, LOD, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
+import { streetInstances } from './instances';
 import { CityLights, Lamp, selectLamps } from './lights';
 import { WinterMaterials } from './materials';
 import { presets } from './presets';
@@ -27,6 +28,46 @@ it('keeps instancing layouts separate while sharing the shader hooks and snow de
   }
   library.dispose();
   shape.dispose();
+});
+
+it('keeps tints and snow with their branches on turns, LOD changes and shadow refreshes', () => {
+  const root = new Group(), level = new LOD(), camera = new PerspectiveCamera(50, 1, 0.1, 50);
+  const shape = new PlaneGeometry(1, 1, 6, 6), material = new MeshStandardMaterial();
+  shape.computeBoundingSphere();
+  const pine = new InstancedMesh(shape, material, 2), snow = new InstancedMesh(shape, material, 2);
+  pine.castShadow = true;
+  snow.instanceMatrix = pine.instanceMatrix;
+  pine.setMatrixAt(0, new Matrix4().makeTranslation(0, 0, 5));
+  pine.setMatrixAt(1, new Matrix4().makeTranslation(0, 0, -5));
+  pine.setColorAt(0, new Color(1, 0, 0));
+  pine.setColorAt(1, new Color(0, 1, 0));
+  level.add(pine, snow);
+  root.add(level);
+  const street = streetInstances(root);
+  street.select(camera, false);
+  expect([pine.count, snow.count]).toEqual([1, 1]);
+  expect(pine.instanceColor!.getY(0)).toBe(1);
+  expect(snow.instanceMatrix.array[14]).toBe(-5);
+  street.restore();
+  street.select(camera, true);
+  expect([pine.count, snow.count]).toEqual([2, 2]);
+  street.restore();
+  camera.rotation.y = Math.PI;
+  street.select(camera, false);
+  expect(pine.instanceColor!.getX(0)).toBe(1);
+  expect(snow.instanceMatrix.array[14]).toBe(5);
+  street.restore();
+  pine.setMatrixAt(0, new Matrix4().makeTranslation(0, 0, -8));
+  pine.instanceMatrix.needsUpdate = true;
+  street.select(camera, false);
+  expect([pine.visible, snow.visible]).toEqual([false, false]);
+  street.restore();
+  street.dispose();
+  expect(level.autoUpdate && pine.visible && snow.visible).toBe(true);
+  pine.dispose();
+  snow.dispose();
+  shape.dispose();
+  material.dispose();
 });
 
 describe('district light waves', () => {

@@ -7,6 +7,7 @@ import { gameStore } from '../state';
 import { createFire, warmCasters } from './fire';
 import { CityLights } from './lights';
 import { groundLight } from './groundLight';
+import { streetInstances } from './instances';
 import { mountLookdev } from './lookdev';
 import { WinterMaterials } from './materials';
 import { createMoon } from './moon';
@@ -52,6 +53,13 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const study = scene === context.scene ? null : pipStudy({ ...context, scene }, params);
   const library = materials instanceof WinterMaterials ? materials : null;
   library?.separateInstances(scene);
+  // Both layers of snow use the expensive crystal and scattering shader.
+  // Let buildings, paving and actors fill depth first.
+  world.root.traverse(object => {
+    if (!(object instanceof Mesh) || object.renderOrder !== 0) return;
+    const name = object.material.name;
+    if (name?.startsWith('snow/') || name?.startsWith('snowPacked/')) object.renderOrder = 1;
+  });
   const director = lights instanceof CityLights ? lights : null;
   if (director) {
     library?.connect(director.waves, director.permanent);
@@ -62,6 +70,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const snow = createSnowfall(scene, context.random('snowfall'));
   const unmount = !study && params.has('lookdev') ? mountLookdev(context, world) : null;
   const ground = !study && director && library ? groundLight(scene, world, director, context.quality !== 'low') : null;
+  const street = study ? null : streetInstances(world.root);
   if (library && ground) {
     library.ground.value = ground.texture;
     library.bulbReflections.value = ground.reflections;
@@ -192,7 +201,12 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       moon.follow(study?.centre ?? focus);
       sky.draw(renderer);
       ground?.draw(renderer, camera, focus, current === presets.high || current === presets.ultra);
-      post.render(dt);
+      street?.select(camera, moon.updatingShadow);
+      try {
+        post.render(dt);
+      } finally {
+        street?.restore();
+      }
     },
     resize,
     setQuality(level) {
@@ -218,6 +232,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       sky.dispose();
       moon.dispose();
       ground?.dispose();
+      street?.dispose();
       library?.dispose();
     },
   };

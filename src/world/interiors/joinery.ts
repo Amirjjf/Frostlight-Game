@@ -95,10 +95,10 @@ export function shopCounter(r: Room, w: number, d: number): void {
   for (let i = 0; i <= bays; i++) bow(b, -w / 2 + 0.05 + i * pitch, h - 0.03, front + 0.062, 0.075, GOLD);
   const top = COUNTER_TOP;
   b.at({ x: -0.78, y: top, z: -0.02, ry: Math.PI - 0.32 }, () => till(b));
-  b.at({ x: 0.02, y: top, z: -0.02 }, () => wrapping(b, dice));
+  b.at({ x: -0.25, y: top, z: -0.02 }, () => wrapping(b, dice));
   // Bell for the hand of a customer.
   b.use('glass', GOLD);
-  b.at({ x: -0.42, y: top, z: 0.19 }, () => lathe(b, [[0.05, 0], [0.05, 0.008], [0.046, 0.02], [0.03, 0.045], [0.008, 0.055], [0.008, 0.064], [0, 0.068]], { segments: 22, crease: 9 }));
+  b.at({ x: 0.59, y: top, z: 0.19 }, () => lathe(b, [[0.05, 0], [0.05, 0.008], [0.046, 0.02], [0.03, 0.045], [0.008, 0.055], [0.008, 0.064], [0, 0.068]], { segments: 22, crease: 9 }));
 }
 
 /** Old brass till, 0.36 m wide, its keys towards +Z. */
