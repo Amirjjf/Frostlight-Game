@@ -8,7 +8,7 @@ import { createFire, warmCasters } from './fire';
 import { CityLights } from './lights';
 import { groundLight } from './groundLight';
 import { streetInstances } from './instances';
-import { mountLookdev } from './lookdev';
+import { finaleStudy, mountLookdev } from './lookdev';
 import { WinterMaterials } from './materials';
 import { createMoon } from './moon';
 import { createPost } from './post';
@@ -18,6 +18,7 @@ import { districts } from './restoration';
 import { createSky } from './sky';
 import { createSnowfall } from './snowfall';
 import { warmCity } from './warmCity';
+import { finaleLight } from './finale';
 
 export function createRenderer(canvas: HTMLCanvasElement, quality: QualityLevel): WebGLRenderer {
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -68,7 +69,9 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   const moon = createMoon(scene, library?.environment);
   const sky = createSky(scene, context.random('night-sky'));
   const snow = createSnowfall(scene, context.random('snowfall'));
-  const unmount = !study && params.has('lookdev') ? mountLookdev(context, world) : null;
+  const starlight = finaleLight(scene);
+  const preview = params.get('lookdev') === 'finale' ? finaleStudy(context, params) : null;
+  const unmount = !study && !preview && params.has('lookdev') ? mountLookdev(context, world) : null;
   const ground = !study && director && library ? groundLight(scene, world, director, context.quality !== 'low') : null;
   const street = study ? null : streetInstances(world.root);
   if (library && ground) {
@@ -174,13 +177,14 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     },
     update(dt, time) {
       study?.update(dt, time);
+      preview?.update(dt, time);
       timeNow = time;
       library?.update(time, !study);
       if (room) return;
       library?.trail.update(dt, player, world);
       let sum = 0;
       for (let i = 0; i < districts.length; i++) sum += lights.getRestoration(districts[i]);
-      sky.update(time, sum / districts.length);
+      sky.update(time, sum / districts.length + starlight.aurora * 2.4);
       snow.update(time);
     },
     render(dt) {
@@ -192,6 +196,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
         post.render(dt);
         return;
       }
+      preview?.aim();
       if (study) study.aim();
       else director?.place(dt);
       // Follow the player in play and the actual subject in remote views.
@@ -224,6 +229,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       for (const fire of fires.values()) fire.dispose();
       releaseCasters?.();
       unmount?.();
+      preview?.dispose();
       study?.dispose();
       if (director) director.deferred = false;
       post.dispose();
