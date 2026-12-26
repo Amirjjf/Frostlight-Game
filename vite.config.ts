@@ -51,5 +51,6 @@ export default defineConfig({
   // Worker worktrees live in .worktrees/ and use the main directory's node_modules two levels up.
   server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../../node_modules'] } },
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
-  test: { include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'], exclude: ['.worktrees/**', 'node_modules/**'] },
+  // A test process needs almost 1 GB, and up to four workers test at the same time on a computer with 16 GB.
+  test: { maxWorkers: 2, include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'], exclude: ['.worktrees/**', 'node_modules/**'] },
 });
