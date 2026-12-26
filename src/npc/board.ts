@@ -10,7 +10,7 @@ export type Item =
   | 'pretzel' | 'horse' | 'cane' | 'scarf' | 'candle';
 
 /** How the arms are held. Null leaves them to the character's own gestures. */
-export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free';
+export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free' | 'aim' | 'embraceR' | 'embraceL';
 
 export const POSE_FOR: Record<Item, Pose> = {
   tray: 'carry', loaf: 'cradle', mug: 'cup', cone: 'cup', parcel: 'carry', bauble: 'offer', shovel: 'shovel', pole: 'pole',

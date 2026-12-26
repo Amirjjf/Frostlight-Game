@@ -1,8 +1,10 @@
 /** Going in and out among the real streets and the real room: what is drawn, where everyone is, and the camera. */
 import { Group, Mesh, PointLight, Vector3 } from 'three';
-import { afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { GameEvents, InteriorBuild, Interactable, Vec3, WorldBuild } from '../contracts';
+import { acrossDoor } from '../core/doors';
 import { createInteractions } from '../core/interactions';
+import type { HingedDoor } from '../world/parts/door';
 import { createNpcs } from '../npc';
 import { dialogue } from '../npc/dialogue';
 import { roster } from '../npc/roster';
@@ -10,6 +12,9 @@ import { buildStreet, createContext, createStandingPip } from '../npc/testStreet
 import { CameraOrbit, FollowCamera } from '../player/camera';
 import { LINES } from '../quests/lines';
 import { gameStore } from '../state';
+
+// The whole town lives in these tests, which takes longer than the usual limit on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 import { createPlaces, keepInside, LEAVE_PROMPT, MELT_HINT } from './index';
 import { placeView } from './view';
 
@@ -18,7 +23,7 @@ let bakery: InteriorBuild;
 beforeAll(async () => {
   world = await buildStreet();
   bakery = world.interiors.get('bakery')!;
-}, 30_000);
+}, 90_000);
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -127,6 +132,8 @@ describe('the door of the bakery', () => {
 
     expect([world.root.visible, bakery.root.visible, pipRoot.visible, lamp.visible]).toEqual([false, true, true, true]);
     expect([snow.visible, asleep.visible]).toEqual([false, false]);
+    // Crumble was out in the street, and follows Pip in.
+    game.run(14);
     // Only the host is drawn, at their place.
     const drawn = snowfolk(scene).filter((body) => body.visible);
     expect(drawn).toHaveLength(1);
@@ -155,19 +162,22 @@ describe('the door of the bakery', () => {
     expect([world.root.visible, bakery.root.visible, snow.visible, asleep.visible]).toEqual([true, false, true, false]);
     expect(snowfolk(scene).every((body) => body.visible)).toBe(true);
     expect(places.savedPosition()).toBeNull();
-    // The baker stays in while Pip is at the door, and is back at work once Pip has walked off without looking.
+    // The baker is still at home as far as the street knows, and waits round the corner while Pip is in the doorway.
     const away = () => Math.hypot(roster.get('baker')!.x, roster.get('baker')!.z - 90);
     expect(away()).toBeGreaterThan(100);
+    const shop = world.doors!.get('row-door-bakery') as HingedDoor;
+    player.teleport([shop.position[0] + Math.sin(shop.facing) * 0.8, 0, shop.position[2] + Math.cos(shop.facing) * 0.8], 0);
+    game.run(10);
+    expect(shop.lamp.intensity).toBe(0);
+    const waiting = roster.get('baker')!;
+    expect(Math.abs(acrossDoor(shop, waiting.x, waiting.z))).toBeGreaterThan(1);
     player.teleport([0, 0, 70], 0);
     game.rig.snap();
-    game.run(0.2);
-    expect(away()).toBeGreaterThan(100);
-    player.teleport([0, 0, 70], Math.PI);
-    game.rig.snap();
-    game.run(0.2);
+    game.run(14);
     expect(away()).toBeLessThan(8);
     expect(snowfolk(scene).every((body) => body.visible)).toBe(true);
-  });
+    // Half a minute of play, to watch the baker wait and come out: more than the usual five seconds on a busy machine.
+  }, 20_000);
 
   test('a fade dropped half way leaves Pip outside and free', async () => {
     const game = await home();

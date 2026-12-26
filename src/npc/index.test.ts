@@ -12,10 +12,13 @@ import { roster } from './roster';
 import { createObstacles } from './steering';
 import { buildStreet, createContext, createStandingPip, noInteractions } from './testStreet';
 
+// The whole town is made and lived in here, which takes longer than the usual limit on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 let world: WorldBuild;
 beforeAll(async () => {
   world = await buildStreet();
-}, 30_000);
+}, 90_000);
 
 afterEach(() => {
   dialogue.abandon();
@@ -127,8 +130,8 @@ test('as the light spreads over the square, the later neighbours walk in to thei
   const { scene, camera, npcs, physics, restoration } = await street();
   camera.position.set(0, 2, 30);
   npcs.update(1 / 20, 0);
-  // Thirty-eight from the first evening, one of them behind her door waiting for a knock.
-  expect(bodies(scene)).toBe(37);
+  // Forty-five from the first evening, one of them behind her door waiting for a knock.
+  expect(bodies(scene)).toBe(44);
   // Out of reach until then.
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
 
@@ -174,12 +177,12 @@ test('a lit square that is simply loaded has everyone in place at once, and a ne
   restoration.square = 1;
   // Frozen time, as for screenshots.
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(39);
+  expect(bodies(scene)).toBe(46);
   for (const [i, gap] of fromHome().entries()) expect(gap, LATER[i]).toBeLessThan(0.05);
 
   restoration.square = 0.3;
   npcs.update(0, 0);
-  expect(bodies(scene)).toBe(37);
+  expect(bodies(scene)).toBe(44);
   for (const id of LATER) expect(where(id).z, id).toBeLessThan(-500);
   npcs.dispose();
   expect(roster.size).toBe(0);
@@ -238,6 +241,52 @@ test('a snowball reaches the one it hit, and leaves an open conversation alone',
   npcs.dispose();
   events.emit('snowball:hit', { target: 'baker', position: [0, 0, 0] });
   expect(hits).toEqual(['baker', 'baker']);
+  physics.dispose();
+});
+
+const from = ([x, , z]: readonly [number, number, number]) => Math.hypot(where('baker').x - x, where('baker').z - z);
+const run = (npcs: { update(dt: number, time: number): void }, seconds: number) => {
+  for (let i = 0; i < seconds * 20; i++) npcs.update(1 / 20, i / 20);
+};
+
+test('a baker out in the street follows Pip into the bakery by the door, and goes back out by the shop door', async () => {
+  const { scene, npcs, physics, player } = await street();
+  const room = world.interiors.get('bakery')!;
+  run(npcs, 0.5);
+  player.teleport(room.entry, room.entryFacing);
+  npcs.setInterior(room);
+  // Not in the room yet: out of reach of ears and prompts.
+  run(npcs, 2);
+  expect(where('baker').z).toBeLessThan(-500);
+  run(npcs, 1);
+  expect(from(room.exit)).toBeLessThan(1.2);
+  run(npcs, 11);
+  expect(from(room.host.position)).toBeLessThan(0.05);
+  expect(scene.children.filter((child) => child.name === 'Snowfolk' && child.visible)).toHaveLength(1);
+
+  player.teleport([40, 0, 40]);
+  npcs.setInterior(null);
+  npcs.update(1 / 20, 0);
+  expect(where('baker').z).toBeLessThan(-500);
+  run(npcs, 9);
+  expect(from(world.spots.get('row-door-bakery')!.position)).toBeLessThan(3.5);
+  npcs.dispose();
+  physics.dispose();
+});
+
+test('a baker indoors is at the counter at once, and so is one in a frozen picture', async () => {
+  const { npcs, physics } = await street();
+  const room = world.interiors.get('bakery')!;
+  // Frozen time, with the baker out in the street.
+  npcs.setInterior(room);
+  npcs.update(0, 12);
+  expect(from(room.host.position)).toBeLessThan(0.05);
+  npcs.setInterior(null);
+  // Six seconds after Pip leaves, the baker is still behind the shop door.
+  run(npcs, 1);
+  npcs.setInterior(room);
+  expect(from(room.host.position)).toBeLessThan(0.05);
+  npcs.dispose();
   physics.dispose();
 });
 

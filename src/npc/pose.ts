@@ -77,6 +77,17 @@ function reach(out: Vector3, pose: Pose, side: 1 | -1, t: number, full: boolean)
     case 'hold':
       out.set(-0.27, 0.22, 0.34);
       return !right;
+    case 'aim':
+      // One mitten held up at something high.
+      out.set(0.34, 0.5 + 0.015 * Math.sin(t * 3), 0.24);
+      return right;
+    case 'embraceR':
+      // Round the back of whoever stands at that side; the other arm is left to itself.
+      out.set(0.6, 0.2, -0.08);
+      return right;
+    case 'embraceL':
+      out.set(-0.6, 0.2, -0.08);
+      return !right;
     case 'free':
       return false;
   }
