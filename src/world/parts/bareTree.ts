@@ -6,8 +6,11 @@ import { snowMound } from '../kit/snow';
 import type { LightMix } from '../palette';
 import type { Site } from '../site';
 
-/** Tree without leaves, wound with lights from its foot to the finest twig. `height` in metres. */
-export function bareTree(site: Site, x: number, z: number, height: number, mix: LightMix, seed: number): void {
+/**
+ * Tree without leaves, wound with lights from its foot to the finest twig. `height` in metres. Without a `mix` snow lies on its
+ * boughs instead, and `hooks` collects the places below them where something can hang.
+ */
+export function bareTree(site: Site, x: number, z: number, height: number, mix: LightMix | null, seed: number, hooks?: Vec3[]): void {
   const { b } = site;
   let lights = 0;
   const grow = (from: Vec3, heading: Vec3, length: number, radius: number, depth: number, dice: Dice) => {
@@ -22,7 +25,15 @@ export function bareTree(site: Site, x: number, z: number, height: number, mix: 
     b.only(depth < 3 ? CLOSE | FAR : CLOSE, () => tube(b, path, (t) => radius + (thin - radius) * t, depth === 0 ? 9 : depth < 3 ? 5 : 3));
     // Turns of the string lie close together on every branch, whatever its thickness.
     const step = depth === 0 ? 0.02 : depth === 1 ? 0.034 : depth === 2 ? 0.055 : 0.085;
-    for (let s = dice.next() * step; s < length; s += step, lights++) {
+    const start = dice.next() * step;
+    if (!mix) {
+      if (depth > 0 && depth < 4) {
+        const up = radius * 0.55;
+        b.use('snow');
+        b.only(depth < 3 ? CLOSE | FAR : CLOSE, () => tube(b, path.map(([px, py, pz]): Vec3 => [px, py + up, pz]), (t) => (radius + (thin - radius) * t) * 0.86 * (1 - 0.5 * t) + 0.006, 5));
+      }
+      if (hooks && (depth === 2 || depth === 3)) hooks.push(b.toWorld(end[0], end[1] - thin, end[2]));
+    } else for (let s = start; s < length; s += step, lights++) {
       const f = (s / length) * (path.length - 1), k = Math.min(path.length - 2, Math.floor(f)), t = f - k, p = path[k], q = path[k + 1];
       const r = radius + (thin - radius) * (s / length) + 0.012, a = lights * 0.9;
       site.spark(p[0] + (q[0] - p[0]) * t + Math.sin(a) * r, p[1] + (q[1] - p[1]) * t + (depth ? Math.cos(a) * r * 0.7 : 0), p[2] + (q[2] - p[2]) * t + Math.cos(a) * r, mix[lights % mix.length], 0.013 + height * 0.0011, { awake: 0.6 });

@@ -41,7 +41,12 @@ export interface RoofSpec {
   obstacles?: readonly { x: number; z: number; r: number; h: number; warm?: boolean }[];
   /** Small roof windows, by side and place. */
   skylights?: number;
+  /** The snow still lies down to the eaves everywhere. */
+  whole?: boolean;
 }
+
+/** Gabled windows that stand on the eaves like little houses: size, how far they lean out, height above the eaves, and wall below the sill. */
+export const GABLET = { w: 1.5, h: 1.3, out: 0.42, y: 0.2, sill: 0.32 } as const;
 
 /** Roof window: distance from the ridge along the slope, place along the ridge. */
 interface Skylight {
@@ -158,7 +163,7 @@ class Cover {
     const { spec, slope, zFront, zBack } = shape;
     const { seed, obstacles = [] } = spec;
     const lack = (side: number) => Math.max(0, 0.54 - Math.max(...steps(zBack + 0.8, zFront - 0.8, 0.4).map((z) => bayAt(z, side, seed))));
-    this.bias = [lack(-1), lack(1)];
+    this.bias = spec.whole ? [-1, -1] : [lack(-1), lack(1)];
     for (let i = 0; i < 14 && this.skylights.length < (spec.skylights ?? 0); i++) {
       const side = noise2(i * 3.7, seed, 24) < 0.5 ? -1 : 1;
       const d = slope * (0.36 + 0.2 * noise2(i * 5.1, seed, 25)), z = lerp(zBack + 1.3, zFront - 1.5, noise2(i * 7.3, seed, 26));
@@ -535,13 +540,13 @@ export function chimney(site: Site, x: number, y: number, z: number, height: num
 }
 
 /** Small house-shaped window on a slope. Origin at its sill, facing +Z, body running back along -Z. */
-export function dormer(site: Site, w: number, h: number, back: number, o: { wall: string; frame: string; roof: string; trim: string; variant: number; detail: number; seed: number }): void {
+export function dormer(site: Site, w: number, h: number, back: number, o: { wall: string; frame: string; roof: string; trim: string; variant: number; detail: number; seed: number; sill?: number }): void {
   const { b } = site;
-  const a = w / 2 + 0.16;
+  const a = w / 2 + 0.16, sill = o.sill ?? 0.8, foot = Math.min(0.5, sill);
   b.use('plaster', o.wall);
-  box(b, 0, h / 2 - 0.35, -back / 2, a * 2, h + 0.9, back, 0.02);
+  box(b, 0, (h + 0.1 - sill) / 2, -back / 2, a * 2, h + 0.1 + sill, back, 0.02);
   b.use('timber', o.trim);
-  for (const side of [-1, 1]) box(b, side * (a - 0.05), h / 2 - 0.2, 0.01, 0.13, h + 0.6, 0.1, 0.02);
+  for (const side of [-1, 1]) box(b, side * (a - 0.05), (h + 0.1 - foot) / 2, 0.01, 0.13, h + 0.1 + foot, 0.1, 0.02);
   box(b, 0, h + 0.05, 0.015, a * 2 + 0.08, 0.13, 0.12, 0.02);
   b.at({ y: 0.02 }, () => windowUnit(site, { w: w - 0.05, h: h - 0.06, variant: o.variant, frame: o.frame, wall: o.wall, applied: true, surround: 'none', plain: o.detail < 0.5, panes: o.detail >= 1 ? 1 : 0 }));
   const shape = new RoofShape({ kind: 'gable', half: a, front: 0, back: -back, pitch: 1.05, over: 0.2, frontOver: 0.24, color: o.roof, trim: o.trim, detail: 0.5, seed: o.seed, snow: 0.17 });

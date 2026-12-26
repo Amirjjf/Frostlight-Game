@@ -5,6 +5,7 @@ import { fbm2, lerp, noise2, smoothstep, steps } from '../kit/math';
 import { surface } from '../kit/shapes';
 import { cushionModel, SNOW } from '../kit/snow';
 import { ALLEY, COURT, STREET, streetDistance, streetX, WALKS } from '../layout';
+import { doorOf, gateOf, LANE, LANE_FIELD, LANE_HOMES, laneRise } from '../lanePlan';
 import { BRANCHES, CAROUSEL, FIELD, WAY } from '../marketPlan';
 import type { Site } from '../site';
 import { ground, groundHeight, SETT_TOP, survey } from '../terrain';
@@ -41,7 +42,7 @@ class Sheet {
     private readonly rows: number,
     private readonly step: number,
     at: (i: number, j: number, point: [number, number]) => void,
-    drop: number | ((x: number) => number) = 0,
+    drop: number | ((x: number, z: number) => number) = 0,
     /** Tone of bare places in the distance, where the renderer lets the single stones sink into the slush. */
     private readonly worn: readonly [number, number, number] = WET,
   ) {
@@ -58,7 +59,7 @@ class Sheet {
         survey(x, z, out);
         this.xs[k] = x;
         this.zs[k] = z;
-        const low = typeof drop === 'number' ? drop : drop(x);
+        const low = typeof drop === 'number' ? drop : drop(x, z);
         this.packed[k] = out.packed - low;
         this.loose[k] = out.loose - low;
         this.bare[k] = out.bare;
@@ -237,7 +238,7 @@ function sett(site: Site, x: number, z: number, w: number, d: number, turn: numb
   const kind = Math.floor(v * 977) % 3;
   const model = (corners: number, rings: number) => assembly.model(`sett-${kind}-${corners}`, () => settModel(kind, corners, rings));
   const name = `sett-${district}-${kind}`;
-  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: district === 'market' ? 19 : 36, model: model(6, 1) }], { grounded: true }));
+  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: district === 'market' || district === 'lane' ? 19 : 36, model: model(6, 1) }], { grounded: true }));
   const tilt = (n: number) => (noise2(x * 21, z * 21, 98 + n) - 0.5) * 0.09;
   lean.setFromEuler(euler.set(tilt(0), turn + (v > 0.5 ? Math.PI : 0), tilt(1), 'YXZ'));
   set.addMatrix(new Matrix4().compose(place.set(x, top - drop, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);
@@ -364,6 +365,41 @@ export function marketGround(site: Site): void {
       sett(site, x, z, width, 0.14 + v * 0.014, a + (v - 0.5) * 0.16, v);
     });
   }
+}
+
+/** Lantern Lane in twelve tiles, on the slope of its hill. Below the arch it slips under the edge of the plaza. */
+export function laneGround(site: Site): void {
+  const { x0, x1, z0, z1 } = LANE_FIELD, across = 4, down = 3, lines = 108;
+  const low = (x: number, z: number) => (x > -35.5 ? COURT_DROP : 0) - laneRise(x, z);
+  const sheet = new Sheet(across * lines + 1, down * lines + 1, 2, (i, j, point) => {
+    point[0] = x0 + ((x1 - x0) * i) / (across * lines);
+    point[1] = z1 + ((z0 - z1) * j) / (down * lines);
+  }, low, linearRgb('#80767c'));
+  for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) sheet.tile(site.chunk(`lane-${i}${j}-ground`, GROUND_REACH).b, i * lines, (i + 1) * lines, j * lines, (j + 1) * lines);
+  if (site.detail < 0.5) return;
+  const pave = (points: readonly (readonly [number, number])[], half: number, seed: number) => {
+    const turnOf = (k: number) => { const p = points[Math.max(0, k - 1)], q = points[Math.min(points.length - 1, k + 1)]; return Math.atan2(q[0] - p[0], q[1] - p[1]); };
+    let row = seed, next = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [px, pz] = points[i - 1], l = Math.hypot(points[i][0] - px, points[i][1] - pz), dx = (points[i][0] - px) / l, dz = (points[i][1] - pz) / l;
+      // The shorter way round, because the lane turns through south.
+      const from = turnOf(i - 1), turn = ((turnOf(i) - from + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      for (; next < l; next += 0.152, row++) {
+        const a = from + (turn * next) / l, nx = Math.cos(a), nz = -Math.sin(a), cx = px + dx * next, cz = pz + dz * next;
+        if (cx > -34.4) continue;
+        course(-half, half, row, (side, width, v) => {
+          const x = cx + nx * side, z = cz + nz * side;
+          sett(site, x, z, width, 0.136 + v * 0.014, a + (v - 0.5) * 0.16, v, low(x, z));
+        });
+      }
+      next -= l;
+    }
+  };
+  pave(LANE.map(([x, z]) => [x, z] as const), 1.95, 6000);
+  LANE_HOMES.forEach((lot, i) => {
+    const gate = gateOf(lot), door = doorOf(lot, 1), l = Math.hypot(door[0] - gate.x, door[1] - gate.z);
+    pave([[gate.x - ((door[0] - gate.x) / l) * 0.9, gate.z - ((door[1] - gate.z) / l) * 0.9], door], 0.7, 7000 + i * 200);
+  });
 }
 
 /** Quiet snow beyond the streets, drawn coarsely and kept just below the detailed patches. */

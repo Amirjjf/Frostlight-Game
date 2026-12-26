@@ -1,5 +1,6 @@
 import { clamp, fbm2, lerp, noise2, smoothstep, steps } from './kit/math';
-import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, MARKET_CLEARED, streetX, WALKS, wallDistance } from './layout';
+import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, LANE_CLEARED, MARKET_CLEARED, streetX, WALKS, wallDistance } from './layout';
+import { doorOf, gardenAt, gateOf, inLane, LANE, LANE_FIELD, LANE_HALF, LANE_HOMES, laneRise, laneWalk, YARD } from './lanePlan';
 import { BRANCHES, CAROUSEL, FIELD, inField, levelled, marketWalk, SWEPT, WAY } from './marketPlan';
 import { Traces } from './traces';
 
@@ -153,6 +154,7 @@ export function survey(x: number, z: number, out: Ground): Ground {
   // Nobody sees the ground deep inside a house.
   if (wall < -0.5) return out;
   if (inField(x, z)) return market(x, z, wall, out);
+  if (inLane(x, z)) return lane(x, z, wall, out);
 
   // ---- how the snow is worn
   let bare = 0, hollow = 0, berm = 0, walk = 0;
@@ -248,6 +250,48 @@ function market(x: number, z: number, wall: number, out: Ground): Ground {
   return layers(x, z, packed, loose, bare, out);
 }
 
+/** Ways from the gates of the lane to the doors, as start, direction and length. */
+const GARDEN_WAYS = LANE_HOMES.map((lot) => {
+  const gate = gateOf(lot), [x, z] = doorOf(lot, 1.1), dx = x - gate.x, dz = z - gate.z, length = Math.hypot(dx, dz);
+  return { x: gate.x, z: gate.z, dx: dx / length, dz: dz / length, length };
+});
+
+/** Distance from the edge of the nearest way to a door, negative on it. */
+function gardenWay(x: number, z: number): number {
+  let best = 9;
+  for (let i = 0; i < GARDEN_WAYS.length; i++) {
+    const w = GARDEN_WAYS[i], px = x - w.x, pz = z - w.z, t = clamp(px * w.dx + pz * w.dz, -1.2, w.length);
+    best = Math.min(best, Math.hypot(px - w.dx * t, pz - w.dz * t) - 0.55);
+  }
+  return best;
+}
+
+/**
+ * Lantern Lane: a trodden way with two ruts, worn through to the stones here and there, and deep quiet snow in the gardens.
+ * All heights count from `laneRise`.
+ */
+function lane(x: number, z: number, wall: number, out: Ground): Ground {
+  const edge = laneWalk(x, z), door = gardenWay(x, z);
+  const d = Math.min(edge < 1.8 ? edge + (fbm2(x * 0.7, z * 0.7, 291) - 0.46) * 0.6 : edge, door + (noise2(x * 1.6, z * 1.6, 292) - 0.5) * 0.3);
+  const way = smoothstep(0.05, -0.8, d), clearing = wall < 3.5 ? uncleared(x, z, LANE_CLEARED) : 1;
+  // The runners of the sledges have cut two ruts into it, which wander a little.
+  const side = edge + LANE_HALF, off = Math.abs(side - 0.68 - (noise2(x * 0.35, z * 0.35, 293) - 0.5) * 0.3);
+  const rut = edge < 0.4 ? smoothstep(0.27, 0.07, off) : 0, berm = edge < 0.4 ? smoothstep(0.2, 0.32, off) * smoothstep(0.62, 0.36, off) : 0;
+  // Stones show in a few large islands: where the lane begins, and before the gates.
+  const invite = 0.13 * smoothstep(-51, -45, x) + 0.17 * smoothstep(0.35, -0.3, door) + 0.05 * rut;
+  const bare = smoothstep(0.57, 0.63, patchiness(x, z, 265) + invite - 0.02) * smoothstep(0.05, -0.35, d);
+  const lumps = lumpy(x, z), packed = lerp(Math.max(0.115 + lumps * (1 - way * 0.7) - way * 0.012 - rut * 0.1 + berm * 0.026, 0.001), SLUSH + lumps * 0.12, bare);
+  // Long soft waves beside it, thrown up along the edge by shovels, and deeper in the gardens.
+  const { share, depth } = gardenAt(x, z), garden = share * smoothstep(0.1, 1, depth);
+  const wave = 0.1 + 0.09 * fbm2(x * 0.26, z * 0.26, 266) + 0.025 * noise2(x * 0.9, z * 0.9, 297) + garden * 0.07;
+  const ridge = smoothstep(-0.2, 0.4, d) * smoothstep(1.4, 0.45, d) * (0.03 + 0.1 * noise2(x * 0.65, z * 0.65, 270)) * (1 - share * 0.7);
+  let loose = lerp(-0.05, wave, smoothstep(-0.45, 0.6, d)) + ridge;
+  loose = Math.max(loose, bank(x, z, wall) * clearing) * (0.12 + 0.88 * clearing);
+  const rim = Math.min(x - LANE_FIELD.x0, z - LANE_FIELD.z0, LANE_FIELD.z1 - z);
+  if (rim < 3) loose = Math.max(loose, (0.16 + 0.3 * fbm2(x * 0.4, z * 0.4, 271)) * smoothstep(3, 0.5, rim));
+  return layers(x, z, packed, loose, bare, out);
+}
+
 /** Fields between the walks, their shovelled ridges, and the round bed of the Great Tree. */
 function plaza(x: number, z: number, r: number, d: number, under: number): number {
   const field = 0.07 + 0.1 * fbm2(x * 0.3, z * 0.3, 66) + 0.03 * noise2(x * 1.1, z * 1.1, 97);
@@ -303,25 +347,34 @@ function tracks(): Traces {
     WAY.map(([x, z], i) => [x, z + 0.5 * Math.sin(i * 1.3)] as const), [[49, 0.4], [51.4, -1.6], [54, -3.6]], [[49.6, 1.4], [51.4, 3], [52.6, 4.2]], [[57, 0.2], [57.6, -2.8], [58.4, -4.8]], [[57.4, 1.6], [57.8, 4], [58.4, 5.2]],
     steps(-160, 170, 6).map((deg) => [CAROUSEL.x + Math.sin((deg * Math.PI) / 180) * 7.2, CAROUSEL.z + Math.cos((deg * Math.PI) / 180) * 7.2] as const), BRANCHES[0], BRANCHES[1],
     [[64.4, 0.8], [63.4, 3.6], [64, 7]], [[64.4, -1.6], [63.6, -4.6], [64.2, -7]],
+    // Lantern Lane: up and down, and from the letter box to the post office.
+    LANE.map(([x, z], i) => [x, z + 0.35 + 0.35 * Math.sin(i * 1.7)] as const), LANE.slice(3, 16).map(([x, z], i) => [x, z - 0.6 + 0.3 * Math.sin(i * 1.1)] as const),
+    [[-47.4, -1.2], [-49.8, -2.6], [-52.0, -2.4], [-53.6, -3.4]],
   ];
   for (const way of ways) traces.waddle(way);
   traces.sled(steps(0, 1, 0.03).map((t) => [16.4 - 9 * t, 21.2 - 6.6 * t + Math.sin(t * 5) * 1.1]));
   traces.sled(steps(0, 1, 0.03).map((t) => [-16.9 - 5.6 * t, 17.6 - 9.4 * t + Math.sin(t * 6) * 0.7]));
   traces.sled(steps(0, 1, 0.03).map((t) => [24.4 - 3.4 * t + Math.sin(t * 5) * 0.8, 5.4 - 12 * t]));
+  // The sledge with the lost parcel came up the lane from the post office and slid off into the yard.
+  // Another one went all the way up, beside the ruts.
+  traces.sled(LANE.slice(1).map(([x, z], i) => [x + (i > 11 ? 0.9 : 0), z + (i > 11 ? 0.3 : 1.15) + 0.2 * Math.sin(i * 1.4)] as const));
+  traces.sled([[-50.6, -1.6], [-54, -2.2], [-58, -3.3], [-61.6, -4.3], [-64, -4.9], ...YARD]);
   return traces;
 }
 
 /** Outside the walkable city the ground is a soft snow field. */
 const field = (x: number, z: number) => 0.05 + 0.25 * fbm2(x * 0.08, z * 0.08, 69);
 
-const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || inField(x, z) || (inRow(z) && Math.abs(x - streetX(z)) < 9) || inCourt(x, z);
+const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || inField(x, z) || inLane(x, z) || (inRow(z) && Math.abs(x - streetX(z)) < 9) || inCourt(x, z);
 
 const here = ground();
 
 export function groundHeight(x: number, z: number): number {
-  if (!onStreets(x, z)) return field(x, z);
+  // The hill of Lantern Lane runs out softly into the fields around it.
+  const hill = x < -40.5 ? laneRise(x, z) : 0;
+  if (!onStreets(x, z)) return field(x, z) + hill * smoothstep(-54, -42, z) * smoothstep(40, 26, z);
   survey(x, z, here);
-  return Math.max(here.packed, here.loose, SETT_TOP);
+  return Math.max(here.packed, here.loose, SETT_TOP) + hill;
 }
 
 export function groundKind(x: number, z: number): 'snow' | 'cobble' {

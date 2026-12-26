@@ -13,8 +13,9 @@ import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOT
 import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
+import { raiseLane, requestLane } from './lane';
 import { raiseMarket, requestMarket } from './market';
-import { AfterSight, Sight, Upload } from './sight';
+import { AfterSight, EAST_ARCH, Sight, Upload, WEST_ARCH } from './sight';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
@@ -28,7 +29,7 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
-  const market = await requestMarket(detail);
+  const [market, lane] = await Promise.all([requestMarket(detail), requestLane(detail)]);
   const site = (district: 'row' | 'square', chunk: string, stream: string) => new Site(assembly, data, district, chunk, new Dice(random(stream)), detail);
 
   data.colliders.push({ shape: 'box', position: [0, -0.5, 15], halfSize: [110, 0.5, 115] }, ...houseColliders(), ...borders());
@@ -102,8 +103,14 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
   for (const spot of bake.spots) data.spots.set(spot.id, spot);
   for (const [name, points] of bake.paths) data.paths.set(name, points);
   for (const lamp of bake.lamps) lights.addLamp(lamp);
-  const sight = new Sight(root, east.root);
-  root.add(east.root, new Upload(east.root), new AfterSight(sight));
+  // So has Lantern Lane.
+  const hill = await lane(), west = raiseLane(hill, { materials, lights });
+  colliders.push(...hill.colliders);
+  for (const spot of hill.spots) data.spots.set(spot.id, spot);
+  for (const [name, points] of hill.paths) data.paths.set(name, points);
+  for (const lamp of hill.lamps) lights.addLamp(lamp);
+  const sight = new Sight(root, [{ root: east.root, passage: EAST_ARCH }, { root: west.root, passage: WEST_ARCH }]);
+  root.add(east.root, new Upload(east.root), west.root, new Upload(west.root), new AfterSight(sight));
   // First in line, because it decides about the others.
   root.children.unshift(sight);
   sight.parent = root;
@@ -118,6 +125,7 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
     update(dt, time) {
       smoke.update(time);
       east.update(time);
+      west.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);
     },
   };
@@ -179,4 +187,9 @@ function cameras(data: WorldData): void {
   view('market-carousel', [68.7, 1.75, 3.9], [75.2, 2.75, 0.3], 62);
   view('market-stalls', [51.5, 1.65, 2.9], [53.7, 1.42, 6.6], 58);
   view('market-wide', [43.2, 15.5, 1.5], [70.5, 0.4, -0.4], 60);
+  // Up the lane from the inner end of its arch, over a garden wall, on to the last bend, and all of it at once.
+  view('lane-entrance', [-41.6, 2.45, 0.35], [-66, 3.4, -0.6], 48);
+  view('lane-gardens', [-53.6, 2.75, -1.7], [-55.1, 2.4, 6.6], 62);
+  view('lane-up', [-72.2, 4.1, -3.2], [-94, 5.4, -4.6], 56);
+  view('lane-wide', [-42.5, 15, 10], [-75, 1.5, -6], 58);
 }
