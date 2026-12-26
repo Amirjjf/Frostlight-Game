@@ -132,11 +132,13 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
     [['We are building a snowman! He is a bit short.', 'nod'], ['Not as short as me. Don’t say it.', 'nod']],
     ['Dot says he needs a nose. I say he needs a sword.', ['We are voting. You don’t get a vote. Sorry.', 'think']],
     [['If he wakes up, he can be your cousin.', 'cheer']],
+    [['Through the arch there is a horse that goes round! I asked to keep it.', 'think'], ['They said no.', 'nod']],
   ],
   dot: [
     [['Shh. He is still sleeping.', 'nod'], 'Well, his eyes are in. But they are resting.'],
     ['I am in charge of patting.', ['It is very serious work. Watch. Pat. Pat.', 'cheer']],
     [['Is your scarf warm? Mine is mostly soup.', 'think']],
+    [['The market sells gingerbread people. I bought one.', 'nod'], ['We are friends until supper.', 'think']],
   ],
   cocoa: [
     [

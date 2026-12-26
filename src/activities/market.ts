@@ -87,7 +87,8 @@ export function createMarketPlay(
   const reach = 1.65;
   const exit: Interactable = { id: `${RIDE}.leave`, position: player.position, radius: 0,
     prompt: 'Hop off the carousel', enabled: () => true };
-  interactions.add({ id: RIDE, position: entry, radius: reach, prompt: 'Ride the carousel', enabled: () => true });
+  const boarding: Interactable = { id: RIDE, position: entry, radius: reach, prompt: 'Ride the carousel', enabled: () => true };
+  interactions.add(boarding);
   interactions.add({ id: RANGE, position: line, radius: 1.75, prompt: 'Start the snowball range',
     enabled: () => !!range && !range.running && atRange()
       && (waiting('snowballs') || quest('snowballs').status === 'done') });
@@ -150,7 +151,9 @@ export function createMarketPlay(
   function offer(): Interactable | undefined {
     if (gameStore.getState().phase !== 'playing') return;
     if (player.riding) return exit;
-    if (nativePrompt || !canPlay() || !player.motion.grounded) return;
+    if (!canPlay() || !player.motion.grounded) return;
+    // Whoever strolls past the entry must not keep Pip from boarding.
+    if (nativePrompt) return player.position.distanceTo(entry) < reach ? boarding : undefined;
     let best: Interactable | undefined;
     let cost = Infinity;
     const fx = Math.sin(player.heading), fz = Math.cos(player.heading);

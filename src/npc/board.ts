@@ -7,15 +7,48 @@ import type { Point } from './steering';
 /** Something carried. Each has a model in `props/items.ts`. */
 export type Item =
   | 'tray' | 'loaf' | 'mug' | 'cone' | 'parcel' | 'bauble' | 'shovel' | 'pole' | 'snowball' | 'hat'
-  | 'pretzel' | 'horse' | 'cane' | 'scarf' | 'candle';
+  | 'pretzel' | 'horse' | 'cane' | 'scarf' | 'candle'
+  // Merry Market: what is bought there, and what its sellers have their mittens in.
+  | 'gingerbread' | 'wreath' | 'oranges' | 'orange' | 'pouring' | 'gift' | 'wicks' | 'knitting' | 'polish' | 'sweetbag';
 
 /** How the arms are held. Null leaves them to the character's own gestures. */
-export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free' | 'aim' | 'embraceR' | 'embraceL';
+export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free' | 'aim' | 'embraceR' | 'embraceL'
+  | 'pour' | 'wrap' | 'sort' | 'dip' | 'knit' | 'hail' | 'grip';
 
 export const POSE_FOR: Record<Item, Pose> = {
   tray: 'carry', loaf: 'cradle', mug: 'cup', cone: 'cup', parcel: 'carry', bauble: 'offer', shovel: 'shovel', pole: 'pole',
   snowball: 'hold', hat: 'offer', pretzel: 'cradle', horse: 'cradle', cane: 'cup', scarf: 'carry', candle: 'rest',
+  gingerbread: 'cradle', wreath: 'carry', oranges: 'carry', orange: 'sort', pouring: 'pour', gift: 'wrap', wicks: 'dip',
+  knitting: 'knit', polish: 'wrap', sweetbag: 'wrap',
 };
+
+/** Who is being served at each of `count` counters, and whether the goods are held out yet. */
+export function createTill(count: number) {
+  /** The customer's number plus 1, or 0 for nobody. */
+  const who = new Int8Array(count);
+  const offered = new Array<boolean>(count).fill(false);
+  const till = {
+    waiting: (counter: number) => who[counter] !== 0,
+    offer: (counter: number, out: boolean) => void (offered[counter] = out),
+    served: (counter: number, customer: number) => who[counter] === customer + 1 && offered[counter]!,
+    /** Asks, waiting a turn if need be. True once something is held out for this customer. */
+    order(counter: number, customer: number): boolean {
+      if (who[counter] === 0) who[counter] = customer + 1;
+      return till.served(counter, customer);
+    },
+    /** Leaves the counter, served or not. */
+    done(counter: number, customer: number): void {
+      if (who[counter] !== customer + 1) return;
+      who[counter] = 0;
+      offered[counter] = false;
+    },
+    reset(): void {
+      who.fill(0);
+      offered.fill(false);
+    },
+  };
+  return till;
+}
 
 export type FlingKind = 'snowball' | 'clod';
 
@@ -62,6 +95,10 @@ export function createBoard() {
     tended: [] as number[],
     sledge: { x: 0, z: 0, heading: 0 },
     flings,
+    /** The game's own clock, which the carousel turns by. */
+    clock: 0,
+    /** The counters of Merry Market. */
+    fair: createTill(9),
 
     // The market. Stalls and shoppers are numbered from 0.
     /** The stall each shopper is in front of, or -1 on the way. */
@@ -80,6 +117,7 @@ export function createBoard() {
       board.till.fill(0);
       board.offered.fill(false);
       board.bought.fill(0);
+      board.fair.reset();
       for (const fling of flings) fling.start = -100;
       claims.clear();
       signals.clear();

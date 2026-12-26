@@ -137,6 +137,90 @@ const DRAW: Record<Item, (shape: Shape) => void> = {
     s.add(new CylinderGeometry(0.03, 0.033, 0.15, 10), CREAM, { at: [0, 0.015, 0] });
     s.add(new CylinderGeometry(0.004, 0.004, 0.022, 4), DARK_WOOD, { at: [0, 0.1, 0] });
   },
+  gingerbread(s) {
+    // A man of biscuit, broad enough to read across the market, iced and buttoned.
+    const dough = '#b0641f';
+    s.add(new CylinderGeometry(0.066, 0.066, 0.03, 18), dough, { at: [0, 0.1, 0], turn: [Math.PI / 2, 0, 0] });
+    s.add(new RoundedBoxGeometry(0.11, 0.14, 0.03, 2, 0.014), dough);
+    for (const side of [-1, 1]) {
+      s.add(new CapsuleGeometry(0.026, 0.07, 3, 8), dough, { at: [side * 0.08, 0.02, 0], turn: [0, 0, side * 1.2] });
+      s.add(new CapsuleGeometry(0.029, 0.07, 3, 8), dough, { at: [side * 0.045, -0.1, 0], turn: [0, 0, side * 0.4] });
+      s.add(new IcosahedronGeometry(0.009, 0), DARK_WOOD, { at: [side * 0.022, 0.112, 0.018] });
+    }
+    for (const y of [0.035, -0.01]) s.add(new IcosahedronGeometry(0.013, 1), RED, { at: [0, y, 0.018] });
+    s.tube([[-0.028, 0.082, 0.018], [0, 0.07, 0.018], [0.028, 0.082, 0.018]], 0.005, CREAM, 6);
+  },
+  wreath(s) {
+    s.add(new TorusGeometry(0.13, 0.042, 8, 22), '#1f5b43');
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.3;
+      s.add(new IcosahedronGeometry(0.019, 1), i % 3 ? RED : BRASS, { at: [Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0.042] });
+    }
+    for (const side of [-1, 1]) {
+      s.add(new TorusGeometry(0.035, 0.014, 6, 12), RED, { at: [side * 0.036, -0.125, 0.045], turn: [0, 0, side * 0.5] });
+      s.tube([[0, -0.13, 0.045], [side * 0.035, -0.21, 0.04]], 0.012, RED, 2);
+    }
+  },
+  orange: (s) => {
+    s.add(new IcosahedronGeometry(0.066, 2), '#ee8a24');
+    s.add(new ConeGeometry(0.014, 0.022, 6), '#2f7a3a', { at: [0, 0.072, 0] });
+  },
+  oranges(s) {
+    s.add(new CylinderGeometry(0.11, 0.085, 0.16, 12), '#d9b078', { at: [0, -0.04, 0] });
+    s.add(new TorusGeometry(0.11, 0.012, 6, 18), '#1f5b43', { at: [0, 0.035, 0], turn: [Math.PI / 2, 0, 0] });
+    for (const [x, y, z] of [[-0.05, 0.06, 0.02], [0.055, 0.06, -0.01], [0, 0.06, -0.055], [0.005, 0.11, 0.01]] as const) {
+      s.add(new IcosahedronGeometry(0.052, 2), '#ee8a24', { at: [x, y, z] });
+    }
+  },
+  pouring(s) {
+    // Kettle up on the right, tipped, a thin fall of cocoa, and the mug under it on the left.
+    const kettle = '#c78a4a';
+    s.add(new SphereGeometry(0.1, 16, 10), kettle, { at: [0.13, 0.08, 0], scale: [1, 0.85, 1], turn: [0, 0, 0.42] });
+    s.add(new CylinderGeometry(0.05, 0.07, 0.03, 12), BRASS, { at: [0.095, 0.158, 0], turn: [0, 0, 0.42] });
+    s.add(new IcosahedronGeometry(0.02, 1), DARK_WOOD, { at: [0.083, 0.183, 0] });
+    s.tube([[0.13, 0.17, 0], [0.22, 0.17, 0], [0.235, 0.08, 0]], 0.016, DARK_WOOD, 8);
+    s.tube([[0.06, 0.06, 0], [-0.01, 0.07, 0], [-0.055, 0.045, 0]], 0.02, kettle, 6);
+    s.tube([[-0.055, 0.045, 0], [-0.1, 0.01, 0], [-0.125, -0.065, 0]], 0.011, '#6b3018', 8);
+    s.add(new CylinderGeometry(0.062, 0.052, 0.11, 16), RED, { at: [-0.13, -0.1, 0] });
+    s.add(new TorusGeometry(0.062, 0.01, 8, 20), CREAM, { at: [-0.13, -0.045, 0], turn: [Math.PI / 2, 0, 0] });
+    s.add(new TorusGeometry(0.032, 0.011, 8, 14), RED, { at: [-0.198, -0.1, 0] });
+  },
+  gift(s) {
+    s.add(new RoundedBoxGeometry(0.22, 0.16, 0.18, 2, 0.016), '#2f7a9e');
+    s.add(new BoxGeometry(0.036, 0.166, 0.186), '#f3c768');
+    s.add(new BoxGeometry(0.226, 0.036, 0.186), '#f3c768');
+    for (const side of [-1, 1]) s.add(new TorusGeometry(0.032, 0.012, 6, 14), '#f3c768', { at: [side * 0.032, 0.105, 0], turn: [0.3, 0, side * 0.5] });
+    s.tube([[0.02, 0.09, 0.02], [0.13, 0.11, 0.06], [0.19, 0.03, 0.07]], 0.008, '#f3c768', 8);
+  },
+  wicks(s) {
+    // A dipping rod with pairs of candles hanging from their wicks.
+    s.tube([[-0.25, 0, 0], [0.25, 0, 0]], 0.014, DARK_WOOD, 2);
+    for (const [i, x] of [-0.12, 0, 0.12].entries()) {
+      s.tube([[x, 0, 0], [x, -0.06, 0]], 0.003, CREAM, 2);
+      s.add(new CapsuleGeometry(0.022, 0.13, 3, 8), ['#f3e6c6', '#c8303a', '#e3b04b'][i]!, { at: [x, -0.14, 0] });
+    }
+  },
+  knitting(s) {
+    for (const side of [-1, 1]) {
+      s.tube([[side * 0.15, -0.015, 0.02], [-side * 0.06, 0.075, 0.02]], 0.008, BRASS, 2);
+      s.add(new IcosahedronGeometry(0.016, 1), RED, { at: [side * 0.15, -0.015, 0.02] });
+    }
+    for (let i = 0; i < 5; i++) s.add(new RoundedBoxGeometry(0.15, 0.036, 0.022, 1, 0.01), i % 2 ? CREAM : '#1f8a70', { at: [0, 0.02 - i * 0.034, 0] });
+    s.tube([[0.07, -0.12, 0], [0.13, -0.17, 0.03], [0.17, -0.14, 0.02]], 0.005, RED, 8);
+    s.add(new IcosahedronGeometry(0.052, 2), RED, { at: [0.19, -0.11, 0] });
+  },
+  polish(s) {
+    bauble(s, '#3c78d8', -0.03, 0, 0, 0.09);
+    s.add(new RoundedBoxGeometry(0.12, 0.11, 0.035, 2, 0.015), '#eef1f7', { at: [0.07, -0.03, 0.045], turn: [0.2, -0.5, 0.4] });
+  },
+  sweetbag(s) {
+    // A striped paper cone, filled to the top.
+    s.add(new ConeGeometry(0.095, 0.22, 14, 1, true), CREAM, { turn: [Math.PI, 0, 0] });
+    for (const [y, r] of [[0.085, 0.082], [0.02, 0.054]] as const) s.add(new TorusGeometry(r, 0.012, 6, 18), RED, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] });
+    for (const [x, y, z, tint] of [[0, 0.135, 0, '#e2354a'], [0.05, 0.12, 0.02, '#2f9e62'], [-0.048, 0.12, -0.015, '#f0b63c'], [0.005, 0.122, -0.05, '#e87fa8'], [-0.012, 0.12, 0.05, '#3c78d8']] as const) {
+      s.add(new IcosahedronGeometry(0.038, 1), tint, { at: [x, y, z] });
+    }
+  },
 };
 
 export interface Held {
@@ -203,8 +287,26 @@ export function createItems(materials: MaterialLibrary) {
       case 'snowball':
         break;
       case 'scarf':
+      case 'oranges':
+      case 'wreath':
         position.addVectors(left.at, right.at).multiplyScalar(0.5).setZ(right.at.z + 0.07);
         position.y += 0.05;
+        break;
+      // What the sellers work at sits between the two mittens, or in the still one.
+      case 'pouring':
+      case 'wicks':
+      case 'knitting':
+        position.addVectors(left.at, right.at).multiplyScalar(0.5);
+        position.z += 0.06;
+        position.y += 0.05;
+        break;
+      case 'gift':
+      case 'polish':
+      case 'sweetbag':
+        position.copy(left.at);
+        position.x += 0.14;
+        position.y += 0.05;
+        position.z += 0.07;
         break;
       default:
         position.copy(right.at);
