@@ -16,9 +16,12 @@ export class Wash {
   private readonly segments: number[] = [];
   private readonly from = new Map<MatKey, number>();
 
-  /** The shine reaches `reach` metres. Everything drawn into `b` from now on is what the strings shine on. */
-  constructor(private readonly b: Builder, private readonly reach = 1.7) {
-    for (const key of WASHED) this.from.set(key, b.buffers.get(key)?.vertices ?? 0);
+  /**
+   * The shine reaches `reach` metres. Everything drawn into `b` from now on is what the strings shine on, or with
+   * `whole` all that is there already as well.
+   */
+  constructor(private readonly b: Builder, private readonly reach = 1.7, whole = false) {
+    for (const key of WASHED) this.from.set(key, whole ? 0 : b.buffers.get(key)?.vertices ?? 0);
   }
 
   /** A string between two world points in the average of `colors`. */

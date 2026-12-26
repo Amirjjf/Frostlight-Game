@@ -216,12 +216,26 @@ function limbs(): Limb[] {
   return out;
 }
 
+/** Point of a bough, `along` its length and `across` it, lifted off the needles by `lift`. All relative to its length. */
+function onLimb({ y, ry, rx, rz, s }: Limb['place'], along: number, across: number, lift: number): Vec3 {
+  const h = droopAt(along) + lift, dx = across * Math.cos(rz) - h * Math.sin(rz), dy = across * Math.sin(rz) + h * Math.cos(rz);
+  const up = dy * Math.cos(rx) - along * Math.sin(rx), out = dy * Math.sin(rx) + along * Math.cos(rx);
+  return [(out * Math.sin(ry) + dx * Math.cos(ry)) * s, y + up * s, (out * Math.cos(ry) - dx * Math.sin(ry)) * s];
+}
+
 /** A point on every bough of a fir of height one, `along` its length. Things hang from the ends of them. */
-export function firTips(along = 0.88): Vec3[] {
-  const drop = droopAt(along);
-  return limbs().map(({ place: { y, ry, rx, rz, s } }) => {
-    const dy = drop * Math.cos(rz), dx = -drop * Math.sin(rz), up = dy * Math.cos(rx) - along * Math.sin(rx), out = dy * Math.sin(rx) + along * Math.cos(rx);
-    return [(out * Math.sin(ry) + dx * Math.cos(ry)) * s, y + up * s, (out * Math.cos(ry) - dx * Math.sin(ry)) * s];
+export const firTips = (along = 0.88): Vec3[] => limbs().map(({ place }) => onLimb(place, along, 0, 0));
+
+/** About `count` points all over the boughs of a fir of height one, from its heart to the tips: places for small lights. */
+export function firSpots(count: number, seed: number): Vec3[] {
+  const all = limbs(), reach = all.reduce((sum, { place }) => sum + place.s, 0), dice = seeded(seed + 900);
+  return all.flatMap(({ place }) => {
+    const n = Math.max(2, Math.round((count * place.s) / reach + dice.spread(0.5)));
+    return Array.from({ length: n }, (_, i) => {
+      // Even over the area of the bough, which is widest in its middle. Most lie on the needles, some hang below.
+      const along = 0.3 + (0.74 * (i + dice.next())) / n, half = 0.3 * Math.sin(Math.min(1, along * 0.92 + 0.08) * Math.PI) + 0.03;
+      return onLimb(place, along, half * dice.spread(1), i % 3 ? 0.05 : -0.05);
+    });
   });
 }
 

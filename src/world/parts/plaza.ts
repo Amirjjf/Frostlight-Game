@@ -92,7 +92,7 @@ export function noticeBoard(site: Site): void {
   });
   const lines = (x: number, y: number, n: number, wide: number, tilt: number) => b.at({ x, y, z: 0.05, rz: tilt }, () => {
     // Words of different lengths, written with a broad pen.
-    b.use('coal', '#4a2f38');
+    b.use('paint', '#4a2f38');
     for (let i = 0; i < n; i++) {
       const end = wide * (i === n - 1 ? 0.12 : 0.5 - 0.03 * (i % 2));
       for (let x = -wide / 2, k = 0; x < end - 0.02; k++) {

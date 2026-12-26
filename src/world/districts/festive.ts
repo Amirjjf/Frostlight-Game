@@ -1,5 +1,6 @@
 import { LOTS, lotPoint, ROW_LAMPS, streetX } from '../layout';
 import { MOODS, PAINT, type BulbColor } from '../palette';
+import { firGate } from '../parts/arch';
 import { candleArch, giantBauble, giftSleigh, nutcracker, stockingLine, trainTable, wishBox } from '../parts/festive';
 import { anchorsOf } from '../parts/house';
 import { candyCane, caneGate, caneRadius, crossedCanes, gingerbreadHouse } from '../parts/sweets';
@@ -73,7 +74,8 @@ export function festiveRow(site: Site): void {
 export function festiveSquare(site: Site): void {
   const { b } = site;
   // Where the Row opens onto the square, and on the round walk on either side of the market.
-  gate(site, 0, 32.4, 0, 5.8, 3.5, MOODS[0]);
+  b.part('fir-gate', () => b.at({ y: groundHeight(0, 32.4), z: 32.4 }, () => firGate(site, 6.3, 3.1, 1.5)));
+  for (const side of [-1, 1]) solidBox(site, side * 3.15, 32.4, 0.7, 3.2, 0.7, 0);
   for (const [deg, r, mood] of [[52, 17, 5], [326, 16.6, 0]] as const) {
     const a = (deg * Math.PI) / 180;
     // The walk runs across the ray from the tree.

@@ -51,6 +51,11 @@ export class Assembly {
     return found.builder;
   }
 
+  /** What has been drawn into the chunks whose name ends like this. */
+  drawn(ending: string): Builder[] {
+    return [...this.chunks].filter(([name]) => name.endsWith(ending)).map(([, { builder }]) => builder);
+  }
+
   set(name: string, make: () => InstanceSet): InstanceSet {
     let found = this.instances.get(name);
     if (!found) this.instances.set(name, (found = make()));

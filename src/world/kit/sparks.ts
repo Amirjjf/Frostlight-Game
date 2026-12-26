@@ -2,6 +2,13 @@ import { BufferAttribute, BufferGeometry, Points } from 'three';
 import type { DistrictId, MaterialLibrary, Vec3 } from '../../contracts';
 import { linearRgb } from './builder';
 
+export interface SparkStyle {
+  /** Share of lights like this one that is lit before the restoration. Otherwise the share of the whole set. */
+  awake?: number;
+  /** Brightness relative to the others of the set. */
+  gain?: number;
+}
+
 export interface SparkOptions {
   /** Share that is lit before the restoration, 0..1. */
   dormant?: number;
@@ -25,11 +32,17 @@ export class SparkSet {
   }
 
   /** `radius` in metres of the light itself. Its halo is added by the material. */
-  add(place: Vec3, color: string, radius: number): void {
+  add(place: Vec3, color: string, radius: number, { awake, gain = 1 }: SparkStyle = {}): void {
+    const [r, g, b] = linearRgb(color);
     this.places.push(...place);
-    this.colors.push(...linearRgb(color));
+    this.colors.push(r * gain, g * gain, b * gain);
     // The golden ratio spreads the seeds evenly, whatever the number of lights.
-    this.sparks.push(radius, (this.count * 0.61803398875) % 1);
+    const roll = (this.count * 0.61803398875) % 1, dormant = this.options.dormant ?? 0;
+    // Seeds below the share of the set burn from the beginning, so another share only takes other seeds.
+    const seed = awake === undefined ? roll
+      : roll < awake ? (roll / awake) * dormant * 0.999
+        : dormant + ((roll - awake) / (1 - awake)) * (1 - dormant);
+    this.sparks.push(radius, seed);
   }
 
   build(materials: MaterialLibrary): Points {

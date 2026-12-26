@@ -2,7 +2,7 @@ import type { Vec3 } from '../../contracts';
 import { CLOSE, FAR, MID, NEAR, type Builder } from '../kit/builder';
 import type { Dice } from '../kit/math';
 import { ball, curve, hang, surface, tube } from '../kit/shapes';
-import { FIR, PAINT, festive, type BulbColor } from '../palette';
+import { FIR, PAINT, SPARK, festive, type BulbColor } from '../palette';
 import type { Site } from '../site';
 import { TWIG } from './fir';
 
@@ -92,6 +92,11 @@ export function wreath(site: Site, x: number, y: number, z: number, radius: numb
       site.bulb(x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + 0.03 + 0.09 * s, 'gold', 0.014 + radius * 0.02);
     }
   }
+  // Full of small lights, inside and out.
+  for (let i = 0, n = Math.round(radius * 150); i < n; i++) {
+    const a = i * 2.4, r = radius + 0.075 * s * Math.sin(i * 1.7);
+    site.spark(x + Math.cos(a) * r, y + Math.sin(a) * r, z + 0.05 + 0.075 * s * Math.abs(Math.cos(i * 1.7)), i % 6 === 2 ? SPARK.ruby : SPARK.white, 0.014 + radius * 0.012, { awake: 0.55 });
+  }
   bow(b, x, y - radius * 0.98, z + 0.03 + 0.1 * s, radius * 0.5);
 }
 
@@ -101,7 +106,7 @@ export function garland(site: Site, path: readonly Vec3[], options: { radius?: n
   const { radius = 0.065, bulbs = 'amber', every = 0.3 } = options;
   const s = Math.max(0.5, radius / 0.075);
   const pitch = TWIG * 0.78 * s;
-  let toTwig = pitch * 0.5, toBulb = every * 0.5, n = 0;
+  let toTwig = pitch * 0.5, toBulb = every * 0.5, toSpark = 0.02, n = 0, sparks = 0;
   // Neighbouring garlands begin with different colours.
   const start = Math.floor(Math.abs(path[0][0] * 7 + path[0][1] * 5));
   for (let i = 1; i < path.length; i++) {
@@ -113,6 +118,12 @@ export function garland(site: Site, path: readonly Vec3[], options: { radius?: n
     const at = (t: number) => ({ x: p[0] + d[0] * t, y: p[1] + d[1] * t, z: p[2] + d[2] * t });
     for (; toTwig < l; toTwig += pitch) b.at({ ...at(toTwig / l), ry, rx }, () => site.twig({ rz: dice.spread(0.5), ry: dice.chance(0.5) ? Math.PI : 0, s: s * dice.range(0.88, 1.16) }));
     toTwig -= l;
+    // Small lights all through the green.
+    for (; toSpark < l; toSpark += 0.055, sparks++) {
+      const c = at(toSpark / l), a = sparks * 2.4, r = radius * (0.7 + 0.5 * ((sparks * 0.618) % 1));
+      site.spark(c.x, c.y + Math.sin(a) * r, c.z + Math.cos(a) * r, SPARK.white, 0.0165, { awake: 0.5 });
+    }
+    toSpark -= l;
     if (!bulbs) continue;
     for (; toBulb < l; toBulb += every) {
       const c = at(toBulb / l);

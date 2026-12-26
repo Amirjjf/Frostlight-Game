@@ -25,12 +25,14 @@ export interface HearthStyle {
   height?: number;
   /** Where the basket of wood stands. */
   basket?: readonly [x: number, z: number];
+  /** What is built over the mantel, up to `top`, instead of the plastered hood. */
+  hood?: (r: Room, top: number) => void;
   /** What stands and hangs on the mantel. */
   dress?: (r: Room) => void;
 }
 
 /** Origin on the floor against the wall, middle of the hearth, facing +Z. */
-export function fireplace(r: Room, { height = 3.6, basket = [-1.52, 0.36], dress = mantelpiece }: HearthStyle = {}): void {
+export function fireplace(r: Room, { height = 3.6, basket = [-1.52, 0.36], hood = plasterHood, dress = mantelpiece }: HearthStyle = {}): void {
   const { b, dice } = r;
   masonry(b, dice);
   firebox(b);
@@ -144,7 +146,7 @@ function firebox(b: Builder): void {
 }
 
 /** Plastered hood that narrows in a long curve up to the ceiling. */
-function hood(r: Room, y1: number): void {
+function plasterHood(r: Room, y1: number): void {
   const { shell, dice } = r;
   const columns = 31, rows = 17, y0 = MANTEL + 0.06;
   const seed = dice.range(0, 9);

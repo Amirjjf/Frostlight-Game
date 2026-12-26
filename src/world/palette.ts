@@ -41,8 +41,23 @@ export const BULB = { amber: '#ffb65c', gold: '#ffd58a' } as const;
 /** Festive bulbs. They tint one shared white material, so a new colour costs no draw call. */
 export const FESTIVE = { orange: '#ff8a3c', ruby: '#ff3b4e', green: '#35c46a', blue: '#3f8cff', pink: '#ff7fb0', violet: '#a47bff', ice: '#a9dcff' } as const;
 /** Tiny lights by the thousand. White here is warm; `cool` is for ice, angels and stars. */
-export const SPARK = { white: '#ffdca6', warm: '#ffc070', cool: '#bfe0ff', ruby: '#ff3040', green: '#2fd467', blue: '#3a7dff', pink: '#ff6fae', violet: '#9a6bff' } as const;
+export const SPARK = { white: '#ffdca6', warm: '#ffc070', cool: '#bfe0ff', ruby: '#ff3040', green: '#2fd467', blue: '#3a7dff', pink: '#ff6fae', violet: '#9a6bff', gold: '#ffb030', orange: '#ff8428' } as const;
+/** Mixtures for trees, hedges and facades, one light after the other. White holds all of them together. */
+export const LIGHT = {
+  white: [SPARK.white, SPARK.white, SPARK.warm, SPARK.white, SPARK.white],
+  classic: [SPARK.white, SPARK.white, SPARK.ruby, SPARK.white, SPARK.white, SPARK.green, SPARK.white, SPARK.gold],
+  party: [SPARK.ruby, SPARK.white, SPARK.blue, SPARK.gold, SPARK.green, SPARK.white, SPARK.pink, SPARK.orange, SPARK.white, SPARK.violet],
+  ice: [SPARK.cool, SPARK.cool, SPARK.blue, SPARK.cool, SPARK.white],
+  blue: [SPARK.blue, SPARK.cool, SPARK.blue],
+  ruby: [SPARK.ruby, SPARK.ruby, SPARK.orange, SPARK.ruby, SPARK.white],
+  green: [SPARK.green, SPARK.green, SPARK.white],
+  rose: [SPARK.pink, SPARK.white, SPARK.pink, SPARK.violet],
+  gold: [SPARK.gold, SPARK.warm, SPARK.white],
+} as const;
+export type LightMix = readonly string[];
 export type BulbColor = keyof typeof BULB | keyof typeof FESTIVE;
+/** The small light that matches a glass bulb. */
+export const sparkOf = (color: BulbColor): string => (color === 'amber' ? SPARK.warm : color === 'gold' ? SPARK.white : color === 'ice' ? SPARK.cool : SPARK[color]);
 
 const PARTY = ['ruby', 'green', 'blue', 'pink'] as const;
 /** Every other bulb is festive, in turn; the others keep the warm colour. `start` shifts the order. */
