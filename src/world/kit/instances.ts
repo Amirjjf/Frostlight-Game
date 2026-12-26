@@ -1,4 +1,4 @@
-import { InstancedBufferAttribute, InstancedMesh, LOD, Matrix4, Quaternion, Vector3, type Camera, type Material, type Object3D } from 'three';
+import { InstancedBufferAttribute, InstancedMesh, LOD, Matrix4, Quaternion, Vector3, type Camera, type Material, type Object3D, type Sphere } from 'three';
 import type { DistrictId, MaterialLibrary, SurfaceId, Vec3 } from '../../contracts';
 import { castCoarseShadow, isLit, linearRgb, type Builder, type MatKey } from './builder';
 import type { ContactMap } from './contact';
@@ -146,6 +146,7 @@ export class InstanceSet {
       for (const [i, t] of this.tints.entries()) if (t) tints.set(linearRgb(t), i * 3);
       if (this.options.grounded) for (let i = 0; i < n; i++) contact.tint(source[i * 16 + 12], source[i * 16 + 14], tints, i * 3);
     }
+    const spheres = new Map<string, Sphere>();
     const groups = this.levels.map(({ until, model, coarse }: Level): LevelMeshes => {
       // All materials of a level share one set of matrices.
       const matrices = new InstancedBufferAttribute(source.slice(), 16);
@@ -167,7 +168,15 @@ export class InstanceSet {
         if (layered) castCoarseShadow(mesh, buffer);
         mesh.receiveShadow = !lit;
         // Covers every instance, whichever level it is in later.
-        mesh.computeBoundingSphere();
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        const { center, radius } = mesh.geometry.boundingSphere!;
+        const signature = `${center.x},${center.y},${center.z},${radius}`;
+        const sphere = spheres.get(signature);
+        if (sphere) mesh.boundingSphere = sphere.clone();
+        else {
+          mesh.computeBoundingSphere();
+          spheres.set(signature, mesh.boundingSphere!);
+        }
         meshes.push(mesh);
       }
       return { until, matrices, colors, meshes };

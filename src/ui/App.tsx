@@ -14,9 +14,7 @@ import { MainMenu } from './MainMenu';
 import { ConfirmNewGame, ControlsPage, SettingsPage } from './Pages';
 import { createPauseOwner } from './pause';
 import { PauseMenu } from './PauseMenu';
-import { ErrorScreen, LoadingScreen } from './Screens';
-
-const LOADING_FADE_MS = 900;
+import { ErrorScreen } from './Screens';
 
 export function App({ game, error }: { game: GameHandle | null; error: string }) {
   const still = useStore(gameStore, (state) => state.settings.reducedMotion);
@@ -38,7 +36,6 @@ function Screens({ game }: { game: GameHandle | null }) {
   const questSummary = useStore(gameStore, (state) => state.questSummary);
   const talking = useStore(dialogue.store, (state) => state.talk !== null);
   const [layer, setLayer] = useState<Layer | null>(null);
-  const [loaded, setLoaded] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<string | null>(null);
   const layerRef = useRef(layer);
@@ -50,12 +47,6 @@ function Screens({ game }: { game: GameHandle | null }) {
     setLayer(next);
   };
   const close = () => pauseRef.current?.close();
-
-  useEffect(() => {
-    if (!game) return;
-    const timer = setTimeout(() => setLoaded(true), LOADING_FADE_MS);
-    return () => clearTimeout(timer);
-  }, [game]);
 
   // A new phase closes the pages of the old one. The journal opens together with the pause.
   useEffect(() => {
@@ -123,7 +114,7 @@ function Screens({ game }: { game: GameHandle | null }) {
     };
   }, [game]);
 
-  if (!game) return <LoadingScreen leaving={false} />;
+  if (!game) return null;
 
   const change = (patch: Partial<Settings>) => game.applySettings(gameStore.getState().updateSettings(patch));
   const place = phase === 'menu' ? 'side' : 'centre';
@@ -168,7 +159,6 @@ function Screens({ game }: { game: GameHandle | null }) {
       {layer === 'controls' && <ControlsPage place={place} onBack={close} />}
       {layer === 'journal' && phase === 'paused' && <Journal save={save} onClose={close} />}
       {layer === 'confirm' && phase === 'menu' && <ConfirmNewGame onKeep={close} onReplace={() => game.start(true)} />}
-      {!loaded && <LoadingScreen leaving />}
     </div>
   );
 }

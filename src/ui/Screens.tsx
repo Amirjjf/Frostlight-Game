@@ -1,21 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Snowflake } from './art/Ornaments';
-import { Title } from './art/Title';
 import { Card } from './Card';
 import { MenuItem } from './MenuItem';
-
-export function LoadingScreen({ leaving }: { leaving: boolean }) {
-  return (
-    <div className={`fl-loading ${leaving ? 'is-leaving' : ''}`}>
-      <div className="fl-border" aria-hidden="true" />
-      <Title />
-      <p className="fl-waiting" role="status">
-        <Snowflake />
-        Lighting the lamps of the city…
-      </p>
-    </div>
-  );
-}
 
 function canDraw(): boolean {
   return document.createElement('canvas').getContext('webgl2') !== null;
