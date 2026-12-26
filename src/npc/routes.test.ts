@@ -30,7 +30,11 @@ beforeAll(async () => {
 }, 30_000);
 
 /** Every point a member walks to, in order, round the whole loop. */
-const round = (member: CastMember) => [member.home, ...member.routine.flatMap((task) => ('go' in task ? [...task.go] : [])), member.home];
+const round = ({ home, routine, startAt = 0 }: CastMember) => {
+  const points = [...routine.slice(startAt), ...routine.slice(0, startAt)]
+    .flatMap((task) => ('go' in task ? [...task.go] : []));
+  return points.length ? [home, ...points, points[0]!] : [home];
+};
 
 /** Somebody sitting is inside the bench's collider, and somebody carried does not walk: only the way there counts. */
 const walked = (member: CastMember) => [

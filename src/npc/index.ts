@@ -10,7 +10,7 @@ import { createConversations } from './conversations';
 import { mingle } from './crowd';
 import { type Detail, inSight, simplify } from './detail';
 import { dialogue } from './dialogue';
-import { Folk, type PipState, type Surroundings } from './folk';
+import { Folk, NOTICE_RANGE, type PipState, type Surroundings } from './folk';
 import { hut } from './neighbours';
 import { SNOWPAL, SOLIDS } from './places';
 import { type Arms, findArms } from './pose';
@@ -48,7 +48,7 @@ const SUDDEN = 0.35;
 /** Where the roster has somebody who is not about, out of reach of snowballs and ears. */
 const AWAY = -1000;
 /** Seconds of its day a townsperson has behind it when first seen, so that nobody starts at attention. */
-const WARM_UP = 1.6;
+const WARM_UP = 0.6;
 /** Metres beyond which a few updates a second look the same. */
 const HALF_RATE = 16;
 const QUARTER_RATE = 34;
@@ -127,6 +127,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   /** The square's light as last seen, and whether the later neighbours are out. */
   let light = 0;
   let out = false;
+  let stageOpening = false;
 
   const folk: Townsperson[] = cast(world, world.colliders, obstacles, board).map((member) => {
     const brain = new Folk(member, context.random(`npc:${member.id}`));
@@ -296,6 +297,20 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.whereabouts.x = person.whereabouts.z = AWAY;
   };
 
+  const opening = () => {
+    board.reset();
+    const rider = byId.get('button')!.member;
+    board.sledge.x = rider.home.x;
+    board.sledge.z = rider.home.z;
+    board.sledge.heading = rider.heading;
+    out = false;
+    light = 0;
+    lingering = null;
+    for (const person of folk) retire(person);
+    for (const person of folk) if (!person.member.arrives) appear(person, false);
+    bubbles.clear();
+  };
+
   /** The later neighbours come out as the square lights up, and are gone again in a new game. */
   const watchLight = () => {
     const now = lights.getRestoration('square');
@@ -394,8 +409,13 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       folk.find((each) => each.present && each.member.id === target)?.brain.hit();
     }),
     gameStore.subscribe((state, before) => {
-      // A new game starts with everyone a stranger.
-      if (state.phase === 'menu' && before.phase !== 'menu') conversations.forget();
+      if (state.phase === before.phase) return;
+      if (state.phase === 'menu') {
+        conversations.forget();
+        stageOpening = true;
+      } else if (state.phase === 'playing' && (before.phase === 'menu' || before.phase === 'loading')) {
+        stageOpening = true;
+      }
     }),
   ];
   for (const person of folk) offs.push(interactions.add(person.item));
@@ -428,10 +448,14 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       primer.update();
       const { phase, save } = gameStore.getState();
       const inScene = phase === 'playing' || phase === 'cinematic';
+      if (stageOpening) {
+        stageOpening = false;
+        if (board.time > 0) opening();
+      }
       pip.x = player.position.x;
       pip.z = player.position.z;
       pip.speed = player.motion.speed;
-      around.pip = inScene ? pip : null;
+      pip.greetings = inScene;
       watchLight();
 
       if (talking) {
@@ -466,7 +490,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       // Frozen time, as for screenshots, changes nobody's plans.
       if (dt > 0) mingle(brains, around.pip, chance);
       board.time += dt;
-      if (sledger?.present) tow(board, sledger.brain);
+      if (sledger?.present) tow(board, sledger.brain, around);
       camera.getWorldDirection(forward);
       frame++;
       for (let i = 0; i < folk.length; i++) {
@@ -482,7 +506,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         person.detail.setSeen(seen);
         // Out of sight or behind the camera, a few updates a second look the same.
         const behind = distance > 10 && dx * forward.x + dz * forward.z < 0;
-        const every = person === talking ? 1 : !seen || behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
+        const nearPip = (person.brain.position.x - pip.x) ** 2 + (person.brain.position.z - pip.z) ** 2 < NOTICE_RANGE ** 2;
+        const every = person === talking || nearPip ? 1 : !seen || behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
         if ((frame + i) % every === 0) step(person, time, save.finished);
         const { hold } = person.brain;
         if (distance < STEAM_SEEN && !person.away && person.arms && (hold === 'mug' || hold === 'cone')) {

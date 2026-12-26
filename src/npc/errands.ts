@@ -7,7 +7,7 @@ import type { Speech } from '../quests/lines';
 import type { Task } from './folk';
 import { type Board, BAUBLES, PATH_STEPS } from './board';
 import type { CastMember } from './cast';
-import type { Hut } from './neighbours';
+import { type Hut, nutService } from './neighbours';
 import {
   at, AURORA, BAUBLE_BOX, BREAD_STAND, busy, carry, DANCE_FLOOR, eye, FIGHTERS, FIR, gestures, go, LOOKING, PARCEL_DOOR,
   PARCEL_POST, PARCEL_STEP, PATH, PEEKING, SLEDGE_SEAT, stay, toward, WARMING,
@@ -35,7 +35,8 @@ const member = (who: Who, rest: Omit<CastMember, keyof Who | 'height' | 'heading
 // ---------------------------------------------------------------- the loaf that goes home
 
 function plum(board: Board): CastMember {
-  const wait = at(-1.75, 86.75);
+  const wait = at(-3.48, 87.18);
+  const turn = at(-3.5, 85.65);
   const door = at(-5.7, 82.9);
   const look = toward(wait, BREAD_STAND);
   return member(
@@ -43,22 +44,23 @@ function plum(board: Board): CastMember {
       id: 'plum',
       name: 'Mrs. Plum',
       greeting: 'Mrs. Plum',
-      look: { height: 1.36, roundness: 0.8, hat: 'pompom', hatColor: '#3F7C76', wrap: 'shawl', wrapColor: '#B9695E', wrapAccent: '#E2B04A', mittenColor: '#6B3A4A' },
+      look: { height: 1.21, roundness: 1, hat: 'beret', hatColor: '#793D63', wrap: 'shawl', wrapColor: '#B9695E', wrapAccent: '#EFE3C8', mittenColor: '#6B3A4A' },
       lines: lines('One loaf for supper. One for the walk home. I only took one.', 'Still warm. I must hurry, or I will not be.'),
     },
     {
       speed: 0.95,
       home: wait,
       heading: look,
+      startAt: 1,
       routine: [
         stay(1.5, 2, { hold: null, heading: look, look: eye(BREAD_STAND, 0.85), until: () => board.bread > 0, fidget: WARMING }),
         stay(1.4, 1.6, { heading: look, look: eye(BREAD_STAND, 0.85), pose: 'offer', gestures: gestures('nod'), end: () => void (board.bread = Math.max(0, board.bread - 1)) }),
         stay(2.6, 3, { hold: 'loaf', heading: toward(wait, at(-2.75, 85.75)), look: [-2.75, 1.25, 85.75], gestures: gestures('cheer', 'nod') }),
-        go(at(-2.6, 84.6), at(-3.9, 83.7), door),
+        go(turn, at(-2.9, 84.7), at(-3.9, 83.7), door),
         stay(3.5, 4.5, { hidden: true }),
         carry({ hold: null }, at(-3.9, 83.7), at(-2.9, 84.7)),
         stay(3.5, 4.5, { look: AURORA, heading: toward(at(-2.9, 84.7), at(-4, 40)), gestures: gestures('point', 'think'), mood: 'curious' }),
-        go(wait),
+        go(turn, wait),
       ],
     },
   );
@@ -71,49 +73,54 @@ const COCOA_COUNTER = at(-0.2, 79.75);
 const COCOA_SELLER = at(0.85, 79.7);
 
 /** Queue, take a mug, drink it with a friend, take the mug back. */
-function cocoaGuest(board: Board, who: Who, place: Point, friend: Point, startAt: number): CastMember {
-  const facing = toward(place, friend);
+function cocoaGuest(board: Board, who: Who, home: Point, place: Point, friend: Point, startAt: number): CastMember {
+  const window = at(-5.65, 72.9);
+  const turn = at(-2.75, 75.4);
+  const counterTurn = at(-1.45, 78.9);
+  const facing = toward(place, window);
   return member(who, {
     speed: 0.85,
-    home: startAt === 0 ? COCOA_QUEUE : place,
-    heading: startAt === 0 ? Math.PI / 2 : facing,
+    home,
+    heading: startAt === 4 ? toward(home, place) : facing,
     startAt,
     routine: [
       stay(0.5, 1, { hold: null, heading: Math.PI / 2, look: eye(COCOA_SELLER, 1), until: () => board.claim('cocoa', who.id), patience: 20, fidget: WARMING }),
       go(COCOA_COUNTER),
       stay(2.8, 3.4, { heading: Math.PI / 2, look: eye(COCOA_SELLER, 1), gestures: gestures('talk', 'nod') }),
-      carry({ hold: 'mug', start: () => board.release('cocoa', who.id) }, at(-0.9, 81.6), place),
-      stay(10, 12, { heading: facing, look: eye(friend, 1), gestures: gestures('talk', 'nod', 'nod'), every: 1.6 }),
-      go(at(-0.9, 81.6), COCOA_QUEUE),
+      carry({ hold: 'mug', start: () => board.release('cocoa', who.id) }, counterTurn),
+      go(turn, place),
+      stay(5, 7, { heading: facing, look: eye(window, 1.4), gestures: gestures('think', 'nod'), every: 1.4 }),
+      stay(8, 10, { heading: toward(place, friend), look: eye(friend, 1), gestures: gestures('talk', 'nod'), every: 1.6 }),
+      go(turn, counterTurn, COCOA_QUEUE),
     ],
   });
 }
 
 function cocoaGuests(board: Board): CastMember[] {
-  const first = at(-1.15, 83.55);
-  const second = at(-2.35, 83.2);
+  const first = at(-3.78, 73.55);
+  const second = at(-4.05, 72.2);
   return [
     cocoaGuest(board, {
       id: 'pudding',
       name: 'Mr. Pudding',
       greeting: 'Pudding',
-      look: { height: 1.48, roundness: 0.95, hat: 'earmuffs', hatColor: '#B3262E', wrap: 'scarf', wrapColor: '#5E7391', wrapAccent: '#E2B04A', mittenColor: '#1F5B43' },
+      look: { height: 1.58, roundness: 1, hat: 'earmuffs', hatColor: '#B3262E', wrap: 'scarf', wrapColor: '#5E7391', wrapAccent: '#E2B04A', mittenColor: '#1F5B43' },
       lines: lines('I queue, I sip, I queue again. It is a full life.', 'Cocoa makes me warm. Warm makes me nervous.'),
-    }, first, second, 0),
+    }, first, first, second, 5),
     cocoaGuest(board, {
       id: 'tilly',
       name: 'Tilly Bramble',
       greeting: 'Tilly',
-      look: { height: 1.26, roundness: 0.4, hat: 'beret', hatColor: '#B3262E', wrap: 'scarf', wrapColor: '#EFE3C8', wrapAccent: '#1F5B43', mittenColor: '#5E7391' },
+      look: { height: 1.18, roundness: 0.28, hat: 'beret', hatColor: '#486388', wrap: 'scarf', wrapColor: '#EFE3C8', wrapAccent: '#963849', mittenColor: '#5E7391' },
       lines: lines('I hold it close and drink it slowly. Mostly I hold it.', 'Mr. Pudding tells the same story. It improves with cocoa.'),
-    }, second, first, 4),
+    }, at(-2.7, 75.95), second, first, 4),
   ];
 }
 
 // ---------------------------------------------------------------- chestnuts, eaten by the choir
 
-const EAT_SPOT = at(-3.0, 21.3);
-const CHOIR = at(-6.2, 18.4);
+const EAT_SPOT = at(-8.1, 15.5);
+const CHOIR = at(-7.3, 12);
 
 /** A look in at a stall of the market, and the way there and back to the queue. */
 interface Outing {
@@ -124,37 +131,37 @@ interface Outing {
   back: readonly Point[];
 }
 
-/** Where the hut's queue stands, and its counter. */
-const hutSpots = ({ counter }: Hut) => ({
-  front: at(counter.x, counter.z),
-  queue: at(counter.x - Math.sin(counter.facing) * 1.05, counter.z - Math.cos(counter.facing) * 1.05),
-});
-
 /** Queue at the hut and buy a cone. */
 function buyNuts(board: Board, id: string, hut: Hut): Task[] {
-  const { facing } = hut.counter;
+  const { seller, front, queue } = nutService(hut);
+  const facing = toward(front, seller);
   return [
-    stay(0.5, 1, { hold: null, heading: facing, until: () => board.claim('nuts', id), patience: 20, fidget: WARMING }),
-    go(hutSpots(hut).front),
-    stay(3, 3.6, { heading: facing, gestures: gestures('talk', 'nod') }),
+    stay(0.5, 1, { hold: null, heading: toward(queue, seller), until: () => board.claim('nuts', id), patience: 20, fidget: WARMING }),
+    go(front),
+    stay(0.9, 1.2, {
+      heading: facing, pose: 'offer', look: eye(seller, 0.9), gestures: gestures('talk', 'nod'),
+      start: () => void board.claim('nuts', id), until: () => board.take('nuts-ready'), patience: 18,
+    }),
   ];
 }
 
 /** Queue at the hut, take a cone over to the singing, clap, look in at a stall, and go back for more. */
 function chestnutGuest(board: Board, who: Who, hut: Hut, spot: Point, outing: Outing): CastMember {
   const facing = toward(spot, CHOIR);
+  const { front, seller, queue } = nutService(hut);
   return member(who, {
     speed: 0.9,
-    home: hutSpots(hut).queue,
-    heading: hut.counter.facing,
+    home: front,
+    heading: toward(front, seller),
+    startAt: 2,
     routine: [
       ...buyNuts(board, who.id, hut),
-      carry({ hold: 'cone', start: () => board.release('nuts', who.id) }, at(-6.6, 21.6), spot),
+      carry({ hold: 'cone', start: () => board.release('nuts', who.id) }, at(-6.65, 18.4), spot),
       stay(9, 11, { heading: facing, look: eye(CHOIR, 1.2), gestures: gestures('nod', 'think') }),
       stay(3, 3.5, { hold: null, pose: 'clap', heading: facing, look: eye(CHOIR, 1.2), gestures: gestures('nod') }),
       go(...outing.there, outing.place),
       ...browse(board, outing.me, outing.stall, outing.place, 8),
-      carry({ start: () => void (board.at[outing.me] = -1) }, ...outing.back, hutSpots(hut).queue),
+      carry({ start: () => void (board.at[outing.me] = -1) }, ...outing.back, queue),
     ],
   });
 }
@@ -166,10 +173,11 @@ function windowShopper(board: Board, who: Who, hut: Hut, outing: Outing): CastMe
     ...buyNuts(board, who.id, hut),
     carry({ hold: 'cone', start: () => board.release('nuts', who.id) }, ...there, place),
     ...browse(board, me, stall, place, 17),
-    carry({ hold: null, start: () => void (board.at[me] = -1) }, ...back, hutSpots(hut).queue),
+    carry({ hold: null, start: () => void (board.at[me] = -1) }, ...back, nutService(hut).queue),
   ];
-  // He is there already when the evening starts.
-  return member(who, { speed: 1, home: place, heading: toward(place, stall.home), startAt: 4, routine });
+  // The evening starts with him second in line, so that the south entrance sees one sale follow another.
+  const { queue, seller } = nutService(hut);
+  return member(who, { speed: 1, home: queue, heading: toward(queue, seller), routine });
 }
 
 function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastMember[] {
@@ -180,11 +188,11 @@ function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastM
       id: 'rosa',
       name: 'Rosa Thistle',
       greeting: 'Rosa',
-      look: { height: 1.3, roundness: 0.5, hat: 'bonnet', hatColor: '#3F7C76', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
+      look: { height: 1.3, roundness: 0.5, hat: 'bonnet', hatColor: '#486388', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#E2B04A', mittenColor: '#EFE3C8' },
       lines: lines('Chestnuts and carols. I clap with my mouth full.', 'I come for the music. The chestnuts are a coincidence.'),
     }, hut, EAT_SPOT, {
       me: ROSA, stall: baubles, place: baubles.spot(...SECOND),
-      there: [at(1.2, 20.6), at(6.5, 19.4)], back: [at(6.5, 19.4), at(1.2, 20.6), at(-6.6, 21.6)],
+      there: [at(-6.5, 16.8), at(1.2, 18.1), at(6.5, 19.4)], back: [at(6.5, 19.4), at(1.2, 20.6), at(-6.6, 21.6)],
     }),
     windowShopper(board, {
       // The window shopper has found something he may taste.
@@ -194,7 +202,7 @@ function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastM
       look: { height: 1.42, roundness: 0.45, hat: 'beret', hatColor: '#6A3E6E', wrap: 'scarf', wrapColor: '#3F7C76', wrapAccent: '#D9C7A3', mittenColor: '#3F7C76' },
     }, hut, {
       me: THIMBLE, stall: sweets, place: sweets.spot(...THIRD),
-      there: [at(-9.8, 17.6)], back: [at(-9.8, 17.6)],
+      there: [at(-6.9, 18.05), at(-9.8, 17.6)], back: [at(-9.8, 17.6), at(-6.9, 18.05)],
     }),
   ];
 }
@@ -232,25 +240,28 @@ function marjoram(board: Board): CastMember {
 
 function barnaby(board: Board): CastMember {
   const west = -Math.PI / 2;
+  const check = at(1.6, 85.25);
   return member(
     {
       id: 'barnaby',
       name: 'Old Barnaby',
       greeting: 'Barnaby',
-      look: { height: 1.52, roundness: 0.6, hat: 'pompom', hatColor: '#5E7391', wrap: 'scarf', wrapColor: '#1F5B43', wrapAccent: '#B3262E', mittenColor: '#4A2F22' },
+      look: { height: 1.57, roundness: 0.62, hat: 'postal', hatColor: '#9A5532', wrap: 'scarf', wrapColor: '#1F5B43', wrapAccent: '#B3262E', mittenColor: '#4A2F22' },
       lines: lines('I clear the path. The sky fills it in. We have an arrangement.', 'Mind the heap. It took me all evening to teach it to stand.'),
     },
     {
       speed: 0.55,
-      home: PATH[0],
+      home: PATH[1],
       heading: west,
+      startAt: 3,
       routine: [
         ...Array.from({ length: PATH_STEPS }, (_, i) => [
           carry({ hold: 'shovel', start: i ? undefined : () => void (board.path = 0) }, PATH[i]!),
           busy(3.4, 3.8, { heading: west, end: () => void (board.path = i + 1) }),
         ]).flat(),
-        stay(4, 5, { heading: toward(PATH[3], at(1, 60)), look: AURORA, pose: 'rest', gestures: gestures('nod', 'think') }),
-        go(PATH[2], PATH[1], PATH[0]),
+        go(check),
+        stay(4, 5, { heading: toward(check, at(1, 60)), look: AURORA, pose: 'rest', gestures: gestures('nod', 'think') }),
+        go(PATH[1], PATH[0]),
       ],
     },
   );
@@ -267,9 +278,9 @@ const lane = (from: number, to: number, side: number): Point[] => {
 };
 
 function sledgers(board: Board): CastMember[] {
-  const north = lane(72, 44, -0.55);
+  const north = lane(72, 44, -1.55);
   const south = lane(44, 72, 0.85);
-  const home = north[0]!;
+  const home = north[3]!;
   board.sledge.x = home.x;
   board.sledge.z = home.z + 1.15;
   board.sledge.heading = Math.PI;
@@ -278,7 +289,7 @@ function sledgers(board: Board): CastMember[] {
       id: 'hazel',
       name: 'Hazel Quince',
       greeting: 'Hazel',
-      look: { height: 1.5, roundness: 0.35, hat: 'pompom', hatColor: '#1F5B43', wrap: 'scarf', wrapColor: '#6B3A4A', wrapAccent: '#EFE3C8', mittenColor: '#E2B04A' },
+      look: { height: 1.52, roundness: 0.3, hat: 'postal', hatColor: '#695485', wrap: 'scarf', wrapColor: '#6B3A4A', wrapAccent: '#EFE3C8', mittenColor: '#E2B04A' },
       lines: lines('Faster, says Button. I am a snowman, says I.', 'We are going nowhere in particular, and we are nearly there.'),
     },
     {
@@ -286,8 +297,10 @@ function sledgers(board: Board): CastMember[] {
       home,
       heading: Math.PI,
       group: 'sledge',
+      startAt: 1,
       routine: [
-        carry({ pose: 'tow' }, ...north),
+        carry({ pose: 'tow' }, ...north.slice(0, 4)),
+        carry({ pose: 'tow' }, ...north.slice(4)),
         stay(3, 4, { pose: 'tow', heading: 0, look: [home.x, 0.7, home.z], gestures: gestures('nod', 'talk', 'wave') }),
         carry({ pose: 'tow' }, ...south),
         stay(3, 4, { pose: 'tow', heading: Math.PI, gestures: gestures('cheer', 'talk') }),
@@ -324,10 +337,10 @@ function sledgers(board: Board): CastMember[] {
 // ---------------------------------------------------------------- the fir
 
 /** Where the helper stands, where the two hands meet, where the bauble is hung and where it is admired from. */
-const HELPER = at(-2.0, 67.0);
-const HANDOVER = at(-1.5, 66.3);
-const HANGING = at(-2.02, 65.5);
-const ADMIRING = at(-1.45, 64.6);
+const HELPER = at(-1.46, 64.3);
+const HANDOVER = at(-0.76, 63.53);
+const HANGING = at(-2.22, 64.63);
+const ADMIRING = at(-1.68, 63.25);
 
 function decorators(board: Board): CastMember[] {
   const top: [number, number, number] = [FIR.x, 2.1, FIR.z];
@@ -336,7 +349,7 @@ function decorators(board: Board): CastMember[] {
       id: 'fern',
       name: 'Fern',
       greeting: 'Fern',
-      look: { height: 1.08, roundness: 0.7, hat: 'earmuffs', hatColor: '#E2B04A', wrap: 'scarf', wrapColor: '#1F5B43', wrapAccent: '#EFE3C8', mittenColor: '#B3262E' },
+      look: { height: 1.03, roundness: 0.94, hat: 'earmuffs', hatColor: '#E2B04A', wrap: 'scarf', wrapColor: '#1F5B43', wrapAccent: '#EFE3C8', mittenColor: '#B3262E' },
       lines: lines('I hand them up. I have only dropped the ones that bounce.', 'Red, gold, red, gold. Do not tell Noel I put in a blue one.'),
     },
     {
@@ -346,7 +359,7 @@ function decorators(board: Board): CastMember[] {
       group: 'fir',
       routine: [
         // A shallow dip with both mittens down: the full stoop reads as a fall on somebody this round.
-        stay(1.5, 1.9, { hold: null, pose: 'push', lift: -0.1, heading: toward(HELPER, BAUBLE_BOX), look: eye(BAUBLE_BOX, 0.3) }),
+        busy(2.1, 2.5, { hold: null, pose: 'push', lift: -0.1, heading: toward(HELPER, BAUBLE_BOX), look: eye(BAUBLE_BOX, 0.3) }),
         stay(0.8, 1, { hold: 'bauble', heading: toward(HELPER, HANDOVER), look: eye(HANDOVER, 1), start: () => board.raise('offer'), until: () => board.take('taken'), patience: 9, fidget: LOOKING }),
         stay(1.2, 1.6, { hold: null, heading: toward(HELPER, FIR), look: top, gestures: gestures('cheer', 'point') }),
       ],
@@ -357,13 +370,14 @@ function decorators(board: Board): CastMember[] {
       id: 'noel',
       name: 'Noel Tinsel',
       greeting: 'Noel',
-      look: { height: 1.56, roundness: 0.4, hat: 'beret', hatColor: '#B3262E', wrap: 'bowtie', wrapColor: '#1F5B43', wrapAccent: '#E2B04A', mittenColor: '#5E7391' },
+      look: { height: 1.62, roundness: 0.13, hat: 'beret', hatColor: '#B3262E', wrap: 'bowtie', wrapColor: '#1F5B43', wrapAccent: '#E2B04A', mittenColor: '#5E7391' },
       lines: lines('Higher on the left. No, my left. The tree has no left.', 'Every bauble in its place. Its place changes nightly.'),
     },
     {
       speed: 0.7,
-      home: HANDOVER,
-      heading: toward(HANDOVER, HELPER),
+      home: HANGING,
+      heading: toward(HANGING, FIR),
+      startAt: 2,
       group: 'fir',
       routine: [
         stay(0.5, 0.7, { hold: null, heading: toward(HANDOVER, HELPER), look: eye(HELPER, 0.8), pose: 'offer', until: () => board.take('offer'), patience: 9, fidget: LOOKING, end: () => board.raise('taken') }),
@@ -392,6 +406,7 @@ function fighter(board: Board, who: Who, side: 0 | 1): CastMember {
     heading: facing,
     child: true,
     group: `fight${side}`,
+    startAt: side === 0 ? 1 : 0,
     routine: [
       // Down behind the wall, patting the next one together until it is their turn.
       stay(1, 1.4, { hold: null, lift: -0.1, pose: 'push', heading: facing, until: () => board.turn === side, patience: 8, fidget: PEEKING }),
@@ -453,14 +468,14 @@ function dancers(board: Board): CastMember[] {
       id: 'pepper',
       name: 'Pepper Sprig',
       greeting: 'Pepper',
-      look: { height: 1.46, roundness: 0.35, hat: 'tophat', hatColor: '#3F4A6B', wrap: 'bowtie', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#EFE3C8' },
+      look: { height: 1.61, roundness: 0.2, hat: 'tophat', hatColor: '#3F4A6B', wrap: 'bowtie', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#EFE3C8' },
       lines: lines('One two three, one two three, one two snowdrift.', 'I lead. That is, I fall over first.'),
     }, 0),
     dancer(board, {
       id: 'merry',
       name: 'Merry Sprig',
       greeting: 'Merry',
-      look: { height: 1.32, roundness: 0.55, hat: 'earmuffs', hatColor: '#E2B04A', wrap: 'shawl', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#1F5B43' },
+      look: { height: 1.22, roundness: 0.98, hat: 'earmuffs', hatColor: '#E2B04A', wrap: 'shawl', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#1F5B43' },
       lines: lines('We have danced to this carol before. It was also slow.', 'He counts aloud. It helps nobody.'),
     }, 1),
   ];

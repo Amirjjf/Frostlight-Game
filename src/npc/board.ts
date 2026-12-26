@@ -42,7 +42,7 @@ export function createBoard() {
   const signals = new Set<string>();
   const flings: Fling[] = Array.from({ length: 8 }, () => ({ kind: 'clod', from: [0, 0, 0], to: [0, 0, 0], start: -100, seconds: 1 }));
   let next = 0;
-  const board = {
+  const opening = {
     /** Seconds the street has been living. */
     time: 0,
     bread: LOAVES,
@@ -54,6 +54,9 @@ export function createBoard() {
     hatted: false,
     /** Whose turn it is in the snowball fight. */
     turn: 0,
+  };
+  const board = {
+    ...opening,
     /** Lamps the lamplighter looks after, and when each was last tended. */
     lamps: [] as Point[],
     tended: [] as number[],
@@ -69,6 +72,19 @@ export function createBoard() {
     offered: new Array<boolean>(STALLS).fill(false),
     /** 1 for a shopper with something just bought in their hands. */
     bought: new Uint8Array(SHOPPERS),
+
+    reset() {
+      Object.assign(board, opening);
+      board.tended.fill(-1000);
+      board.at.fill(-1);
+      board.till.fill(0);
+      board.offered.fill(false);
+      board.bought.fill(0);
+      for (const fling of flings) fling.start = -100;
+      claims.clear();
+      signals.clear();
+      next = 0;
+    },
 
     /** Asks at the counter, waiting a turn if need be. True once something is held out for this shopper. */
     order(stall: number, shopper: number): boolean {
@@ -112,6 +128,9 @@ export function createBoard() {
     },
     raise(signal: string): void {
       signals.add(signal);
+    },
+    has(signal: string): boolean {
+      return signals.has(signal);
     },
     /** True once for each time the signal was raised. */
     take(signal: string): boolean {

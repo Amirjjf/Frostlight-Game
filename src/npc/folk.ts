@@ -6,7 +6,7 @@
  */
 import type { Gesture, Mood, Motion, Vec3 } from '../contracts';
 import { type Item, type Pose, POSE_FOR } from './board';
-import { clamp, headingTo, type Obstacles, type Point, wrapAngle } from './steering';
+import { clamp, crossesCircle, headingTo, type Obstacles, type Point, wrapAngle, yieldSpace } from './steering';
 
 export type Activity = 'walk' | 'stand' | 'work' | 'chat' | 'notice' | 'talk' | 'react';
 
@@ -113,10 +113,12 @@ export interface PipState {
   x: number;
   z: number;
   speed: number;
+  /** Pip still has physical space behind the title card. */
+  greetings?: boolean;
 }
 
 export interface Surroundings {
-  /** Null while Pip is not part of the scene, as behind the main menu. */
+  /** Null when the street is staged before Pip has been placed. */
   pip: PipState | null;
   folk: readonly Folk[];
   obstacles: Obstacles;
@@ -131,7 +133,8 @@ export const NOTICE_RANGE = 3.2;
 const WAIT_RANGE = 2.1;
 const WAIT_LIMIT = 7;
 const TALK_DISTANCE = 1.2;
-const PIP_SPACE = 0.82;
+export const PIP_SPACE = 1.1;
+const PIP_COMFORT = 1.37;
 const FOLK_SPACE = 0.7;
 const PIP_HEAD = 0.95;
 const ACCELERATION = 1.1;
@@ -294,6 +297,10 @@ export class Folk {
     this.interrupt = 'none';
     this.partner = null;
     this.reaction = null;
+    this.gesture = this.greeted = null;
+    this.rest = this.blink = this.returning = this.waited = this.greetCooldown = this.noticeCooldown = 0;
+    this.chatCooldown = 6 + this.random() * 20;
+    this.motion.speed = this.motion.turn = 0;
     this.activity = 'stand';
     this.hidden = false;
     this.hold = null;
@@ -409,7 +416,9 @@ export class Folk {
     const pip = around.pip;
     const pipDistance = pip ? Math.hypot(pip.x - this.position.x, pip.z - this.position.z) : Infinity;
     if (pipDistance > WAIT_RANGE + 0.6) this.waited = 0;
-    if (pip && this.interrupt === 'none' && !this.reaction && this.hop < 0 && !this.hidden) this.considerNotice(pip, pipDistance);
+    if (pip && pip.greetings !== false && this.interrupt === 'none' && !this.reaction && this.hop < 0 && !this.hidden) {
+      this.considerNotice(pip, pipDistance);
+    }
 
     if (this.reaction && this.interrupt !== 'talk') this.recover(dt, pip, pipDistance);
     else {
@@ -433,8 +442,15 @@ export class Folk {
 
     if (this.config.mount && !this.errand) {
       this.config.mount(this.ride);
-      this.position.x = this.anchor.x = this.ride.x;
-      this.position.z = this.anchor.z = this.ride.z;
+      // The sledge has its own steering. Dancers move under their own legs.
+      const dx = this.ride.x - fromX;
+      const dz = this.ride.z - fromZ;
+      const fraction = this.ride.speed > 0 ? Math.min(1, this.ride.speed * dt / (Math.hypot(dx, dz) || 1)) : 1;
+      this.position.x = fromX + dx * fraction;
+      this.position.z = fromZ + dz * fraction;
+      if (pip && this.ride.speed > 0) yieldSpace(this.position, fromX, fromZ, pip, PIP_SPACE, around.obstacles, BODY_RADIUS, this.heading);
+      this.anchor.x = this.position.x;
+      this.anchor.z = this.position.z;
       // Talking or laughing, they may turn to whom they please.
       if (this.interrupt === 'none' && !this.reaction) this.heading = this.ride.heading;
       this.lift = this.ride.lift;
@@ -446,12 +462,14 @@ export class Folk {
         if (other === this || other.config.mount || this.alongside(other)) continue;
         this.keepDistance(other.position.x, other.position.z, FOLK_SPACE, 0.9, dt);
       }
-      if (pip) this.keepDistance(pip.x, pip.z, PIP_SPACE, 1.8, dt);
+      if (pip) this.keepDistance(pip.x, pip.z, PIP_COMFORT, 1.8, dt);
       around.obstacles.resolve(this.position, BODY_RADIUS);
+      if (pip) yieldSpace(this.position, fromX, fromZ, pip, PIP_SPACE, around.obstacles, BODY_RADIUS, this.heading);
     }
 
     // What the legs animate is the distance really covered, however it came about.
-    this.motion.speed = this.config.mount ? this.ride.speed : Math.hypot(this.position.x - fromX, this.position.z - fromZ) / dt;
+    const speed = Math.hypot(this.position.x - fromX, this.position.z - fromZ) / dt;
+    this.motion.speed = this.config.mount ? Math.min(this.ride.speed, speed * 2) : speed;
     this.motion.turn = wrapAngle(this.heading - fromHeading) / dt;
     this.aim(dt, pip, pipDistance);
   }
@@ -484,6 +502,8 @@ export class Folk {
   }
 
   private considerNotice(pip: PipState, distance: number): void {
+    // Busy hands and active work say what the person is here to do. A glance can still acknowledge Pip.
+    if (this.hold || this.activity === 'work' || this.config.mount) return;
     const waits = this.activity === 'walk' && distance < WAIT_RANGE && pip.speed < 1 && this.waited < WAIT_LIMIT;
     if (!waits && (this.noticeCooldown > 0 || distance > NOTICE_RANGE)) return;
     this.interrupt = 'notice';
@@ -562,7 +582,7 @@ export class Folk {
 
   private routine(dt: number, around: Surroundings): void {
     if (this.hop >= 0) {
-      this.climb(dt);
+      this.climb(dt, around.pip);
       return;
     }
     if (this.errand) {
@@ -664,9 +684,10 @@ export class Folk {
   }
 
   /** The hop from the ground onto the seat, turning to face the way they will sit. */
-  private climb(dt: number): void {
+  private climb(dt: number, pip: PipState | null): void {
     const { home, heading, perch } = this.config;
     this.activity = 'stand';
+    if (pip && crossesCircle(this.position.x, this.position.z, home, pip, PIP_SPACE)) return;
     this.hop = Math.min(1, this.hop + dt / HOP_SECONDS);
     const t = this.hop * this.hop * (3 - 2 * this.hop);
     this.position.x = this.hopFrom.x + (home.x - this.hopFrom.x) * t;
@@ -694,13 +715,15 @@ export class Folk {
       const dx = other.x - this.position.x;
       const dz = other.z - this.position.z;
       const gap = Math.hypot(dx, dz);
-      if (gap > 1.7 || gap === 0) continue;
+      const personal = i === around.folk.length;
+      const range = personal ? 2.45 : 1.7;
+      if (gap > range || gap === 0) continue;
       const ahead = (dx * sin + dz * cos) / gap;
       if (ahead < 0.2) continue;
       // Positive lateral is on the left. Pass on the right unless they are clearly there already.
       const lateral = dx * cos - dz * sin;
-      bias += (lateral > -0.15 ? -1 : 1) * (1.7 - gap) * 0.8;
-      if (ahead > 0.6) room = Math.min(room, clamp((gap - 0.6) / 0.7, 0.25, 1));
+      bias += (lateral > -0.15 ? -1 : 1) * (range - gap) * (personal ? 1 : 0.8);
+      if (ahead > 0.6) room = Math.min(room, clamp((gap - (personal ? PIP_SPACE : 0.6)) / 0.7, 0.25, 1));
     }
     bias = clamp(bias, -1.1, 1.1) * Math.min(1, distance);
 
@@ -783,7 +806,7 @@ export class Folk {
 
 /** True when Pip or a neighbour is standing about where `self` wants to be. */
 function crowded(point: Point, self: Folk, around: Surroundings): boolean {
-  if (around.pip && Math.hypot(around.pip.x - point.x, around.pip.z - point.z) < 1.1) return true;
+  if (around.pip && Math.hypot(around.pip.x - point.x, around.pip.z - point.z) < PIP_COMFORT) return true;
   for (const other of around.folk) {
     if (other === self || self.alongside(other)) continue;
     if (Math.hypot(other.position.x - point.x, other.position.z - point.z) < FOLK_SPACE) return true;
