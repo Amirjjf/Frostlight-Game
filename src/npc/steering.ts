@@ -76,13 +76,21 @@ export function yieldSpace(point: Point, fromX: number, fromZ: number, centre: P
   point.z = fromZ;
 }
 
-/** `gates` are colliders that are not always there, such as the leaf of a door. */
-export function createObstacles(colliders: readonly ColliderDesc[], gates?: ReadonlyMap<ColliderDesc, () => boolean>): Obstacles {
+/**
+ * `gates` are colliders that are not always there, such as the leaf of a door. `floor` says how high the walked
+ * ground lies under a point, where it is not level: what is a step or a lintel is judged from there.
+ */
+export function createObstacles(
+  colliders: readonly ColliderDesc[],
+  gates?: ReadonlyMap<ColliderDesc, () => boolean>,
+  floor?: (x: number, z: number) => number,
+): Obstacles {
   const boxes: Box[] = [];
   const circles: Circle[] = [];
   for (const collider of colliders) {
     if (collider.shape === 'mesh') continue;
-    const [x, y, z] = collider.position;
+    const [x, above, z] = collider.position;
+    const y = above - (floor?.(x, z) ?? 0);
     if (collider.shape === 'cylinder') {
       if (y + collider.halfHeight >= STEP_HEIGHT && y - collider.halfHeight < OVERHEAD) circles.push({ x, z, radius: collider.radius });
       continue;

@@ -9,7 +9,9 @@ export type Item =
   | 'tray' | 'loaf' | 'mug' | 'cone' | 'parcel' | 'bauble' | 'shovel' | 'pole' | 'snowball' | 'hat'
   | 'pretzel' | 'horse' | 'cane' | 'scarf' | 'candle'
   // Merry Market: what is bought there, and what its sellers have their mittens in.
-  | 'gingerbread' | 'wreath' | 'oranges' | 'orange' | 'pouring' | 'gift' | 'wicks' | 'knitting' | 'polish' | 'sweetbag';
+  | 'gingerbread' | 'wreath' | 'oranges' | 'orange' | 'pouring' | 'gift' | 'wicks' | 'knitting' | 'polish' | 'sweetbag'
+  // Lantern Lane: the post, the carollers' music and the family's string of lights.
+  | 'letters' | 'songbook' | 'lights';
 
 /** How the arms are held. Null leaves them to the character's own gestures. */
 export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free' | 'aim' | 'embraceR' | 'embraceL'
@@ -19,7 +21,7 @@ export const POSE_FOR: Record<Item, Pose> = {
   tray: 'carry', loaf: 'cradle', mug: 'cup', cone: 'cup', parcel: 'carry', bauble: 'offer', shovel: 'shovel', pole: 'pole',
   snowball: 'hold', hat: 'offer', pretzel: 'cradle', horse: 'cradle', cane: 'cup', scarf: 'carry', candle: 'rest',
   gingerbread: 'cradle', wreath: 'carry', oranges: 'carry', orange: 'sort', pouring: 'pour', gift: 'wrap', wicks: 'dip',
-  knitting: 'knit', polish: 'wrap', sweetbag: 'wrap',
+  knitting: 'knit', polish: 'wrap', sweetbag: 'wrap', letters: 'cradle', songbook: 'offer', lights: 'offer',
 };
 
 /** Who is being served at each of `count` counters, and whether the goods are held out yet. */

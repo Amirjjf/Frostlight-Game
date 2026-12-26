@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { Settings } from '../contracts';
 import { QUALITY_LEVELS, SENSITIVITY } from '../state';
-import { AUDIO_VOLUME, DEFAULT_VOLUME } from '../state/settings';
+import { AUDIO_VOLUME, DEFAULT_MUSIC, DEFAULT_VOLUME } from '../state/settings';
 import { Card } from './Card';
 import { MenuItem } from './MenuItem';
 
@@ -20,6 +20,8 @@ const QUALITY_NAMES = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultr
 export function SettingsPage({ settings, onChange, place, onBack }: SettingsPageProps) {
   const volumeId = useId();
   const volume = settings.volume ?? DEFAULT_VOLUME;
+  const musicId = useId();
+  const music = settings.music ?? DEFAULT_MUSIC;
   return (
     <Card title="Settings" place={place}>
       <fieldset className="fl-choice">
@@ -55,6 +57,11 @@ export function SettingsPage({ settings, onChange, place, onBack }: SettingsPage
         <label htmlFor={volumeId}><span>Sound volume</span></label>
         <output htmlFor={volumeId}>{Math.round(volume * 100)}%</output>
         <input id={volumeId} type="range" {...AUDIO_VOLUME} value={volume} onChange={(event) => onChange({ volume: event.target.valueAsNumber })} />
+      </div>
+      <div className="fl-slider">
+        <label htmlFor={musicId}><span>Music volume</span></label>
+        <output htmlFor={musicId}>{Math.round(music * 100)}%</output>
+        <input id={musicId} type="range" {...AUDIO_VOLUME} value={music} onChange={(event) => onChange({ music: event.target.valueAsNumber })} />
       </div>
       <label className="fl-check">
         <span>Mute sound</span>

@@ -11,6 +11,7 @@ import { comeOut, type Doorway, doorway, goIn } from './doorways';
 import { errands } from './errands';
 import type { Folk, FolkConfig, Task } from './folk';
 import { hosts } from './hosts';
+import { lanePeople } from './lane';
 import { market, stalls } from './market';
 import { merry } from './merry';
 import { hut, neighbours } from './neighbours';
@@ -46,6 +47,10 @@ export interface CastMember extends FolkConfig {
   seat?: (brain: Folk) => void;
   /** A look round of their own, every time they are updated. */
   watch?: (brain: Folk) => void;
+  /** Wears a post bag. */
+  satchel?: boolean;
+  /** Tows a sledge of their own. */
+  trails?: boolean;
 }
 
 type Places = Pick<WorldBuild, 'spots' | 'paths' | 'doors' | 'interiors'>;
@@ -318,6 +323,7 @@ export function cast(places: Places, colliders: WorldBuild['colliders'], obstacl
     ...market(places.spots, board),
     ...admirers(board),
     ...merry(places.spots, board),
+    ...lanePeople(places.spots),
     ...hosts(places.interiors),
   ];
 }
