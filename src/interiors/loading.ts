@@ -52,8 +52,24 @@ function waiting(entrance: RoomEntrance): InteriorBuild {
   };
 }
 
-function betweenFrames(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+let lastTurn: Promise<void> = Promise.resolve();
+
+/** The time after the next picture. Everybody who loads in the background gets a frame alone, so that their work never adds up. */
+export function betweenFrames(): Promise<void> {
+  return lastTurn = lastTurn.then(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+}
+
+/** Does something long in small pieces between the frames, or, if not `staged`, all of it now. */
+export async function inSlices<T>(steps: Generator<void, T>, staged: boolean): Promise<T> {
+  for (;;) {
+    if (staged) await betweenFrames();
+    const start = performance.now();
+    let step;
+    do step = steps.next(); while (!step.done && (!staged || performance.now() - start < BUILD_BUDGET_MS));
+    const duration = performance.now() - start;
+    if (staged && duration > 2 * BUILD_BUDGET_MS) performance.measure('frost:slice-overrun', { start, duration });
+    if (step.done) return step.value;
+  }
 }
 
 interface RoomJob {

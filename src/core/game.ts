@@ -1,4 +1,4 @@
-import { HalfFloatType, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget } from 'three';
+import { HalfFloatType, Mesh, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget, type Object3D } from 'three';
 import type { DebugApi, GameContext, GameHandle, InteriorBuild, InteriorId, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
 import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
@@ -6,16 +6,19 @@ import { createFinale, type Finale } from '../finale';
 import { createShow } from '../finale/show';
 import { finaleView } from '../finale/view';
 import { createPlaces, keepInside, type Places } from '../interiors';
+import { betweenFrames, inSlices } from '../interiors/loading';
 import { createDialogueStage, createNpcs } from '../npc';
 import { roster } from '../npc/roster';
 import { createPhysics } from '../physics';
 import { createCameraRig, createPlayer } from '../player';
 import { createQuests } from '../quests';
 import { createLights, createMaterials, createRenderer, createView } from '../render';
+import { WinterMaterials } from '../render/materials';
 import { gameStore, loadSave } from '../state';
 import { hideStartup, showStartup, updateStartup } from '../ui/startup';
 import { buildWorld } from '../world';
 import { DetailBake } from '../world/kit/detailBake';
+import { Upload } from '../world/sight';
 import { createDoors } from './doors';
 import { createEventBus } from './events';
 import { createInteractions } from './interactions';
@@ -24,6 +27,8 @@ import { createRandom } from './random';
 import { resumePosition, savedRoom } from './room-save';
 
 const DEFAULT_SEED = 1224;
+/** Geometry of a district that goes to the graphics card with one picture. */
+const UPLOAD_BYTES = 3_000_000;
 
 /** Startup timings, readable in the browser's performance panel and by the measuring tools. */
 const mark = (name: string) => performance.mark(`frost:${name}`);
@@ -52,7 +57,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   // Diagnostic entry points need the complete world for immediate camera changes and input.
   const diagnostic = ['view', 'play', 'lookdev', 'debug'].some((key) => params.has(key));
   const detailBake = diagnostic ? undefined : new DetailBake();
-  // Direct screenshot links have no title. Their first picture can be inside.
+  // Direct screenshot links have no title. Their first picture can be inside or in an outer district.
   const deferRooms = !params.has('view');
   const settings = gameStore.getState().settings;
   const progress = (value: number, stage: string) => updateStartup(value, stage, gameStore.getState().settings.reducedMotion);
@@ -101,6 +106,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   // The leaves of the doors that open go in one by one, as their owner takes each out while it is open.
   const leaves = new Set([...(world.doors?.values() ?? [])].map((door) => door.leaf));
   physics.addColliders(world.colliders.filter((collider) => !leaves.has(collider)));
+  const gates = new Map(deferRooms ? [...world.outer.gates].map(([id, gate]) => [id, physics.addColliders([gate])] as const) : []);
   const doors = createDoors(world.doors, physics);
   mark('colliders');
   progress(70, 'The city and its paths are ready');
@@ -255,6 +261,32 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     loadedRooms.add(room.id);
     mark(`room:${room.id}`);
   };
+  /** Gets a district ready behind the title, so that nothing is left to do in the moment in which its arch comes into view. */
+  const prepareDistrict = async (root: Object3D) => {
+    // The same that the view does for the city when it is made.
+    if (materials instanceof WinterMaterials) materials.separateInstances(root);
+    root.traverse((object) => {
+      if (object instanceof Mesh && object.renderOrder === 0 && /^snow(Packed)?\//.test(object.material.name)) object.renderOrder = 1;
+    });
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType }), upload = new Upload(root), programs: Promise<unknown>[] = [];
+    await inSlices((function* () {
+      for (const piece of [...root.children, upload]) {
+        const previous = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        try {
+          programs.push(renderer.compileAsync(piece, camera, scene));
+        } finally {
+          renderer.setRenderTarget(previous);
+        }
+        yield;
+      }
+    })(), true);
+    await Promise.all(programs);
+    target.dispose();
+    scene.add(upload);
+    while (upload.next(UPLOAD_BYTES)) await betweenFrames();
+    upload.removeFromParent();
+  };
   /** Draws what a named view looks at: its room, with Pip just inside, or the city. */
   const visit = (name: string) => {
     const id = viewRooms.get(name);
@@ -379,7 +411,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       if (pendingStart !== undefined) return;
       const inside = fresh ? null : savedRoom(gameStore.getState().save, world.interiors);
       const loadingRoom = inside ? loadRoom(inside.id) : undefined;
-      if (!detailBake?.pending && throwing && !loadingRoom) {
+      const [x, , z] = gameStore.getState().save.position;
+      const loadingDistricts = fresh ? undefined : world.outer.needed(x, z);
+      if (!detailBake?.pending && throwing && !loadingRoom && !loadingDistricts) {
         start(fresh, inside);
         return;
       }
@@ -391,6 +425,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
         prepareThrowing().then(() => progress(50, 'Snowballs are ready')),
         detailReady,
         loadingRoom?.then(() => inside, () => null) ?? inside,
+        // Its arch stays shut if it fails.
+        loadingDistricts?.catch(() => undefined),
       ]).then(([, , room]) => {
         pendingStart = undefined;
         progress(100, 'Ready to play');
@@ -460,8 +496,21 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     await detailBake?.run();
     if (detailBake) mark('world-detail');
   })();
+  // A new game waits for the detail of the city. So the outer districts take no frames before that.
+  const districtsReady = firstPicture.then(() => deferRooms ? world.outer.run({
+    solid: (surfaces) => void physics.addColliders(surfaces),
+    running: {
+      free: Promise.allSettled([detailReady, roomsReady]),
+      prepare: prepareDistrict,
+      joined(id) {
+        gates.get(id)?.();
+        mark(`district:${id}`);
+      },
+    },
+  }) : undefined);
+  void districtsReady.catch((error: unknown) => console.error(error));
   const ready = (async () => {
-    await Promise.all([detailReady, roomsReady]);
+    await Promise.all([detailReady, roomsReady, districtsReady]);
     if (debugThrowing) await prepareThrowing();
     await new Promise<void>((resolve) => {
       let left = 3;
