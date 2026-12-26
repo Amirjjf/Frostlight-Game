@@ -1,10 +1,11 @@
 import type { InteriorBuild, InteriorId, WorldInput } from '../../contracts';
 import { bakeryRoom } from './bakery';
+import { christmasRoom } from './christmas';
 
 /** Every room Pip can enter, hidden until they do. */
 export function buildInteriors(input: WorldInput): ReadonlyMap<InteriorId, InteriorBuild> {
   const rooms = new Map<InteriorId, InteriorBuild>();
-  for (const room of [bakeryRoom(input)]) {
+  for (const room of [bakeryRoom(input), christmasRoom(input)]) {
     room.root.visible = false;
     rooms.set(room.id, room);
   }
