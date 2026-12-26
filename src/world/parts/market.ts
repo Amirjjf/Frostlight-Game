@@ -30,7 +30,7 @@ const LOOK: Record<StallGoods, { paint: string; cloth: readonly [string, string]
   candles: { paint: PAINT.pine, cloth: [PAINT.wine, PAINT.gold], sign: null, mood: 5 },
 };
 
-const star = (r: number): Point2[] => Array.from({ length: 10 }, (_, i) => {
+export const star = (r: number): Point2[] => Array.from({ length: 10 }, (_, i) => {
   const a = (i / 10) * Math.PI * 2, k = i % 2 ? r * 0.44 : r;
   return [-Math.sin(a) * k, Math.cos(a) * k] as const;
 });
@@ -174,8 +174,18 @@ export function stall(site: Site, kind: StallGoods): void {
   snowMound(b, 1.85, 1.35, 0.13, look.mood + 3, 6, 20);
 }
 
-/** What the stall sells: on the counter, on the shelves behind the seller, and hanging under the cloth. */
-function wares(site: Site, kind: StallGoods): void {
+/** Inner measures of a stall that decide where its goods lie. */
+export interface Counter {
+  W: number;
+  D: number;
+  WALL: number;
+  /** Middle of the counter and height of its top. */
+  COUNTER: number;
+  TOP: number;
+}
+
+/** Ways to lay out goods, shared by the stalls of the square and the huts of Merry Market. */
+export function display(site: Site, { W, D, WALL, COUNTER, TOP }: Counter) {
   const { b, dice } = site;
   const row = (n: number, w: number, draw: (x: number, i: number) => void) => {
     for (let i = 0; i < n; i++) draw(-w / 2 + (w * (i + 0.5)) / n + dice.spread(0.015), i);
@@ -184,8 +194,9 @@ function wares(site: Site, kind: StallGoods): void {
     for (const [k, y] of [1.2, 1.64].entries()) row(n, W - 0.4, (x, i) => draw(x, y, -D / 2 + 0.18, i + k * 3));
   };
   /** Goods on ribbons from the front beam, below the hem of the cloth. The middle stays free for the seller's face. */
+  const wing = W / 2 - 0.74;
   const hanging = (n: number, draw: (i: number) => void, drop = 0) => row(n, 1, (_, i) => {
-    const half = n / 2, k = i % half, x = (i < half ? -1 : 1) * (0.56 + (0.56 * (k + 0.2)) / half), y = 1.69 - drop - ((i * 5) % 3) * 0.05;
+    const half = n / 2, k = i % half, x = (i < half ? -1 : 1) * (0.56 + (wing * (k + 0.2)) / half), y = WALL - 0.51 - drop - ((i * 5) % 3) * 0.05;
     b.use('cloth', PAINT.red);
     b.only(NEAR, () => tube(b, [[x, WALL - 0.03, D / 2 - 0.04], [x, y, D / 2 - 0.04]], 0.005, 3));
     b.at({ x, y, z: D / 2 - 0.04, ry: dice.spread(0.35) }, () => draw(i));
@@ -200,6 +211,13 @@ function wares(site: Site, kind: StallGoods): void {
     }
     draw();
   });
+  return { row, shelf, hanging, showcase };
+}
+
+/** What the stall sells: on the counter, on the shelves behind the seller, and hanging under the cloth. */
+export function wares(site: Site, kind: StallGoods, counter: Counter = { W, D, WALL, COUNTER, TOP }): void {
+  const { b, dice } = site, { W: width, COUNTER: middle, TOP: top } = counter;
+  const { row, shelf, hanging, showcase } = display(site, counter);
   const bauble = (r: number, color: string) => {
     b.use('paint', color, 1.15);
     ball(b, 0, 0, 0, r, 10, 6);
@@ -210,7 +228,7 @@ function wares(site: Site, kind: StallGoods): void {
   switch (kind) {
     case 'baubles':
       hanging(8, (i) => bauble(0.062 + (i % 3) * 0.012, GLASS[i % 7]), 0.06);
-      row(3, W - 0.2, (x, k) => showcase(x, 0.72, () => {
+      row(3, width - 0.2, (x, k) => showcase(x, 0.72, () => {
         for (let i = 0; i < 12; i++) b.at({ x: -0.255 + (i % 4) * 0.17, y: 0.075, z: -0.15 + Math.floor(i / 4) * 0.15 }, () => bauble(0.066, GLASS[(i * (k + 1) + k * 2) % 7]));
       }));
       shelf((x, y, z, i) => b.at({ x, y: y + 0.1, z }, () => {
@@ -226,7 +244,7 @@ function wares(site: Site, kind: StallGoods): void {
         if (i % 2) b.at({ y: -0.09, s: 0.13 }, () => pretzel(b, dice));
         else heart(b, 0, -0.08, 0, 0.19, '#a5602c');
       });
-      b.at({ y: TOP, z: COUNTER }, () => {
+      b.at({ y: top, z: middle }, () => {
         for (const [x, lift, z] of [[-1.05, 0, 0.09], [-0.75, 0, 0.1], [-0.92, 0, -0.1], [-0.9, 0.11, 0.02]] as const) b.at({ x, y: lift, z, ry: dice.spread(0.35) }, () => loaf(b, dice, 0.3, 0.07));
         b.at({ x: -0.38 }, () => boule(b, dice, 0.14));
         b.at({ x: 0.0, z: 0.02 }, () => gugelhupf(b, dice, 0.15));
@@ -249,7 +267,7 @@ function wares(site: Site, kind: StallGoods): void {
         b.use('paint', [PAINT.gold, PAINT.red, PAINT.white, PAINT.green][i % 4]);
         b.at({ y: -0.08 }, () => extrude(b, star(0.1), 0.03, 0.008));
       });
-      b.at({ y: TOP, z: COUNTER }, () => {
+      b.at({ y: top, z: middle }, () => {
         for (const [x, color] of [[-0.98, PAINT.red], [-0.1, PAINT.gold], [0.82, PAINT.cream]] as const) b.at({ x, y: 0.25, s: 0.27, ry: dice.spread(0.3) }, () => pictogram(site, 'horse', color));
         for (const x of [-0.55, 0.36]) {
           for (let k = 0; k < 6; k++) {
@@ -283,7 +301,7 @@ function wares(site: Site, kind: StallGoods): void {
           b.only(NEAR, () => tube(b, [[0, 0.05, 0], [0.01, 0.15, 0]], 0.007, 4));
         });
       });
-      for (let i = 0; i < 9; i++) b.at({ x: -0.12 + i * 0.105, y: TOP + 0.22 + (i % 2) * 0.09, z: COUNTER + (i % 2 ? -0.08 : 0.08), ry: dice.spread(0.4) }, () => {
+      for (let i = 0; i < 9; i++) b.at({ x: -0.12 + i * 0.105, y: top + 0.22 + (i % 2) * 0.09, z: middle + (i % 2 ? -0.08 : 0.08), ry: dice.spread(0.4) }, () => {
         b.use('timber', WOOD.pale);
         tube(b, [[0, -0.24 - (i % 2) * 0.09, 0], [0, 0, 0]], 0.007, 4);
         b.at({ rx: Math.PI / 2 }, () => {
@@ -293,7 +311,7 @@ function wares(site: Site, kind: StallGoods): void {
           }
         });
       });
-      jars(site, [0.98, 1.15], TOP, COUNTER);
+      jars(site, [0.98, 1.15], top, middle);
       shelf((x, y, z, i) => jars(site, [x], y, z, i), 8);
       break;
     }
@@ -308,10 +326,10 @@ function wares(site: Site, kind: StallGoods): void {
           }
         }
       });
-      row(6, W - 0.25, (x, i) => {
+      row(6, width - 0.25, (x, i) => {
         for (let k = 0; k < 3; k++) {
           b.use('cloth', [PAINT.green, PAINT.cream, PAINT.wine, PAINT.blue, PAINT.mustard][(i * 2 + k) % 5], 1.1);
-          b.at({ x, y: TOP + 0.05 + k * 0.09, z: COUNTER, ry: dice.spread(0.12) }, () => box(b, 0, 0, 0, 0.32 - k * 0.015, 0.085, 0.34, 0.032));
+          b.at({ x, y: top + 0.05 + k * 0.09, z: middle, ry: dice.spread(0.12) }, () => box(b, 0, 0, 0, 0.32 - k * 0.015, 0.085, 0.34, 0.032));
         }
       });
       // Woolly hats on the shelves, each with a bobble.
@@ -331,7 +349,7 @@ function wares(site: Site, kind: StallGoods): void {
         site.bulb(x, y + tall + 0.03, z, 'amber', 0.02);
       };
       const wax = [PAINT.cream, '#c8303a', '#e3b04b', PAINT.green, PAINT.white];
-      row(11, W - 0.3, (x, i) => candle(x, TOP, COUNTER + (i % 2 ? 0.12 : -0.1), [0.3, 0.15, 0.24, 0.11][i % 4], 0.045 + (i % 3) * 0.008, wax[i % 5]));
+      row(11, width - 0.3, (x, i) => candle(x, top, middle + (i % 2 ? 0.12 : -0.1), [0.3, 0.15, 0.24, 0.11][i % 4], 0.045 + (i % 3) * 0.008, wax[i % 5]));
       shelf((x, y, z, i) => candle(x, y, z, [0.26, 0.17, 0.3, 0.13][i % 4], 0.045, wax[(i * 2) % 5]), 8);
       hanging(6, (i) => {
         // Dipped candles are sold in pairs on their wick.
@@ -346,7 +364,7 @@ function wares(site: Site, kind: StallGoods): void {
 }
 
 /** Glass-green lids on jars filled with sweets of one colour. */
-function jars(site: Site, xs: readonly number[], y: number, z: number, from = 0): void {
+export function jars(site: Site, xs: readonly number[], y: number, z: number, from = 0): void {
   const { b } = site;
   xs.forEach((x, i) => b.at({ x, y, z }, () => {
     b.use('paint', GLASS[(i + from) % 7], 1.05);

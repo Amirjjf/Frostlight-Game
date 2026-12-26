@@ -16,6 +16,15 @@ export interface SmokeDesc {
   district: DistrictId;
 }
 
+/** Where something hot steams. The animated part lives in `interiors/steam.ts`. */
+export interface Vent {
+  position: Vec3;
+  /** How high the steam climbs before it is gone, and how wide it spreads. */
+  rise: number;
+  width: number;
+  strength?: number;
+}
+
 /** Collected gameplay data next to the geometry. */
 export class WorldData {
   readonly colliders: ColliderDesc[] = [];
@@ -24,6 +33,8 @@ export class WorldData {
   readonly views = new Map<string, { position: Vec3; target: Vec3; fov?: number }>();
   readonly lamps: LampDesc[] = [];
   readonly smoke: SmokeDesc[] = [];
+  /** Hot things in the open air. */
+  readonly vents: Vent[] = [];
   /** Things full of small lights that colour the snow around them. */
   readonly shines: { at: Vec3; colors: readonly string[]; strength: number }[] = [];
   /** Doors that open, by the id of their house. */
@@ -167,7 +178,8 @@ export class Site {
    * a stretch of the street or a group of facades has its own.
    */
   spark(x: number, y: number, z: number, color: string, radius: number, style?: SparkStyle): void {
-    this.lights ??= this.assembly.sparkSet(/^square-(ground|props|tree)$/.test(this.place) ? 'plaza' : this.place, this.district, { dormant: 0.5, intensity: 3.6 });
+    // The carousel never goes dark.
+    this.lights ??= this.assembly.sparkSet(/^square-(ground|props|tree)$/.test(this.place) ? 'plaza' : this.place, this.district, { dormant: this.place.startsWith('carousel') ? 1 : 0.5, intensity: 3.6 });
     this.lights.add(this.b.toWorld(x, y, z), color, radius, style);
   }
 

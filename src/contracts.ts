@@ -1,5 +1,5 @@
 /** Interfaces between modules. Owned by the lead; see docs/ARCHITECTURE.md. */
-import type { Material, Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { Material, Object3D, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 
 // ---------------------------------------------------------------- basics
 
@@ -209,6 +209,14 @@ export interface Door {
   setOpen(amount: number): void;
 }
 
+/** Something that carries Pip, such as the carousel. */
+export interface Ride {
+  /** Where Pip gets on and off. */
+  readonly entry: Vec3;
+  /** Writes the seat Pip gets, in world space, into the two targets. Allocates nothing. */
+  seat(position: Vector3, rotation: Quaternion): void;
+}
+
 export interface WorldBuild {
   /** Everything outdoors. Rooms are not in it. */
   readonly root: Object3D;
@@ -225,6 +233,7 @@ export interface WorldBuild {
   readonly interiors: ReadonlyMap<InteriorId, InteriorBuild>;
   /** Doors that open, by the name of the spot outside them, such as `row-door-bakery`. */
   readonly doors?: ReadonlyMap<string, Door>;
+  readonly rides?: ReadonlyMap<string, Ride>;
   update(dt: number, time: number): void;
 }
 

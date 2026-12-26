@@ -1,4 +1,4 @@
-import { InstancedBufferAttribute, InstancedMesh, LOD, Matrix4, Quaternion, Vector3, type Camera, type Material, type Object3D, type Sphere } from 'three';
+import { DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, LOD, Matrix4, Quaternion, Vector3, type Camera, type Material, type Object3D, type Sphere } from 'three';
 import type { DistrictId, MaterialLibrary, SurfaceId, Vec3 } from '../../contracts';
 import { castCoarseShadow, isLit, linearRgb, type Builder, type MatKey } from './builder';
 import type { ContactMap } from './contact';
@@ -24,7 +24,7 @@ export function resolveMaterial(materials: MaterialLibrary, key: MatKey, distric
 /** Model used up to a distance from the camera in metres. `coarse` takes the distant index of the same model. */
 export interface Level {
   until: number;
-  model: Builder;
+  model: Pick<Builder, 'buffers'>;
   coarse?: boolean;
 }
 
@@ -46,6 +46,15 @@ interface LevelMeshes {
 }
 
 const eye = new Vector3();
+let sets = 0;
+
+/** Only the part in use goes to the graphics card. */
+function send(attribute: InstancedBufferAttribute, count: number): void {
+  attribute.clearUpdateRanges();
+  if (!count) return;
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
 
 /**
  * Sorts instances into detail levels one by one, so that only the bulbs, twigs and firs next to the camera
@@ -54,6 +63,8 @@ const eye = new Vector3();
 class ScatterLevels extends LOD {
   private readonly last = new Vector3(Infinity, Infinity, Infinity);
   private readonly counts: Uint32Array;
+  /** Square of the way after which it sorts again, 0.45 to 0.6 m. Every set has its own, so that they do not all do it in the same frame. */
+  private readonly stride = (0.45 + 0.15 * ((sets++ * 0.618034) % 1)) ** 2;
 
   constructor(
     private readonly source: Float32Array,
@@ -69,7 +80,7 @@ class ScatterLevels extends LOD {
 
   override update(camera: Camera): void {
     eye.setFromMatrixPosition(camera.matrixWorld);
-    if (eye.distanceToSquared(this.last) < 0.36) return;
+    if (eye.distanceToSquared(this.last) < this.stride) return;
     this.last.copy(eye);
     const { source, tints, groups, counts, around } = this;
     const top = groups.length - 1;
@@ -104,8 +115,8 @@ class ScatterLevels extends LOD {
     }
     for (let i = 0; i <= top; i++) {
       const group = groups[i];
-      group.matrices.needsUpdate = true;
-      if (group.colors) group.colors.needsUpdate = true;
+      send(group.matrices, counts[i]);
+      if (group.colors) send(group.colors, counts[i]);
       for (let k = 0; k < group.meshes.length; k++) group.meshes[k].count = counts[i];
     }
   }
@@ -137,6 +148,11 @@ export class InstanceSet {
   }
 
   build(materials: MaterialLibrary, contact: ContactMap): Object3D {
+    return scatter(materials, this.flat(contact));
+  }
+
+  /** Everything about the set as plain numbers, so that it can also come from a worker. */
+  flat(contact: ContactMap): FlatSet {
     const n = this.matrices.length;
     const source = new Float32Array(n * 16);
     this.matrices.forEach((m, i) => m.toArray(source, i * 16));
@@ -146,41 +162,62 @@ export class InstanceSet {
       for (const [i, t] of this.tints.entries()) if (t) tints.set(linearRgb(t), i * 3);
       if (this.options.grounded) for (let i = 0; i < n; i++) contact.tint(source[i * 16 + 12], source[i * 16 + 14], tints, i * 3);
     }
-    const spheres = new Map<string, Sphere>();
-    const groups = this.levels.map(({ until, model, coarse }: Level): LevelMeshes => {
-      // All materials of a level share one set of matrices.
-      const matrices = new InstancedBufferAttribute(source.slice(), 16);
-      const colors = tints ? new InstancedBufferAttribute(tints.slice(), 3) : null;
-      const meshes: InstancedMesh[] = [];
-      for (const [key, buffer] of model.buffers) {
-        if (coarse ? !buffer.farIndices : !buffer.indices) continue;
-        const lit = isLit(key);
-        // Snow on a bough casts the same shadow as the bough, so a model with needles casts only theirs.
-        const casts = !lit && (this.options.shadow ?? false) && (key === 'pine' || !model.buffers.has('pine'));
-        const layered = casts && !coarse && buffer.farIndices > 0;
-        const full = buffer.toGeometry(!lit, layered);
-        const mesh = new InstancedMesh(coarse ? buffer.toFarGeometry(full) : full, resolveMaterial(materials, key, this.district), 0);
-        mesh.name = `${this.name}:${key}`;
-        mesh.instanceMatrix = matrices;
-        mesh.count = n;
-        if (!key.startsWith('window/')) mesh.instanceColor = colors;
-        mesh.castShadow = casts;
-        if (layered) castCoarseShadow(mesh, buffer);
-        mesh.receiveShadow = !lit;
-        // Covers every instance, whichever level it is in later.
-        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-        const { center, radius } = mesh.geometry.boundingSphere!;
-        const signature = `${center.x},${center.y},${center.z},${radius}`;
-        const sphere = spheres.get(signature);
-        if (sphere) mesh.boundingSphere = sphere.clone();
-        else {
-          mesh.computeBoundingSphere();
-          spheres.set(signature, mesh.boundingSphere!);
-        }
-        meshes.push(mesh);
-      }
-      return { until, matrices, colors, meshes };
-    });
-    return new ScatterLevels(source, tints, groups, this.options.around ?? null, this.options.relative ?? false);
+    const { name, district, levels, options } = this;
+    return { name, district, levels, options, source, tints };
   }
+}
+
+/** An instance set as plain numbers. */
+export interface FlatSet {
+  name: string;
+  district: DistrictId;
+  levels: readonly Level[];
+  options: InstanceOptions;
+  source: Float32Array;
+  tints: Float32Array | null;
+}
+
+/** Meshes for a set, one per material and level. */
+export function scatter(materials: MaterialLibrary, { name, district, levels, options, source, tints }: FlatSet): Object3D {
+  const n = source.length / 16;
+  const spheres = new Map<string, Sphere>();
+  const groups = levels.map(({ until, model, coarse }: Level): LevelMeshes => {
+    // All materials of a level share one set of matrices.
+    const matrices = new InstancedBufferAttribute(source.slice(), 16);
+    const colors = tints ? new InstancedBufferAttribute(tints.slice(), 3) : null;
+    matrices.setUsage(DynamicDrawUsage);
+    colors?.setUsage(DynamicDrawUsage);
+    const meshes: InstancedMesh[] = [];
+    for (const [key, buffer] of model.buffers) {
+      if (coarse ? !buffer.farIndices : !buffer.indices) continue;
+      const lit = isLit(key);
+      // Snow on a bough casts the same shadow as the bough, so a model with needles casts only theirs.
+      const casts = !lit && (options.shadow ?? false) && (key === 'pine' || !model.buffers.has('pine'));
+      const layered = casts && !coarse && buffer.farIndices > 0;
+      const full = buffer.toGeometry(!lit, layered);
+      const mesh = new InstancedMesh(coarse ? buffer.toFarGeometry(full) : full, resolveMaterial(materials, key, district), 0);
+      mesh.name = `${name}:${key}`;
+      mesh.instanceMatrix = matrices;
+      mesh.count = n;
+      if (!key.startsWith('window/')) mesh.instanceColor = colors;
+      mesh.castShadow = casts;
+      if (layered) castCoarseShadow(mesh, buffer);
+      mesh.receiveShadow = !lit;
+      // Covers every instance, whichever level it is in later.
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      const { center, radius } = mesh.geometry.boundingSphere!;
+      const signature = `${center.x},${center.y},${center.z},${radius}`;
+      const sphere = spheres.get(signature);
+      if (sphere) mesh.boundingSphere = sphere.clone();
+      else {
+        mesh.computeBoundingSphere();
+        spheres.set(signature, mesh.boundingSphere!);
+      }
+      meshes.push(mesh);
+    }
+    return { until, matrices, colors, meshes };
+  });
+  const set = new ScatterLevels(source, tints, groups, options.around ?? null, options.relative ?? false);
+  set.name = name;
+  return set;
 }

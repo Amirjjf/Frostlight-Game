@@ -46,15 +46,34 @@ export class SparkSet {
   }
 
   build(materials: MaterialLibrary): Points {
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.places), 3));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(this.colors), 3));
-    geometry.setAttribute('spark', new BufferAttribute(new Float32Array(this.sparks), 2));
-    geometry.computeBoundingSphere();
-    const points = new Points(geometry, materials.sparks(this.district, this.options));
-    points.name = `sparks-${this.name}`;
-    // After the snow and the glass, before nothing: they only add light.
-    points.renderOrder = 2;
-    return points;
+    return sparkPoints(materials, this.flat());
   }
+
+  /** The set as plain numbers, so that it can also come from a worker. */
+  flat(): FlatSparks {
+    const { name, district, options, places, colors, sparks } = this;
+    return { name, district, options, places: new Float32Array(places), colors: new Float32Array(colors), sparks: new Float32Array(sparks) };
+  }
+}
+
+export interface FlatSparks {
+  name: string;
+  district: DistrictId;
+  options: SparkOptions;
+  places: Float32Array;
+  colors: Float32Array;
+  sparks: Float32Array;
+}
+
+export function sparkPoints(materials: MaterialLibrary, { name, district, options, places, colors, sparks }: FlatSparks): Points {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(places, 3));
+  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  geometry.setAttribute('spark', new BufferAttribute(sparks, 2));
+  geometry.computeBoundingSphere();
+  const points = new Points(geometry, materials.sparks(district, options));
+  points.name = `sparks-${name}`;
+  // After the snow and the glass, before nothing: they only add light.
+  points.renderOrder = 2;
+  return points;
 }

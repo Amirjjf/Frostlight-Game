@@ -1,12 +1,12 @@
 import { Box3, Group, Mesh, Vector3, type BufferGeometry } from 'three';
 import type { DistrictId, MaterialLibrary, Vec3 } from '../../contracts';
-import { Builder, isLit, type MatKey, type MeshBuffer, type ShadeBuffer } from './builder';
+import { Builder, isLit, MeshBuffer, type MatKey, type ShadeBuffer } from './builder';
 import { ContactMap } from './contact';
 import type { DetailBake } from './detailBake';
-import { resolveMaterial, type InstanceSet } from './instances';
+import { resolveMaterial, scatter, type FlatSet, type InstanceSet } from './instances';
 import { OcclusionGrid } from './occlusion';
-import { SparkSet, type SparkOptions } from './sparks';
-import { levelAt, partsOf, PartLevels, PartSheet, runsOf } from './partLevels';
+import { sparkPoints, SparkSet, type FlatSparks, type SparkOptions } from './sparks';
+import { levelAt, partsOf, PartLevels, PartSheet, runsOf, type Part } from './partLevels';
 
 /** Small or flat parts whose shadows nobody would miss. */
 const NO_SHADOW: ReadonlySet<string> = new Set(['cobble', 'snowPacked', 'ice', 'paint', 'pine']);
@@ -74,31 +74,13 @@ export class Assembly {
     region: { min: Vec3; max: Vec3 },
     menu?: { eye: Vec3; sway: number; detail: DetailBake },
   ): Group {
-    const grid = new OcclusionGrid(region.min, region.max);
-    const contact = new ContactMap(region.min, region.max);
+    const { grid, contact } = this.shadeOf(region);
     const root = new Group();
-    for (const { builder } of this.chunks.values()) {
-      for (const [key, buffer] of builder.buffers) {
-        if (isLit(key)) continue;
-        grid.add(buffer);
-        if (!builder.backdrop && !GROUND.has(key)) contact.add(buffer);
-      }
-    }
-    for (const [x, z, radius, strength] of this.shades) contact.disc(x, z, radius, strength);
-    contact.soften();
     const eye = menu && new Vector3(...menu.eye);
     for (const [name, { builder, district, reach }] of this.chunks) {
-      const still = builder.backdrop || name === 'outer';
-      const parts = still ? null : partsOf(builder);
+      const parts = builder.backdrop || name === 'outer' ? null : partsOf(builder);
       const scenery = new Group(), sheets: PartSheet[] = [];
       const bounds = new Box3();
-      const put = (key: MatKey, geometry: BufferGeometry) => {
-        const mesh = new Mesh(geometry, resolveMaterial(materials, key, district));
-        mesh.name = `${name}:${key}`;
-        mesh.castShadow = !isLit(key) && !NO_SHADOW.has(key) && !name.endsWith('ground') && name !== 'outer' && !builder.backdrop;
-        mesh.receiveShadow = !isLit(key);
-        return mesh;
-      };
       const meshes = [];
       for (const [key, buffer] of builder.buffers) {
         if (buffer.vertices === 0) continue;
@@ -143,7 +125,7 @@ export class Assembly {
             });
           } else bake(0, vertices);
         }
-        const mesh = put(key, geometry);
+        const mesh = meshOf(materials, name, key, geometry, district, builder.backdrop);
         if (runs) {
           const sheet = new PartSheet(mesh, buffer, runs);
           sheet.hiddenFar = MINOR.has(key);
@@ -156,10 +138,125 @@ export class Assembly {
     }
     for (const set of this.instances.values()) if (set.matrices.length) root.add(set.build(materials, contact));
     for (const set of this.sparks.values()) if (set.count) root.add(set.build(materials));
-    root.traverse((o) => {
-      o.updateMatrix();
-      o.matrixAutoUpdate = false;
-    });
-    return root;
+    return still(root);
   }
+
+  /** Where things stand and how much sky they take from each other. */
+  private shadeOf(region: { min: Vec3; max: Vec3 }) {
+    const grid = new OcclusionGrid(region.min, region.max);
+    const contact = new ContactMap(region.min, region.max);
+    for (const { builder } of this.chunks.values()) {
+      for (const [key, buffer] of builder.buffers) {
+        if (isLit(key)) continue;
+        grid.add(buffer);
+        if (!builder.backdrop && !GROUND.has(key)) contact.add(buffer);
+      }
+    }
+    for (const [x, z, radius, strength] of this.shades) contact.disc(x, z, radius, strength);
+    contact.soften();
+    return { grid, contact };
+  }
+
+  /**
+   * The same as `finish`, but as plain numbers that a worker can hand over. `raise` makes the scene from them.
+   * The builders cannot be used any more afterwards.
+   */
+  bake(region: { min: Vec3; max: Vec3 }): Baked {
+    const { grid, contact } = this.shadeOf(region);
+    const chunks = [...this.chunks].map(([name, { builder, district, reach }]): BakedChunk => {
+      const buffers = [...builder.buffers].filter(([, buffer]) => buffer.vertices);
+      for (const [key, buffer] of buffers) {
+        buffer.trim();
+        if (isLit(key)) continue;
+        grid.apply(buffer);
+        contact.apply(buffer, GROUND.has(key));
+      }
+      const parts = builder.backdrop ? null : [...partsOf(builder)].map(([id, { box: { min, max } }]) => [id, [min.x, min.y, min.z, max.x, max.y, max.z]] as const);
+      return { name, district, reach, backdrop: builder.backdrop, buffers, parts };
+    });
+    const sets = [...this.instances.values()].filter((set) => set.matrices.length).map((set) => {
+      for (const { model } of set.levels) for (const buffer of model.buffers.values()) buffer.trim();
+      const flat = set.flat(contact);
+      // Only the buffers of a model cross over.
+      return { ...flat, levels: flat.levels.map(({ until, model, coarse }) => ({ until, coarse, model: { buffers: model.buffers } })) };
+    });
+    return { chunks, sets, sparks: [...this.sparks.values()].filter((set) => set.count).map((set) => set.flat()) };
+  }
+}
+
+interface BakedChunk {
+  name: string;
+  district: DistrictId;
+  reach: number;
+  backdrop: boolean;
+  buffers: [MatKey, MeshBuffer][];
+  /** Boxes of the parts by number, from the lowest to the highest corner. */
+  parts: (readonly [number, readonly number[]])[] | null;
+}
+
+/** A finished assembly without any object of three.js in it. */
+export interface Baked {
+  chunks: BakedChunk[];
+  sets: FlatSet[];
+  sparks: FlatSparks[];
+}
+
+/** Memory that can change its owner instead of being copied. */
+export function memoryOf({ chunks, sets, sparks }: Baked): ArrayBuffer[] {
+  const found = new Set<ArrayBufferLike>();
+  const add = (...arrays: (Float32Array | Uint32Array | null)[]) => { for (const array of arrays) if (array) found.add(array.buffer); };
+  const buffer = ({ pos, nor, col, uv, idx, far, mid }: MeshBuffer) => add(pos, nor, col, uv, idx, far, mid);
+  for (const chunk of chunks) for (const [, each] of chunk.buffers) buffer(each);
+  for (const { levels, source, tints } of sets) {
+    add(source, tints);
+    for (const { model } of levels) for (const each of model.buffers.values()) buffer(each);
+  }
+  for (const { places, colors, sparks: seeds } of sparks) add(places, colors, seeds);
+  return [...found] as ArrayBuffer[];
+}
+
+/** Meshes from a baked assembly, in the order in which it was built. One that turns was built around `centre`. */
+export function raise(materials: MaterialLibrary, { chunks, sets, sparks }: Baked, centre: Vector3 | null = null): Group {
+  const root = new Group();
+  for (const { name, district, reach, backdrop, buffers, parts } of chunks) {
+    const boxes = parts && new Map(parts.map(([id, [x0, y0, z0, x1, y1, z1]]): [number, Part] => [id, { box: new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1)), level: 2 }]));
+    const scenery = new Group(), sheets: PartSheet[] = [], bounds = new Box3();
+    for (const [key, plain] of buffers) {
+      const buffer = MeshBuffer.revive(plain), runs = boxes && runsOf(buffer, boxes);
+      const geometry = buffer.toGeometry(!isLit(key), false, runs ? PartSheet.capacity(buffer, runs) : 0);
+      bounds.union(geometry.boundingBox!);
+      const mesh = meshOf(materials, name, key, geometry, district, backdrop);
+      if (runs) {
+        const sheet = new PartSheet(mesh, buffer, runs);
+        sheet.hiddenFar = MINOR.has(key);
+        sheets.push(sheet);
+      } else if (buffer.indices) scenery.add(mesh);
+    }
+    const object = boxes ? new PartLevels([...boxes.values()], sheets, bounds, reach, MIDDLE_UNTIL, MINOR_UNTIL, centre) : scenery;
+    object.name = name;
+    root.add(object);
+  }
+  for (const set of sets) {
+    for (const { model } of set.levels) for (const buffer of model.buffers.values()) MeshBuffer.revive(buffer);
+    root.add(scatter(materials, set));
+  }
+  for (const set of sparks) root.add(sparkPoints(materials, set));
+  return still(root);
+}
+
+function meshOf(materials: MaterialLibrary, name: string, key: MatKey, geometry: BufferGeometry, district: DistrictId, backdrop: boolean): Mesh {
+  const mesh = new Mesh(geometry, resolveMaterial(materials, key, district));
+  mesh.name = `${name}:${key}`;
+  mesh.castShadow = !isLit(key) && !NO_SHADOW.has(key) && !name.endsWith('ground') && name !== 'outer' && !backdrop;
+  mesh.receiveShadow = !isLit(key);
+  return mesh;
+}
+
+/** Nothing in it moves, so its matrices are worked out once. */
+function still(root: Group): Group {
+  root.traverse((o) => {
+    o.updateMatrix();
+    o.matrixAutoUpdate = false;
+  });
+  return root;
 }

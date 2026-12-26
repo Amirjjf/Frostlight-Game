@@ -114,7 +114,7 @@ export function shopWindow(site: Site, s: ShopWindowStyle): void {
 }
 
 /** Striped cloth awning sagging between its ribs, scalloped, with snow lying on it. */
-export function awning(site: Site, w: number, y: number, z: number, colors: readonly [string, string], reach = 1.05, drop = 0.52): void {
+export function awning(site: Site, w: number, y: number, z: number, colors: readonly [string, string], reach = 1.05, drop = 0.52, hemColor: string = PAINT.gold): void {
   const { b, dice } = site;
   const stripes = Math.max(6, Math.round(w / 0.3));
   const sw = w / stripes;
@@ -150,7 +150,7 @@ export function awning(site: Site, w: number, y: number, z: number, colors: read
         }
       }
     }
-    b.use('cloth', PAINT.gold, 0.8);
+    b.use('cloth', hemColor, 0.8);
     const cord = hem.map(([u, v, out]) => [x0 + sw * u, ey + v, ez + out] as const);
     b.only(NEAR, () => tube(b, cord, 0.009, 5));
     b.only(MID, () => tube(b, cord.filter((_, k) => k % 3 === 0), 0.009, 3));

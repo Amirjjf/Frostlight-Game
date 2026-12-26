@@ -52,6 +52,17 @@ const SHOWS: Record<string, LightShow> = {
   'square-bank': { level: 0, line: LIGHT.white, fall: LIGHT.white },
   'square-chandlery': { level: 0, line: LIGHT.gold, fall: LIGHT.gold },
   'square-apothecary': { level: 0, line: LIGHT.rose, fall: LIGHT.rose },
+  'market-cooper': { level: 1, line: LIGHT.party, fall: LIGHT.white },
+  'market-weaver': { level: 1, line: LIGHT.classic, fall: LIGHT.white },
+  'market-confectioner': { level: 2, line: LIGHT.ruby, fall: LIGHT.white },
+  'market-carver': { level: 0, line: LIGHT.gold, fall: LIGHT.gold },
+  'market-glover': { level: 0, line: LIGHT.white, fall: LIGHT.white },
+  'market-miller': { level: 1, line: LIGHT.gold, fall: LIGHT.white },
+  'market-potter': { level: 0, line: LIGHT.rose, fall: LIGHT.rose },
+  'market-cobbler': { level: 1, line: LIGHT.classic, fall: LIGHT.white },
+  'market-smith': { level: 2, line: LIGHT.party, fall: LIGHT.gold },
+  'market-candymaker': { level: 2, line: LIGHT.white, fall: LIGHT.white },
+  'market-fiddler': { level: 0, line: LIGHT.ice, fall: LIGHT.ice },
 };
 export const showOf = (s: HouseSpec): LightShow => SHOWS[s.id] ?? { level: 1, line: moodOf(s).map(sparkOf), fall: LIGHT.white };
 
@@ -135,7 +146,7 @@ export function windowLights(site: Site, w: number, h: number, rise: number, out
 
 /** Lights round an upper window. A show house also has a garland of light below the sill. */
 export function windowGlow(site: Site, w: number, h: number, rise: number, out: number, show: LightShow, wash?: Wash): void {
-  const z = 0.13 + out, far = site.district === 'square', a = w / 2 + 0.05;
+  const z = 0.13 + out, far = site.district !== 'row', a = w / 2 + 0.05;
   sparkString(site, frameOf(w, h, rise, z), show.line, { every: far ? 0.095 : 0.085, size: far ? 0.029 : 0.023, wash, glow: far ? 2.6 : 1.3 });
   if (show.level < 2) return;
   for (let k = 0; k < 2; k++) sparkString(site, Array.from({ length: 7 }, (_, i): Vec3 => [-a + (a * 2 * i) / 6, 0.02 - k * 0.07 - (0.13 + k * 0.05) * Math.sin((i / 6) * Math.PI), z + 0.12]), show.fall, { every: 0.07, size: far ? 0.027 : 0.022 });
@@ -143,7 +154,7 @@ export function windowGlow(site: Site, w: number, h: number, rise: number, out: 
 
 /** Strands from floor to floor on the wall between the windows of a show house. `taken` are the edges of what is in the way. */
 export function pierLights(site: Site, width: number, y0: number, y1: number, taken: readonly Point2[], show: LightShow, wash: Wash): void {
-  const { b } = site, far = site.district === 'square', edges = [...taken].sort((p, q) => p[0] - q[0]);
+  const { b } = site, far = site.district !== 'row', edges = [...taken].sort((p, q) => p[0] - q[0]);
   let from = -width / 2 + 0.16;
   for (const [x0, x1] of [...edges, [width / 2 - 0.16, 0]] as const) {
     const room = x0 - from, count = Math.min(4, Math.floor(room / 0.19) + 1);
@@ -163,7 +174,7 @@ export function pierLights(site: Site, width: number, y0: number, y1: number, ta
 export function houseLights(site: Site, s: HouseSpec, a: HouseAnchors, shape: RoofShape, steps: readonly { x0: number; x1: number; y: number }[] | null, wash: Wash): void {
   const show = showOf(s), half = s.width / 2, full = show.level === 2;
   // The Row is narrow and well lit from below; the facades of the square stand far off in the dark.
-  const far = site.district === 'square';
+  const far = site.district !== 'row';
   const roofline: SparkLine = { every: [0.2, 0.11, 0.075][show.level] * (far ? 1.15 : 1), size: far ? 0.038 : 0.028, wash, glow: (far ? 6.5 : 1.7) * [0.6, 1, 1.25][show.level] };
   const hem: SparkLine = { every: far ? 0.12 : 0.1, size: far ? 0.032 : 0.024 };
   /** One edge of the roof. A show house has a second line below the first and a curtain under both. */

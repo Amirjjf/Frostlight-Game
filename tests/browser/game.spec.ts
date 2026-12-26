@@ -181,7 +181,7 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
     }
 
     await page.keyboard.press('e');
-    await expect(page.locator('.fl-gold')).toHaveCSS('opacity', '0.62');
+    await expect.poll(() => page.locator('.fl-gold').evaluate((veil) => Number(getComputedStyle(veil).opacity))).toBeCloseTo(0.62, 3);
     expect((await inside()).id).toBeNull();
   } finally {
     releaseBakery();
