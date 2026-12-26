@@ -44,6 +44,35 @@ export class RangeRules {
     for (const targets of this.hitTargets) targets.fill(0);
   }
 
+  checkpoint(): string {
+    const hits = this.hitTargets.map((targets) => targets.join('')).join('');
+    return [this.round, Math.floor(this.elapsed * 10), Math.ceil(this.breakLeft * 10), hits].join('-');
+  }
+
+  restore(checkpoint: string): void {
+    const match = /^(\d)-(\d{1,4})-(\d{1,2})-([01]+)$/.exec(checkpoint);
+    if (!match) return;
+    const round = Number(match[1]), elapsed = Number(match[2]) / 10, wait = Number(match[3]) / 10;
+    const hits = match[4];
+    if (!this.rounds[round] || elapsed > this.rounds[round].seconds || wait > 1.2
+      || (wait > 0 && round === this.rounds.length - 1)
+      || hits.length !== this.rounds.reduce((sum, item) => sum + item.targets.length, 0)) return;
+    this.reset();
+    this.round = round;
+    this.elapsed = elapsed;
+    this.breakLeft = wait;
+    this.roundsFinished = round + Number(wait > 0);
+    let offset = 0;
+    for (let r = 0; r <= round; r++) {
+      for (let i = 0; i < this.hitTargets[r].length; i++) {
+        const hit = Number(hits[offset++]);
+        this.hitTargets[r][i] = hit;
+        this.score += hit * points[this.rounds[r].targets[i].kind];
+        if (r === round) this.hits += hit;
+      }
+    }
+  }
+
   present(round: number, target: number): boolean {
     if (round !== this.round || this.complete) return false;
     const data = this.rounds[round].targets[target];

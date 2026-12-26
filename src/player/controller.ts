@@ -5,6 +5,7 @@ import type { Motion, Player, Snowfolk, Vec3, WorldBuild } from '../contracts';
 import { STATIC_SOLIDS, type PhysicsPlayer, type RapierWorld } from '../physics/world';
 import type { MovementInput } from './input';
 import { angleDifference } from './spring';
+import type { CarouselPassenger } from './carousel';
 
 const CAPSULE_HEIGHT = 1.35;
 const CAPSULE_RADIUS = 0.39;
@@ -51,6 +52,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
   private jumpBuffer = 0;
   private enabled = true;
   private held = false;
+  private passenger: CarouselPassenger | null = null;
   private disposed = false;
 
   constructor(
@@ -77,8 +79,29 @@ export class SnowmanController implements Player, PhysicsPlayer {
   }
 
   get modelRoot() { return this.model.root; }
+  get riding() { return this.passenger; }
+
+  standClear(x: number, y: number, z: number): boolean {
+    return this.physics.capsuleClear(x, y, z, CAPSULE_HEIGHT, CAPSULE_RADIUS);
+  }
+
+  mount(passenger: CarouselPassenger): void {
+    this.reset(passenger.landing, this.heading);
+    this.passenger = passenger;
+    this.model.setMood('happy');
+    this.model.play('cheer');
+    this.interpolate(1);
+  }
+
+  dismount(hop: boolean): void {
+    const passenger = this.passenger;
+    if (!passenger) return;
+    this.teleport(passenger.landing, Math.PI / 2);
+    if (hop) this.verticalVelocity = 2.7;
+  }
 
   poseSnowball(heading: number, weight: number, stroke: number, dt: number): void {
+    if (this.passenger) return;
     if (weight > 0) {
       const turn = angleDifference(heading, this.heading) * (1 - Math.exp(-23 * dt));
       this.heading += turn;
@@ -133,6 +156,11 @@ export class SnowmanController implements Player, PhysicsPlayer {
   }
 
   teleport(position: Vec3, heading = this.facing): void {
+    if (this.passenger) {
+      this.passenger = null;
+      this.model.setMood('neutral');
+      this.model.poseSnowball?.(0, 0);
+    }
     this.reset(position, heading);
   }
 
@@ -167,6 +195,10 @@ export class SnowmanController implements Player, PhysicsPlayer {
 
   step(dt: number): void {
     if (!this.enabled) return;
+    if (this.passenger) {
+      this.input.takeJump();
+      return;
+    }
     this.previousFeet.copy(this.feet);
     this.previousFacing = this.facing;
 
@@ -226,6 +258,15 @@ export class SnowmanController implements Player, PhysicsPlayer {
   }
 
   interpolate(alpha: number): void {
+    if (this.passenger) {
+      this.position.copy(this.passenger.position);
+      this.heading = this.passenger.heading;
+      this.model.root.position.copy(this.position);
+      this.model.root.rotation.y = this.heading;
+      // Reuse the forward part of the existing two-mitten pose.
+      this.model.poseSnowball?.(0.68, 0.72);
+      return;
+    }
     this.position.lerpVectors(this.previousFeet, this.feet, alpha);
     this.heading = this.previousFacing + (this.facing - this.previousFacing) * alpha;
     this.model.root.position.copy(this.position);
