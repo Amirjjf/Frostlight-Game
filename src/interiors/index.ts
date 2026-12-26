@@ -8,6 +8,7 @@ import type {
 } from '../contracts';
 import type { Doors } from '../core/doors';
 import { Curtain } from './curtain';
+import { entrancePrompt, roomAt } from './loading';
 import { Melt } from './melt';
 import { Passage } from './passage';
 import { placeView } from './view';
@@ -17,11 +18,8 @@ import { placeView } from './view';
  * camera is then swung from straight behind them: the house is right behind, and a lamp post stands by the
  * bakery's door, so the camera looks along the shop front and sees the door shut.
  */
-const DOORS: Readonly<Record<InteriorId, { prompt: string; step: number; turn: number }>> = {
-  bakery: { prompt: 'Go into the bakery', step: 1, turn: 1.45 },
-  christmas: { prompt: 'Go into the Christmas shop', step: 1, turn: 1.45 },
-  cocoa: { prompt: 'Go into the cocoa house', step: 1, turn: 1.45 },
-};
+const STEP_OUT = 1;
+const TURN_OUT = 1.45;
 export const LEAVE_PROMPT = 'Go outside';
 export const MELT_HINT = 'It is warm in here. Pip is getting a little soft.';
 const HINT_SECONDS = 7;
@@ -61,6 +59,8 @@ export interface PlacesDeps {
     inDoorway?(door: string): boolean;
   };
   interactions: Pick<Interactions, 'add'>;
+  /** Requests a room if its scene is still being prepared. */
+  load?(id: InteriorId, curtain: Promise<void>): Promise<void> | undefined;
   /** True while the game is being played and watched from behind Pip. */
   playing(): boolean;
   /** Told of every change of place, before anything outdoors is hidden. */
@@ -76,6 +76,7 @@ export interface Places extends System {
   readonly actor: System;
   /** To be called once the picture is drawn. */
   drawn(): void;
+  addExit(room: InteriorBuild): void;
   /** 0 is frozen, 1 is as melted as it gets. */
   readonly melt: number;
   readonly melting: boolean;
@@ -106,6 +107,8 @@ export function createPlaces(deps: PlacesDeps): Places {
   let stage = 0;
   let hinted = false;
   let hintLeft = 0;
+  let preparing: Promise<void> | undefined;
+  let cover: (() => void) | undefined;
   const { walk } = deps;
   const passage = walk && rig.setEnabled && pip.setMotion ? new Passage({
     doors: walk.doors, camera: walk.camera, player, groundHeight: walk.groundHeight,
@@ -165,8 +168,7 @@ export function createPlaces(deps: PlacesDeps): Places {
     if (!door) return null;
     const [x, y, z] = door.position;
     const facing = door.facing ?? 0;
-    const { step } = DOORS[of.id];
-    return { position: [x + Math.sin(facing) * step, y, z + Math.cos(facing) * step], facing };
+    return { position: [x + Math.sin(facing) * STEP_OUT, y, z + Math.cos(facing) * STEP_OUT], facing };
   };
 
   /** Moves Pip to the other side of a door and puts the camera where it can see them. */
@@ -177,7 +179,7 @@ export function createPlaces(deps: PlacesDeps): Places {
       const out = doorstep(room);
       if (out) {
         player.teleport(out.position, out.facing);
-        yaw = out.facing + DOORS[room.id].turn;
+        yaw = out.facing + TURN_OUT;
       }
     }
     show(next);
@@ -187,6 +189,9 @@ export function createPlaces(deps: PlacesDeps): Places {
   const release = () => player.setHeld(false);
 
   const cancel = () => {
+    cover?.();
+    cover = undefined;
+    preparing = undefined;
     passage?.cancel();
     curtain.cancel();
     release();
@@ -202,15 +207,39 @@ export function createPlaces(deps: PlacesDeps): Places {
       door: of.doorSpot,
       room: of,
       inward: next !== null,
-      outside: { ...out, turn: DOORS[of.id].turn },
+      outside: { ...out, turn: TURN_OUT },
       change: show,
       done: () => {},
     });
   };
 
   const through = (next: InteriorBuild | null) => {
-    if (busy() || walkThrough(next)) return;
-    if (!curtain.start(() => cross(next), release)) return;
+    if (busy()) return;
+    if (next && deps.load) {
+      const curtain = new Promise<void>((resolve) => { cover = resolve; });
+      const loading = deps.load(next.id, curtain);
+      if (loading) {
+        preparing = loading;
+        void loading.then(() => {
+          if (preparing === loading) preparing = undefined;
+        }, (error: unknown) => {
+          if (preparing !== loading) return;
+          cancel();
+          const out = doorstep(next);
+          if (out) player.teleport(out.position, out.facing);
+          rig.snap();
+          console.error(error);
+        });
+      } else cover = undefined;
+    }
+    if (walkThrough(next)) return;
+    if (!curtain.start(() => {
+      cover?.();
+      cover = undefined;
+      if (preparing) return false;
+      cross(next);
+      return true;
+    }, release)) return;
     player.setHeld(true);
   };
 
@@ -257,10 +286,14 @@ export function createPlaces(deps: PlacesDeps): Places {
         id: `interior.enter.${each.id}`,
         position: new Vector3(x - Math.sin(door.facing) * AT_THE_DOOR, y, z - Math.cos(door.facing) * AT_THE_DOOR),
         radius: DOOR_REACH,
-        prompt: DOORS[each.id].prompt,
+        prompt: entrancePrompt(each.id),
         enabled: () => room === null && !busy() && player.motion.grounded && !npcs.inDoorway?.(each.doorSpot),
       }));
     }
+    if (!deps.load) addExit(each);
+  }
+
+  function addExit(each: InteriorBuild): void {
     // Offered once Pip has turned back towards the door, not the moment they arrive.
     const arrived = Math.hypot(each.entry[0] - each.exit[0], each.entry[2] - each.exit[2]);
     offs.push(interactions.add({
@@ -287,6 +320,9 @@ export function createPlaces(deps: PlacesDeps): Places {
     },
     drawn() {
       if (!passage?.turning) return;
+      cover?.();
+      cover = undefined;
+      if (preparing) return;
       const { canvas } = placeView.getState();
       const picture = walk!.picture;
       const paper = canvas?.getContext('2d');
@@ -298,6 +334,7 @@ export function createPlaces(deps: PlacesDeps): Places {
       passage.change();
       tell(curtain.amount, hintNow());
     },
+    addExit,
     get melt() {
       return melt.amount;
     },
@@ -306,11 +343,7 @@ export function createPlaces(deps: PlacesDeps): Places {
     },
 
     roomAt([x, , z]) {
-      for (const each of world.interiors.values()) {
-        const { min, max } = each.bounds;
-        if (x >= min[0] && x <= max[0] && z >= min[1] && z <= max[1]) return each;
-      }
-      return null;
+      return roomAt(world.interiors, x, z);
     },
 
     show,

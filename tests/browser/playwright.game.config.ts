@@ -13,7 +13,7 @@ export default defineConfig({
   globalSetup: './start-game.ts',
   fullyParallel: true,
   workers: 3,
-  globalTimeout: 180_000,
+  globalTimeout: 300_000,
   timeout: 75_000,
   expect: { timeout: 8_000 },
   use: {

@@ -1,6 +1,9 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import type { Vec3 } from '../../src/contracts';
 import type { GameDebug } from '../../src/core/game';
+import { advance } from '../../src/quests/engine';
+import type { StoryEvent } from '../../src/quests/types';
+import { newSave } from '../../src/state/save';
 import { audioTargets, heard, watchAudio } from './audio';
 
 const test = base.extend<{ consoleIssues: string[] }>({
@@ -24,7 +27,7 @@ const menu = (page: Page) => page.getByRole('navigation', { name: 'Main menu' })
 const pause = (page: Page) => page.getByRole('navigation', { name: 'Pause menu' });
 const horizontalDistance = (first: Vec3, second: Vec3) => Math.hypot(first[0] - second[0], first[2] - second[2]);
 
-async function newGame(page: Page) {
+async function newGame(page: Page, allRooms = true) {
   const response = await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
   expect(response?.ok()).toBe(true);
   const loading = page.getByText('Lighting the lamps of the city…');
@@ -33,7 +36,7 @@ async function newGame(page: Page) {
   await expect(menu(page)).toBeVisible({ timeout: 32_000 });
   await menu(page).getByRole('button', { name: 'New game' }).click();
   await expect(menu(page)).toBeHidden();
-  await page.evaluate(() => window.__frost!.ready);
+  if (allRooms) await page.evaluate(() => window.__frost!.ready);
 }
 
 test('loads, walks, runs, jumps and continues at the saved position after reload', async ({ page }) => {
@@ -150,7 +153,12 @@ test('Esc pauses and resumes with or without capture, and settings apply in plac
 
 test('walks into the bakery, melts a little by waiting, and freezes again outside', async ({ page }) => {
   await watchAudio(page);
-  await newGame(page);
+  let releaseBakery!: () => void;
+  const bakeryDownload = new Promise<void>((resolve) => { releaseBakery = resolve; });
+  await page.route('**/assets/bakery-*.js', async (route) => {
+    await bakeryDownload;
+    await route.continue();
+  });
   const inside = () => page.evaluate(() => (window.__frost as GameDebug).interiorState());
   const pass = (seconds: number) => page.evaluate((s) => (window.__frost as GameDebug).passTime(s), seconds);
   const prompt = (text: string) => page.getByText(text, { exact: true });
@@ -160,18 +168,26 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   const facing = 1.863;
   // Where Pip comes out again: a step past the lamp post.
   const doorstep: Vec3 = [door[0] + Math.sin(facing), 0, door[2] + Math.cos(facing)];
-  await page.evaluate(({ door, facing }) => {
-    window.__frost!.teleport([door[0] + Math.sin(facing) * 2, door[1], door[2] + Math.cos(facing) * 2], facing + Math.PI);
-  }, { door, facing });
-  await page.keyboard.down('w');
   try {
-    await expect(prompt('Go into the bakery')).toBeVisible();
-  } finally {
-    await page.keyboard.up('w');
-  }
+    await newGame(page, false);
+    await page.evaluate(({ door, facing }) => {
+      window.__frost!.teleport([door[0] + Math.sin(facing) * 2, door[1], door[2] + Math.cos(facing) * 2], facing + Math.PI);
+    }, { door, facing });
+    await page.keyboard.down('w');
+    try {
+      await expect(prompt('Go into the bakery')).toBeVisible();
+    } finally {
+      await page.keyboard.up('w');
+    }
 
-  await page.keyboard.press('e');
+    await page.keyboard.press('e');
+    await expect(page.locator('.fl-gold')).toHaveCSS('opacity', '0.62');
+    expect((await inside()).id).toBeNull();
+  } finally {
+    releaseBakery();
+  }
   await expect.poll(async () => (await inside()).id).toBe('bakery');
+  await expect(page.locator('.fl-gold')).toBeHidden();
   await expect(fade).toBeHidden();
   await expect.poll(() => heard(page, 'shopBell')).toBeGreaterThan(0);
   expect((await inside()).melt).toBe(0);
@@ -180,13 +196,18 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   expect(warm).toBeGreaterThan(0.2);
   await expect(page.getByText('Pip is getting a little soft.')).toBeVisible();
   await expect.poll(async () => (await inside()).melt).toBeGreaterThan(warm);
-  // Saved indoors, the game would continue in the street.
+  // The saved street position is the fallback for a build without the room.
   await page.keyboard.press('Escape');
   await expect(pause(page)).toBeVisible();
+  const insidePosition = await position(page);
   const stored = await page.evaluate(() => window.__frost!.save().position);
   expect(horizontalDistance(stored, doorstep)).toBeLessThan(0.1);
-  await page.keyboard.press('Escape');
-  await expect(pause(page)).toBeHidden();
+  await page.reload({ waitUntil: 'commit' });
+  await expect(menu(page)).toBeVisible({ timeout: 32_000 });
+  await menu(page).getByRole('button', { name: 'Continue' }).click();
+  await expect.poll(async () => (await inside()).id).toBe('bakery');
+  await expect.poll(async () => horizontalDistance(await position(page), insidePosition)).toBeLessThan(0.3);
+  await pass(45);
 
   // Turn round and walk back to the door.
   await page.keyboard.down('s');
@@ -205,6 +226,14 @@ test('walks into the bakery, melts a little by waiting, and freezes again outsid
   await pass(15);
   expect((await inside()).melt).toBe(0);
   await expect.poll(() => heard(page, 'frost')).toBeGreaterThan(0);
+});
+
+test('exposes an indoor named view on direct navigation', async ({ page }) => {
+  await page.goto('/?view=bakery-inside&quality=low&freeze=1', { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__frost, null, { timeout: 32_000 });
+  await page.evaluate(() => window.__frost!.ready);
+  expect(await page.evaluate(() => (window.__frost as GameDebug).interiorState().id)).toBe('bakery');
+  expect(await page.evaluate(() => window.__frost!.views())).toContain('christmas-inside');
 });
 
 async function approach(page: Page, id: string, distance = 1.4) {
@@ -330,6 +359,59 @@ test('restoring Star Square raises the intensity of the rendered lamps', async (
   const dim = await light(0);
   expect(dim).toBe(0);
   expect(await light(1)).toBeGreaterThan(0);
+});
+
+/** A journey one step from its end: everything done but setting the star on the tree, with Pip standing below it. */
+function eveOfTheEnding() {
+  const save = newSave();
+  const talk = (npc: string): StoryEvent => ({ on: 'talk', npc });
+  const use = (id: string): StoryEvent => ({ on: 'interact', id });
+  const act = (activity: 'lightPuzzle' | 'snowballRange' | 'iceTrail' | 'beacons'): StoryEvent => ({ on: 'activity', activity });
+  for (const event of [
+    talk('mayor'), talk('clove'), use('parcel.sled'), use('door.holly'), use('parcel.musicbox'), use('door.bell'), use('parcel.cat'), use('door.candle'), talk('clove'),
+    talk('bram'), act('lightPuzzle'), talk('bram'), talk('juniper'), act('snowballRange'), talk('juniper'), talk('nettle'), act('iceTrail'), use('ice.fragment'),
+    talk('mayor'), use('flame.lantern'), act('beacons'), use('fragment.hill'),
+  ]) save.quests = advance(save, event).story!;
+  save.position = [0, 0, 5.6];
+  return JSON.stringify(save);
+}
+
+test('sets the star, skips the ending, keeps playing and comes back to the finished city', async ({ page }) => {
+  await page.addInitScript((save) => {
+    if (!localStorage.getItem('frostlight.save')) localStorage.setItem('frostlight.save', save);
+  }, eveOfTheEnding());
+  await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
+  await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 32_000 });
+  await page.evaluate(() => window.__frost!.ready);
+  await expect(page.getByText('Set the star on the Great Tree')).toBeVisible();
+  await page.keyboard.press('e');
+
+  const finale = () => page.evaluate(() => (window.__frost as GameDebug).finaleState().screen);
+  await expect(page.getByText('to skip')).toBeVisible();
+  expect(await finale()).toBe('scene');
+  await page.keyboard.down('Escape');
+  const end = page.getByRole('dialog', { name: 'The End' });
+  await expect(end).toBeVisible();
+  await page.keyboard.up('Escape');
+  await expect(end.getByRole('button', { name: 'Keep playing' })).toBeFocused();
+  await expect(end.getByText('0 of 12')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(end.getByRole('button', { name: 'Title screen' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(end).toBeHidden();
+  expect(await finale()).toBe('none');
+  await expect.poll(async () => (await motion(page)).grounded).toBe(true);
+  await page.keyboard.down('s');
+  await expect.poll(async () => (await motion(page)).speed).toBeGreaterThan(0.5);
+  await page.keyboard.up('s');
+
+  await page.reload();
+  await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 32_000 });
+  await expect(page.getByText('The star is home')).toBeVisible();
+  await expect(page.getByText('Set the star on the Great Tree')).toBeHidden();
+  expect(await finale()).toBe('none');
+  expect(await page.evaluate(() => window.__frost!.save().finished)).toBe(true);
 });
 
 test('three returns to the menu and fresh starts keep renderer memory stable', async ({ page }) => {

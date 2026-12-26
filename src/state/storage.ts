@@ -8,6 +8,8 @@ export const SAVE_KEY = 'frostlight.save';
 /** Unreadable save data is copied here before anything can overwrite it. */
 export const BROKEN_SAVE_KEY = 'frostlight.save.broken';
 export const SETTINGS_KEY = 'frostlight.settings';
+/** Seconds played on the saved journey, kept beside the save. */
+export const PLAYED_KEY = 'frostlight.played';
 
 export function browserStorage(): KeyValueStore | null {
   try {

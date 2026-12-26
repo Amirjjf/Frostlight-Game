@@ -18,12 +18,22 @@ const varyings = /* glsl */ `
 // Skip GGX for the many pooled lights that cannot reach the fragment.
 // A display spill represents an entire window. It has no sharp specular core.
 // Every CityLights slot uses inverse-square falloff with a finite range.
-// Test squared distance and backfacing normals before sampling the cube.
-const pointInfo = /* glsl */ `
+// Snowfolk also need the direction of warm windows just beyond the cutoff.
+export function pointInfo(windowKey = false) {
+  return /* glsl */ `
   {
     vec3 delta = pointLight.position - geometryPosition;
     float d2 = dot(delta, delta);
     float limit2 = pointLight.distance * pointLight.distance;
+    ${windowKey ? `
+      // Reuse the squared distance for the softer portrait key, including
+      // backlights. It fades with each slot's actual intensity.
+      if (d2 < 1.16 * max(0.01, limit2)) {
+        float weight = max(0.0, pointLight.color.r - pointLight.color.b)
+          * (1.0 - smoothstep(0.24, 1.16, d2 / max(0.01, limit2))) / (5.0 + d2);
+        windowKey += vec4(normalize(delta), 1.0) * weight * weight;
+      }
+    ` : ''}
     directLight.visible = d2 < limit2 && dot(geometryNormal, delta) > 0.0;
     if (directLight.visible) {
       float f = d2 / limit2;
@@ -35,6 +45,7 @@ const pointInfo = /* glsl */ `
     }
   }
 `;
+}
 
 const lighting = ShaderChunk.lights_fragment_begin.replace(
   /getPointLightInfo\([^;]+;[\s\S]*?RE_Direct\([^;]+;/,
@@ -45,12 +56,15 @@ const lighting = ShaderChunk.lights_fragment_begin.replace(
       #endif
       // Use the material's base roughness. The perturbed value would
       // alternate between lighting models across individual wood fibres.
-      if (pointLight.distance == 5.5 || roughness > 0.62) {
+      #ifndef DIFFUSE_LAMPS
+      if (pointLight.distance != 5.5 && roughness <= 0.62) {
+        ${call}
+      } else
+      #endif
+      {
         reflectedLight.directDiffuse += BRDF_Lambert(material.diffuseContribution)
           * directLight.color * saturate(dot(geometryNormal, directLight.direction))
           / (pointLight.distance == 5.5 ? 1.0 + 0.045 * directLight.color.r : 1.04);
-      } else {
-        ${call}
       }
       #ifdef SNOW_LIGHT
         // Only grade amber sources. Even a very weak coloured light
@@ -70,7 +84,7 @@ const lighting = ShaderChunk.lights_fragment_begin.replace(
       #endif
     }
   `),
-).replace('getPointLightInfo( pointLight, geometryPosition, directLight );', pointInfo);
+).replace('getPointLightInfo( pointLight, geometryPosition, directLight );', pointInfo());
 const roomLighting = withFire(lighting);
 
 function patch(material: MeshStandardMaterial, key: string, uniforms: Record<string, Uniform>,
@@ -201,6 +215,11 @@ export class WinterMaterials implements MaterialLibrary {
     if (id === 'cobble') material.defines = { ...material.defines, SNOW_LIGHT: 1 };
     material.name = key;
     const program = surfaceProgram(id);
+    // Every finish in these programs already takes the rough branch.
+    // Leave the eight unrolled specular paths out of the shader entirely.
+    if (program === 'snow' || program === 'fabric' || program === 'stone') {
+      material.defines = { ...material.defines, DIFFUSE_LAMPS: 1 };
+    }
     patch(material, program, {
       hearth: this.hearth, finishTile: new Uniform(texture), tileRate: new Uniform(scale), treeLight: this.treeLight,
       groundField: this.ground, groundCentre: this.groundCentre, bulbReflections: this.bulbReflections,
