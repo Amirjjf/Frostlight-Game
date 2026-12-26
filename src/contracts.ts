@@ -194,8 +194,12 @@ export interface Door {
   readonly facing: number;
   /** Clear width of the opening. */
   readonly width: number;
-  /** How far behind the threshold somebody is out of sight from the street. */
+  /** How far the way in goes straight on behind the threshold, before it turns to `inside`. */
   readonly depth: number;
+  /** Round the corner of the hallway, where nobody in the street can see. */
+  readonly inside: Vec3;
+  /** Fills the way in while the door is shut. It is one of the world's colliders and has to be taken away for Pip. */
+  readonly leaf: ColliderDesc;
   /** 0 is closed, 1 is wide open. Moves the leaf at once, so the caller eases it. Allocates nothing. */
   setOpen(amount: number): void;
 }

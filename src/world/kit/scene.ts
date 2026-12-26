@@ -1,6 +1,6 @@
 import { Box3, Group, Mesh, Vector3, type BufferGeometry } from 'three';
 import type { DistrictId, MaterialLibrary, Vec3 } from '../../contracts';
-import { Builder, isLit, type MatKey, type ShadeBuffer } from './builder';
+import { Builder, isLit, type MatKey, type MeshBuffer, type ShadeBuffer } from './builder';
 import { ContactMap } from './contact';
 import type { DetailBake } from './detailBake';
 import { resolveMaterial, type InstanceSet } from './instances';
@@ -26,6 +26,8 @@ export class Assembly {
   private readonly chunks = new Map<string, { builder: Builder; district: DistrictId; reach: number }>();
   private readonly instances = new Map<string, InstanceSet>();
   private readonly models = new Map<string, Builder>();
+  /** The finished geometry of every buffer, for the few things in it that move. */
+  readonly geometries = new Map<MeshBuffer, BufferGeometry>();
   private readonly shades: (readonly [number, number, number, number])[] = [];
 
   /** Soft shade on the ground below something instanced: place, radius and strength 0..1. */
@@ -89,6 +91,7 @@ export class Assembly {
         const runs = parts && runsOf(buffer, parts);
         const geometry = buffer.toGeometry(!isLit(key), false, runs ? PartSheet.capacity(buffer, runs) : 0);
         bounds.union(geometry.boundingBox!);
+        this.geometries.set(buffer, geometry);
         meshes.push({ key, buffer, geometry, runs });
       }
       for (const { key, buffer, geometry, runs } of meshes) {

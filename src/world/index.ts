@@ -1,11 +1,13 @@
 import type { Vec3, WorldBuild, WorldInput } from '../contracts';
+import { festiveRow, festiveSquare } from './districts/festive';
 import { buildRow } from './districts/row';
 import { buildSkyline } from './districts/skyline';
 import { buildSquare } from './districts/square';
 import { Dice, steps } from './kit/math';
 import type { DetailBake } from './kit/detailBake';
 import { Assembly } from './kit/scene';
-import { ALLEY, districtAt, houseColliders, STREET, streetX } from './layout';
+import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOTS, STREET, streetX } from './layout';
+import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
 import { buildInteriors, roomAt } from './interiors';
@@ -24,6 +26,8 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   outerGround(site('row', 'outer', 'world:outer'));
   buildRow(site('row', 'row-mid', 'world:row'));
   buildSquare(site('square', 'square-ground', 'world:square'));
+  festiveRow(site('row', 'row-mid', 'world:festive-row'));
+  festiveSquare(site('square', 'square-props', 'world:festive-square'));
   buildSkyline(site('row', 'skyline-south','world:skyline'));
   walks(data);
   cameras(data);
@@ -40,6 +44,11 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
     detailBake && { eye: menu.position, sway: Math.hypot(0.6, 0.15), detail: detailBake });
   root.name = 'world';
   for (const lamp of data.lamps) lights.addLamp(lamp);
+  const doors = createDoors(data.doors, assembly.geometries, (id) => doorCollider(LOTS.find((lot) => lot.spec.id === id)!), root);
+  for (const door of doors.values()) {
+    data.colliders.push(door.leaf);
+    lights.addLamp(door.lamp);
+  }
   const smoke = createSmoke(data.smoke, random('world:smoke'), lights);
   root.add(smoke.mesh);
 
@@ -47,10 +56,10 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   for (const room of interiors.values()) for (const lamp of room.lamps) lights.addLamp(lamp);
 
   return {
-    root, interiors, spots: data.spots, paths: data.paths, views: data.views, districtAt,
+    root, interiors, doors, spots: data.spots, paths: data.paths, views: data.views, districtAt,
     colliders: [...data.colliders, ...[...interiors.values()].flatMap((room) => room.colliders)],
-    groundHeight: (x, z) => (roomAt(interiors, x, z) ? 0 : groundHeight(x, z)),
-    groundKind: (x, z) => (roomAt(interiors, x, z) ? 'wood' : groundKind(x, z)),
+    groundHeight: (x, z) => (roomAt(interiors, x, z) ? 0 : hallFloor(x, z, groundHeight(x, z))),
+    groundKind: (x, z) => (roomAt(interiors, x, z) || inHall(x, z) ? 'wood' : groundKind(x, z)),
     update(dt, time) {
       smoke.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);

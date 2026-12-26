@@ -79,16 +79,15 @@ export function buildRow(site: Site): void {
   }, 0.75);
   put(92.2, -1, 3.95, 0, (s) => pottedFir(s, 1.6), 0.32);
   put(85.7, -1, 4.1, 0.05, (s) => { streetTable(s, 1.5, 'bread'); }, 0.55);
-  put(84.4, -1, 4.0, 0, (s) => barrel(s), 0.32);
-  put(83.6, -1, 4.15, 0.4, (s) => barrel(s), 0.32);
+  // Between the table and the clockmaker's door, whose way stays free.
+  put(84.42, -1, 4.55, 0, (s) => barrel(s), 0.32);
+  put(84.8, -1, 5.15, 0.4, (s) => barrel(s), 0.32);
   // The cocoa cart stands behind Mrs. Nutmeg, between her door and her window.
   south.b.part('cocoa-cart', () => south.b.at({ x: 1.86, z: 79.75, ry: -Math.PI / 2 }, () => cocoaCart(south)));
   data.colliders.push({ shape: 'box', position: [1.86, 0.6, 79.75], halfSize: [0.64, 0.6, 0.34], rotationY: -Math.PI / 2 });
   data.spot('row-cocoa-stall', 0.85, 79.7, Math.atan2(-2.85, 0.3), 'row');
   put(79.4, -1, 3.95, 0, (s) => pottedFir(s, 1.35, 'amber'), 0.3);
-  put(77.4, 1, 3.7, 0.5, (s) => { s.b.at({ rx: -1.12, y: 0.62, z: -0.3 }, () => sledge(s, PAINT.red)); }, 0.35);
-  put(75.8, -1, 3.9, 0.15, (s) => sledge(s, PAINT.green, true), 0);
-  put(71.6, -1, 4.35, 0, (s) => {
+  put(76.6, -1, 4.6, 0, (s) => {
     gift(s, -0.3, 0, 0, 0.5); gift(s, 0.28, 0, 0.1, 0.42); gift(s, -0.05, 0.42, 0, 0.3);
   }, 0.5);
   put(70.2, 1, 3.95, -0.1, (s) => crate(s, 0.66), 0.42);
@@ -206,7 +205,9 @@ function alley(site: Site, street: Site, court: Site): void {
   flank('narrow', 1, 5.9, pane(1.15, 0.8, 1.0, 0, narrow.frame, narrow.plaster));
   flank('cocoa', -1, 4.1, pane(1.2, 0.9, 0.95, 1, cocoa.frame, cocoa.plaster));
   flank('cocoa', -1, 2.2, (s) => s.b.at({ y: 1.75, z: 0.03 }, () => wreath(s, 0, 0, 0.04, 0.27)));
-  for (const [id, side, along, draw] of [['cocoa', -1, 6.0, barrel], ['narrow', 1, 4.2, (s: Site) => crate(s, 0.5, 'fir')]] as const) {
+  // A sledge leans on the wall round the corner of the cocoa house, out of the way of its door.
+  const sled = (s: Site) => s.b.at({ rx: -1.2, y: 0.62, z: -0.1 }, () => sledge(s, PAINT.red));
+  for (const [id, side, along, draw] of [['cocoa', -1, 0.95, sled], ['cocoa', -1, 6.0, barrel], ['narrow', 1, 4.2, (s: Site) => crate(s, 0.5, 'fir')]] as const) {
     flank(id, side, along, (s) => s.b.at({ z: 0.38 }, () => draw(s)));
     const lot = find(id);
     const [x, wz] = lotPoint(lot, side * (lot.spec.width / 2 + 0.4), -along);

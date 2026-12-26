@@ -4,6 +4,7 @@ import { type Builder, type Place, template } from './kit/builder';
 import { InstanceSet } from './kit/instances';
 import { Dice } from './kit/math';
 import type { Assembly } from './kit/scene';
+import type { DoorPlan } from './parts/door';
 import { disc, lathe, surface } from './kit/shapes';
 import { BULB, FESTIVE, IRON, LANTERN, PAINT, type BulbColor } from './palette';
 import { twigSet } from './parts/fir';
@@ -22,6 +23,8 @@ export class WorldData {
   readonly views = new Map<string, { position: Vec3; target: Vec3; fov?: number }>();
   readonly lamps: LampDesc[] = [];
   readonly smoke: SmokeDesc[] = [];
+  /** Doors that open, by the id of their house. */
+  readonly doors = new Map<string, DoorPlan>();
 
   spot(id: string, x: number, z: number, facing: number, district: DistrictId, y = 0): void {
     this.spots.set(id, { id, position: [x, y, z], facing, district });
