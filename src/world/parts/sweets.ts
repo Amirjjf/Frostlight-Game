@@ -2,8 +2,9 @@ import type { Vec3 } from '../../contracts';
 import { FAR, MID, NEAR, type Builder } from '../kit/builder';
 import { arc, ball, beam, box, disc, extrude, hang, lathe, tube, type Point2 } from '../kit/shapes';
 import { snowMound, snowPad } from '../kit/snow';
-import { MOODS, PAINT, WOOD, type BulbColor } from '../palette';
+import { MOODS, PAINT, SPARK, sparkOf, WOOD, type BulbColor } from '../palette';
 import type { Site } from '../site';
+import { firBolster } from './arch';
 import { bow } from './greenery';
 import { lightString } from './houseLights';
 import { pictogram } from './signs';
@@ -78,8 +79,8 @@ export function caneGate(site: Site, width: number, h: number, colors: readonly 
     for (const face of [0, Math.PI]) b.at({ x: (side * width) / 2, y: h * 0.63, ry: face }, () => bow(b, 0, 0, r * 0.8, h * 0.085));
   }
   const reach = width / 2 - hook, y = h - r * 0.4;
-  lightString(site, hang([-reach, y, 0], [reach, y, 0], sag, 12), colors, { every: 0.24, size: 0.046 });
-  site.paperStar({ y: y - sag - 0.36, s: 0.3 });
+  firBolster(site, hang([-reach, y, 0], [reach, y, 0], sag, 12), 0.15, [SPARK.white, ...colors.map(sparkOf), SPARK.white]);
+  site.paperStar({ y: y - sag - 0.5, s: 0.3 });
 }
 
 /** Radii of the feet, for colliders. */

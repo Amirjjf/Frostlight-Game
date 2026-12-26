@@ -4,11 +4,11 @@ import { ball, bar, beam, box, curve, extrude, hang, lathe, tube, type Point2 } 
 import { snowDome, snowMound, snowPad } from '../kit/snow';
 import { Wash } from '../kit/wash';
 import { MARKET, type StallGoods } from '../layout';
-import { IRON, MOODS, PAINT, TIMBER, WOOD } from '../palette';
+import { IRON, LIGHT, MOODS, PAINT, sparkOf, TIMBER, WOOD } from '../palette';
 import type { Site } from '../site';
 import { boule, croissant, gugelhupf, loaf, pretzel, tray } from './bakery';
 import { bow, garland, wreath } from './greenery';
-import { lightString } from './houseLights';
+import { curtain, lightString, sparkString } from './houseLights';
 import { heart, lanternBody } from './openings';
 import { awning, gift } from './shop';
 import { pictogram, type Pictogram } from './signs';
@@ -117,8 +117,10 @@ export function stall(site: Site, kind: StallGoods): void {
     lightString(site, path, colors, { every: 0.17, size: 0.034, wash, glow: 1.6 });
     // Along the eaves and over the back gable, because people walk all round the stalls.
     const eave = side * (run + 0.02), y = RIDGE - drop - 0.05, back = 0.1 - deep / 2 - 0.04;
-    lightString(site, [[eave, y, front - 0.05], [eave, y, back]], colors, { every: 0.2, size: 0.034, wash, glow: 2.2 });
-    lightString(site, path.map(([x, py]): Vec3 => [x, py, back]), colors, { every: 0.2, size: 0.034, wash, glow: 2.2 });
+    const eaves: Vec3[] = [[eave, y, front - 0.05], [eave, y, back]], sides = path.map(([x, py]): Vec3 => [x, py, back]);
+    sparkString(site, eaves, colors.map(sparkOf), { every: 0.09, size: 0.026, wash, glow: 2.2 });
+    curtain(site, eaves, 0.55, LIGHT.white, { every: 0.075, size: 0.019 });
+    sparkString(site, sides, colors.map(sparkOf), { every: 0.09, size: 0.026, wash, glow: 2.2 });
     b.at({ x: side * (W / 2 + 0.03), ry: (side * Math.PI) / 2 }, () => {
       wreath(site, 0, 1.38, 0.02, 0.24);
       bow(b, 0, 1.16, 0.1, 0.16);
