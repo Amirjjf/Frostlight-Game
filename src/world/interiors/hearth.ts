@@ -5,6 +5,7 @@ import { arc, ball, beam, box, curve, extrude, hang, lathe, surface, tube, type 
 import { bow } from '../parts/greenery';
 import { FIR, PAINT } from '../palette';
 import { spray, TWIG } from '../parts/fir';
+import { thread } from './fairyLights';
 import { light } from './light';
 import type { Room, RoomBulb } from './room';
 import { hewn } from './shell';
@@ -312,20 +313,21 @@ function indoorTwig(b: Builder, dice: Dice): void {
   b.use('pine', '#c2262f', 1.25);
   for (let i = 0; i < 3; i++) {
     const a = 0.5 + i * 0.55;
-    ball(b, Math.cos(a) * 0.075, Math.sin(a) * 0.055, 0.02 + dice.spread(0.02) + i * 0.012, 0.014, 8, 6);
+    ball(b, Math.cos(a) * 0.075, Math.sin(a) * 0.055, 0.02 + dice.spread(0.02) + i * 0.012, 0.014, 6, 4);
   }
 }
 
 /** Garland along a path, with a bulb every so often. */
 export function greens(r: Room, path: readonly Vec3[], size = 0.8, bulbs = 0.2): void {
   const { b, dice } = r, colors: readonly RoomBulb[] = ['gold', 'amber', 'ruby', 'gold', 'amber', 'gold', 'green', 'gold'];
+  if (bulbs) thread(r, path, size * 1.32);
   const pitch = TWIG * 0.72 * size;
   let toTwig = pitch / 2, toBulb = bulbs / 2, n = 0;
   for (let i = 1; i < path.length; i++) {
     const p = path[i - 1], q = path[i], d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d);
     if (l < 1e-5) continue;
     const at = (t: number) => ({ x: p[0] + d[0] * t, y: p[1] + d[1] * t, z: p[2] + d[2] * t });
-    for (; toTwig < l; toTwig += pitch) b.at({ ...at(toTwig / l), ry: Math.atan2(d[0], d[2]), rx: -Math.asin(d[1] / l) }, () => r.put(`twig-${n % 2}`, (m) => indoorTwig(m, dice), { rz: dice.spread(0.6), ry: dice.chance(0.5) ? Math.PI : 0, s: size * dice.range(0.88, 1.14) }));
+    for (; toTwig < l; toTwig += pitch) b.at({ ...at(toTwig / l), ry: Math.atan2(d[0], d[2]), rx: -Math.asin(d[1] / l) }, () => r.put('twig', (m) => indoorTwig(m, dice), { rz: dice.spread(1.2), ry: dice.chance(0.5) ? Math.PI : 0, s: size * dice.range(1.18, 1.52) }));
     toTwig -= l;
     if (!bulbs) continue;
     for (; toBulb < l; toBulb += bulbs) {
@@ -341,8 +343,13 @@ export function dryWreath(r: Room, x: number, y: number, z: number, radius: numb
   const { b, dice } = r, count = Math.round((radius * Math.PI * 2) / 0.12);
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2;
-    b.at({ x: x + Math.cos(a) * radius, y: y + Math.sin(a) * radius, z, rz: a }, () => r.put(`twig-${i % 2}`, (m) => indoorTwig(m, dice), { rx: Math.PI / 2, s: 0.55 + radius }));
+    b.at({ x: x + Math.cos(a) * radius, y: y + Math.sin(a) * radius, z, rz: a }, () => r.put('twig', (m) => indoorTwig(m, dice), { rx: Math.PI / 2, rz: i * 2.4, s: 0.73 + radius }));
   }
+  const ring = Array.from({ length: 33 }, (_, i): Vec3 => {
+    const a = i * Math.PI / 16, q = radius + 0.045 * Math.cos(i * 2.4);
+    return [x + Math.cos(a) * q, y + Math.sin(a) * q, z + 0.018];
+  });
+  thread(r, ring, 0.92);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.25;
     r.bulb(x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + 0.08, i % 4 === 1 ? 'ruby' : 'gold', 0.016);

@@ -4,6 +4,8 @@ import { Builder, template, type Place } from '../kit/builder';
 import { resolveMaterial } from '../kit/instances';
 import type { Dice } from '../kit/math';
 import { ball, lathe } from '../kit/shapes';
+import { SparkSet } from '../kit/sparks';
+import { SPARK } from '../palette';
 import { RoomBake } from './bake';
 import { emberMaterial, flameMaterial, flames, frostMaterial, glassMaterial, light, shineMaterial, type Flame, type RoomClock } from './light';
 
@@ -40,7 +42,16 @@ export class Room {
   private readonly stock = new Map<string, Stock>();
   private readonly clock = { time: { value: 0 } };
 
-  constructor(readonly dice: Dice, private readonly origin: readonly [x: number, z: number], private readonly half: readonly [x: number, z: number], private readonly height: number) {}
+  private readonly sparks: SparkSet;
+
+  constructor(readonly dice: Dice, private readonly origin: readonly [x: number, z: number], private readonly half: readonly [x: number, z: number], private readonly height: number, readonly festive = false) {
+    this.sparks = new SparkSet(festive ? 'christmas' : 'bakery', 'row', { dormant: 1, intensity: festive ? 3.8 : 3.1 });
+  }
+
+  // The room root supplies the final translation into the city.
+  spark(x: number, y: number, z: number, tint: string, radius: number): void {
+    this.sparks.add(this.b.toWorld(x, y, z), tint, radius);
+  }
 
   /** Runs `draw` in a child coordinate system of every builder at once. */
   at(place: Place, draw: () => void): void {
@@ -80,6 +91,11 @@ export class Room {
   }
 
   bulb(x: number, y: number, z: number, color: RoomBulb, size = 0.02, sides = 8): void {
+    if (size >= 0.01) {
+      const tint = color === 'gold' ? SPARK.white : color === 'amber' ? SPARK.warm : SPARK[color];
+      this.spark(x, y, z, this.festive || color === 'ruby' ? tint : SPARK.white, size);
+      return;
+    }
     this.lit.use('paint');
     this.lit.rgb(...BULBS[color]);
     ball(this.lit, x, y, z, size, sides, sides - 2, 1.15);
@@ -112,6 +128,7 @@ export class Room {
     for (const buffer of b.buffers.values()) bake.shade(buffer, [], true);
 
     const root = new Group();
+    root.add(this.sparks.build(materials));
     const add = (name: string, builder: Builder, material: (key: string) => Material, order = 0) => {
       for (const [key, buffer] of builder.buffers) {
         if (!buffer.indices) continue;

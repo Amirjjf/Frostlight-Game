@@ -1,4 +1,4 @@
-import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Material, type Texture } from 'three';
+import { FrontSide, InstancedMesh, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Material, type Object3D, type Texture } from 'three';
 import { withFire } from './moon';
 import type { DistrictId, MaterialLibrary, SurfaceId, SurfaceOptions } from '../contracts';
 import { bulb, emitterHeader, room, shop } from './emitters';
@@ -146,15 +146,40 @@ export class WinterMaterials implements MaterialLibrary {
     for (const id of districts) this.waves[id].value = waves[id].value;
   }
 
-  update(time: number) {
+  update(time: number, showTree = true) {
     this.seconds.value = time;
-    this.treeLight.value = this.waves.square.value.at(treeCentre);
+    this.treeLight.value = showTree ? this.waves.square.value.at(treeCentre) : -1;
+    // Shared with the snowfolk. Positive w denotes the indoor fire,
+    // negative w the strength of the broad outdoor source.
+    if (this.hearth.value.w <= 0) this.hearth.value.set(0, treeCentre[1], 0, showTree ? -0.54 - 0.46 * this.treeLight.value : 0);
   }
 
   tile(id: SurfaceId) {
     const texture = this.tiles.get(id) ?? createTile(id);
     this.tiles.set(id, texture);
     return texture;
+  }
+
+  // Three keeps the most recent instancing flags on each material. Give
+  // each layout its own slot so ordinary meshes and coloured instances
+  // don't repeatedly rebuild program parameters during draw submission.
+  separateInstances(root: Object3D) {
+    root.traverse(mesh => {
+      if (!(mesh instanceof InstancedMesh)) return;
+      const base = mesh.material;
+      if (!(base instanceof MeshStandardMaterial) || this.cache.get(base.name) !== base) return;
+      const key = base.name + (mesh.instanceColor ? '/tinted' : '/instances');
+      let variant = this.cache.get(key);
+      if (!variant) {
+        variant = base.clone();
+        variant.defines = { ...base.defines };
+        // clone() omits the hooks which install our shared uniforms.
+        variant.onBeforeCompile = base.onBeforeCompile;
+        variant.customProgramCacheKey = base.customProgramCacheKey;
+        this.cache.set(key, variant);
+      }
+      mesh.material = variant;
+    });
   }
 
   surface(id: SurfaceId, options?: SurfaceOptions) {

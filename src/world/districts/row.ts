@@ -3,7 +3,8 @@ import { steps } from '../kit/math';
 import { snowPad } from '../kit/snow';
 import { box } from '../kit/shapes';
 import { ALLEY, COURT, LOTS, lotPoint, ROW_LAMPS, streetX, TRIMMED_FIR, type Lot } from '../layout';
-import { PAINT, STONE, TIMBER, WOOD, festive, type BulbColor } from '../palette';
+import { LIGHT, PAINT, STONE, TIMBER, WOOD, type BulbColor, type LightMix } from '../palette';
+import { wallArch } from '../parts/arch';
 import { bow, ivy, wreath } from '../parts/greenery';
 import { clods, courtGround, rowGround } from '../parts/ground';
 import { anchorsOf, house } from '../parts/house';
@@ -100,7 +101,7 @@ export function buildRow(site: Site): void {
   {
     // Two helpers decorate this one. It has its lights already; the baubles and the star are theirs.
     const { x, z, tub, height, turn } = TRIMMED_FIR;
-    mid.b.part('trimmed-fir', () => mid.b.at({ x, y: groundHeight(x, z), z, s: tub }, () => pottedFir(mid, height / tub, 'gold', { count: 96, turn })));
+    mid.b.part('trimmed-fir', () => mid.b.at({ x, y: groundHeight(x, z), z, s: tub }, () => pottedFir(mid, height / tub, 'gold', { count: 24, turn, mix: LIGHT.white })));
   }
   put(57.6, 1, 4.1, 0, (s) => pottedFir(s, 1.5, 'amber'), 0.32);
   put(48.6, -1, 3.6, 1.3, (s) => {
@@ -166,11 +167,16 @@ function strings(site: Site, part: (z: number) => Site): void {
   };
   cross(onFacade('bakery', -2.6, 5.7), onFacade('lamplighter', 1.6, 5.2), 0.9, ['amber', 'ruby', 'amber', 'gold', 'blue', 'gold']);
   cross(onFacade('bakery', 3.6, 6.6), onFacade('cocoa', 3.6, 7.2), 1.1, ['amber']);
-  cross(onFacade('clockmaker', 2.2, 6.7), onFacade('cocoa', -2.8, 6.5), 0.75, ['amber', 'ruby', 'gold', 'green', 'amber', 'blue'], { fir: true, lantern: true });
+  // Three thick arches of fir. The first frames the tree in the title picture, the last opens the way to the square.
+  const arch = (a: Vec3, c: Vec3, rise: number, mix?: LightMix) => {
+    const s = part((a[2] + c[2]) / 2);
+    s.b.part(`arch-${a[2].toFixed(1)}`, () => wallArch(s, a, c, rise, 0.24, mix));
+  };
+  arch(onFacade('clockmaker', 2.2, 6.2), onFacade('cocoa', -2.8, 6.2), 1.1);
   cross(onFacade('toymaker', -2.4, 7.5), onFacade('narrow', -2.4, 7.7), 0.75, ['gold', 'pink', 'amber', 'green', 'gold', 'ruby']);
   cross(onFacade('toymaker', 3.5, 6.7), onFacade('narrow', 2.2, 7.5), 0.6, ['amber', 'blue', 'gold', 'pink']);
-  cross(onFacade('chandler', -2.4, 7.8), onFacade('guild', -3.6, 7.9), 0.85, ['gold', 'ruby', 'gold', 'green'], { fir: true });
-  cross(onFacade('corner-west', 2.4, 8.1), onFacade('corner-east', -2.6, 8.9), 0.6, ['amber', 'orange', 'gold', 'ruby']);
+  arch(onFacade('chandler', -2.4, 7.5), onFacade('guild', -3.6, 7.5), 1.1);
+  arch(onFacade('corner-west', 2.4, 7.9), onFacade('corner-east', -2.6, 7.9), 1.1, LIGHT.white);
 }
 
 /** Side alley under a lantern beam, leading to a courtyard with a wishing well. */
@@ -256,10 +262,6 @@ function alley(site: Site, street: Site, court: Site): void {
     b.at({ x, y: 0.08, z: wz, ry }, () => ivy(b, dice, w, h, 1.1));
   }
   for (const [x, wz, ry] of [[24.7, 74.5, -Math.PI / 2], [18.6, 68.9, 0]] as const) b.at({ x, z: wz, ry }, () => wallLantern(court, 0, 1.72, 0.04, { intensity: 9, range: 6 }));
-  for (let i = 0; i < 46; i++) {
-    const t = i / 46, a = t * Math.PI * 13, r = 4.6 * 0.3 * (1 - t) * 0.92 + 0.05;
-    court.bulb(23.3 + Math.sin(a) * r, 0.7 + t * 4.0, 80.4 + Math.cos(a) * r, festive('gold', i), 0.045);
-  }
   b.at({ x: 16.2, z: 80.6, ry: 2.2 }, () => streetLamp(court, { wreath: true }));
   data.colliders.push({ shape: 'cylinder', position: [16.2, 1.5, 80.6], radius: 0.17, halfHeight: 1.5 });
   // Both strings clear the roof of the well (2.95 m with its snow).

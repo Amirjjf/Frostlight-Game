@@ -8,6 +8,8 @@ import { armchair, doormat, sideTable, wallLantern } from './home';
 import { dryWreath, fireplace, framing, greens, MANTEL_TOP, stocking } from './hearth';
 import { adventHouse, CABINET, cabinet, COUNTER_TOP, grandTree, paperBasket, ribbonRack, shopCounter, starCarpet, TABLE, velvetTable } from './joinery';
 import { Room } from './room';
+import { swags } from './fairyLights';
+import { figure, procession } from './lightFigures';
 import { casement, floorboards, hewn, nightView, pendant, plasterWall, roomDoor, wainscot, type RoomWindow } from './shell';
 import { CREAM, FOREST, GOLD, HONEY, RUBY } from './tones';
 import { bear, nutcracker, paperStar, snowGlobe, type Theme } from './wares';
@@ -55,7 +57,7 @@ const line = railway([
  */
 export function christmasRoom({ materials, random }: WorldInput): InteriorBuild {
   const dice = new Dice(random('interior:christmas'));
-  const r = new Room(dice, [X, Z], [HALF_WIDTH, HALF_DEPTH], HEIGHT);
+  const r = new Room(dice, [X, Z], [HALF_WIDTH, HALF_DEPTH], HEIGHT, true);
   r.crowded = true;
   const moving: Moving[] = [];
   let inner: () => void = () => {
@@ -156,6 +158,25 @@ function build(r: Room): void {
   const xs = steps(-HALF_WIDTH, HALF_WIDTH, 0.2), zs = steps(-HALF_DEPTH, HALF_DEPTH, 0.2);
   surface(shell, xs.length, zs.length, (i, j, out) => { out[0] = xs[i]!; out[1] = HEIGHT; out[2] = zs[j]!; }, { uv: (i, j) => [zs[j]!, xs[i]!] });
   for (const z of JOISTS) hewn(shell, dice, [-HALF_WIDTH, HEIGHT - 0.1, z], [HALF_WIDTH, HEIGHT - 0.1, z], 0.16, 0.2, HONEY.beam);
+  for (const z of [JOISTS[1], JOISTS[3], JOISTS[4]]) {
+    b.at({ y: HEIGHT - 0.11, z: z + 0.11 }, () => swags(r, 7.24, 4, 0.19));
+  }
+  b.at(right, () => {
+    procession(r, 2.98);
+    for (const x of [1.32, 3.08]) figure(r, 'cane', x, 1.32, 0.1, 1.04);
+    b.at({ x: -1.36, y: 2.77, z: 0.39 }, () => swags(r, 4.42, 5, 0.095));
+  });
+  b.at(back, () => {
+    b.at({ x: 1.86, y: 2.77, z: 0.39 }, () => swags(r, 3.46, 4, 0.095));
+    figure(r, 'sleigh', -1.28, 2.95, 0.14, 0.56);
+    for (const x of [-0.5, 0.24, 1.9, 2.67]) figure(r, 'deer', x, 2.96, 0.14, 0.56);
+    figure(r, 'star', 3.38, 3.02, 0.14, 0.46);
+  });
+  b.at(left, () => {
+    b.at({ x: -2.36, y: 2.77, z: 0.39 }, () => swags(r, 2.14, 2, 0.095));
+    figure(r, 'snowman', 0.86, 1.49, 0.05, 0.78);
+  });
+  b.at(front, () => procession(r, 2.98));
 
   // ---- the fire and what gathers around it
   r.at(corner, () => fireplace(r, { height: HEIGHT, basket: [-1.42, 0.62], dress: mantel }));

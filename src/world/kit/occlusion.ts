@@ -33,6 +33,7 @@ export class OcclusionGrid {
   add(buffer: MeshBuffer, every = 1): void {
     const { pos, idx, indices } = buffer;
     const { cell, nx, ny, nz, fill, occupied, min } = this;
+    const [minX, minY, minZ] = min;
     const plane = nx * ny;
     const full = cell * cell * 0.8;
     const spacing = cell * (every > 1 ? 1 : 0.7);
@@ -53,19 +54,21 @@ export class OcclusionGrid {
         const px = ax + ux * s, py = ay + uy * s, pz = az + uz * s;
         for (let j = 0; j < n - i; j++) {
           const w = (j + 0.33) / n;
-          const x = Math.round((px + vx * w - min[0]) / cell);
-          const y = Math.round((py + vy * w - min[1]) / cell);
-          const z = Math.round((pz + vz * w - min[2]) / cell);
+          const x = Math.round((px + vx * w - minX) / cell);
+          const y = Math.round((py + vy * w - minY) / cell);
+          const z = Math.round((pz + vz * w - minZ) / cell);
           if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue;
           const k = (z * ny + y) * nx + x;
-          if (fill[k] === 0) {
+          const previous = fill[k];
+          if (previous >= 1) continue;
+          if (previous === 0) {
             // A corner belongs to the eight cells around it. Padding into adjacent rows
             // at grid edges can only cause extra interpolation, never skip an occupied cell.
             occupied[k] = occupied[k - 1] = occupied[k - nx] = occupied[k - nx - 1] = 1;
             const below = k - plane;
             occupied[below] = occupied[below - 1] = occupied[below - nx] = occupied[below - nx - 1] = 1;
           }
-          if (fill[k] < 1) fill[k] = Math.min(1, fill[k] + share);
+          fill[k] = Math.min(1, previous + share);
         }
       }
     }

@@ -187,6 +187,16 @@ export function surfaceLight(id: Program) {
     float grazing = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
     vec2 uv = (frostPosition.xz - cameraPosition.xz + film.xz * (0.58 + 0.16 * metres)) / 28.0 + 0.5;
     vec3 lights = textureLod(bulbReflections, uv, 0.0).rgb;
+    // Project the (blurred) outline of the reflected fir onto each wet
+    // stone. The existing film normal breaks it into little gold streaks.
+    vec3 mirrored = reflect(frostPosition - cameraPosition, film);
+    float along = -dot(frostPosition.xz, mirrored.xz) / max(0.001, dot(mirrored.xz, mirrored.xz));
+    float height = along * mirrored.y;
+    float width = 8.6 - 0.28 * clamp(height, 0.0, 26.0);
+    vec2 miss = frostPosition.xz + along * mirrored.xz;
+    float fir = smoothstep(0.0, 4.0, height) * (1.0 - smoothstep(21.0, 28.0, height))
+      * (1.0 - smoothstep(0.0, width * width, dot(miss, miss)));
+    lights += vec3(0.44, 0.235, 0.064) * fir * (0.53 + 0.47 * treeLight);
     outgoingLight += wet * (lights * (0.27 + grazing) + vec3(0.019, 0.046, 0.091) * grazing * grazing);
     outgoingLight *= 1.0 - vec3(0.84, 0.77, 0.59) * ground.a;
     float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
@@ -200,16 +210,18 @@ export function surfaceLight(id: Program) {
     outgoingLight += vec3(0.008, 0.023, 0.058) * (0.48 + grazing * grazing);
     // Keep a tight golden centre. A much fainter skirt reaches the outer
     // walks without carrying the lamp grade across the whole square.
-    float radius = length(frostPosition.xz);
+    float radius = treeLight < 0.0 ? 100.0 : length(frostPosition.xz);
     float restored = smoothstep(0.38, 1.0, treeLight);
-    float tree = 1.0 - smoothstep(4.0, 15.0, radius);
-    float halo = (1.0 - smoothstep(6.0, 21.0, radius)) * (0.4 + 0.6 * restored);
-    float ring = (1.0 - smoothstep(0.0, 5.2, abs(radius - 8.9))) * (1.0 - smoothstep(0.3, 1.0, frostPosition.y));
-    outgoingLight += vec3(0.066, 0.034, 0.008) * halo * diffuseColor.rgb * max(0.0, worldN.y);
-    lantern.r += 0.14 * tree * diffuseColor.r * (0.7 + 0.3 * worldN.y);
-    // The spiral reflects over packed snow as well as over fresh drifts.
-    // Add its soft gold separately so dark hollows don't cut the ring.
-    outgoingLight += vec3(0.55, 0.344, 0.111) * restored * ring * (0.55 + 0.45 * diffuseColor.r);
+    float tree = (1.0 - smoothstep(5.5, 18.0, radius)) * (0.59 + 0.41 * restored);
+    float pool = tree * (1.0 - smoothstep(0.35, 2.8, frostPosition.y));
+    float halo = (1.0 - smoothstep(7.0, 25.0, radius)) * (0.54 + 0.46 * restored);
+    outgoingLight += vec3(0.17, 0.082, 0.016) * halo * diffuseColor.rgb * max(0.0, worldN.y);
+    lantern.r += (0.16 * tree + 0.1 * pool) * diffuseColor.r * (0.7 + 0.3 * worldN.y);
+    // The light comes from the boughs, so drifts that face the tree catch it
+    // and their backs stay blue. Without that the snow looks like sand.
+    float facing = saturate(dot(worldN, normalize(vec3(-frostPosition.x, 6.0, -frostPosition.z))));
+    outgoingLight *= 1.0 - vec3(0.0, 0.03, 0.15) * pool;
+    outgoingLight += vec3(0.62, 0.4, 0.15) * pool * facing * facing * (0.48 + 0.52 * diffuseColor.r);
     // Let light catch the crests before grading the pool. Compress the
     // incident light so the brightest part still shows relief and glints.
     vec2 drift = mat2(0.066, 0.041, -0.035, 0.053) * frostPosition.xz;
@@ -237,8 +249,8 @@ export function surfaceLight(id: Program) {
       float mask = (1.0 - smoothstep(6.0, 8.0, range)) * smoothstep(0.55, 0.9, worldN.y);
       outgoingLight *= 1.0 + (slopeLight * 0.56 - vec3(0.83, 0.68, 0.46) * (128.0 / 255.0 - height)) * mask;
     }
-    glitter *= 1.0 - smoothstep(0.0, 0.095 + 0.15 * gold, sparkAngle);
-    outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.46 + 0.7 * gold);
+    glitter *= 1.0 - smoothstep(0.0, 0.095 + 0.15 * gold + 0.18 * pool, sparkAngle);
+    outgoingLight += vec3(0.8, 0.93, 1.0) * glitter * (0.46 + 0.7 * gold + 0.72 * pool);
     outgoingLight *= 1.0 - vec3(0.84, 0.77, 0.59) * ground.a;
     // Keep even point-blank lamp reflections below the bloom extraction knee.
     float brightest = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);

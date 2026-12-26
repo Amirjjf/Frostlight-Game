@@ -1,11 +1,13 @@
 import type { Vec3, WorldBuild, WorldInput } from '../contracts';
 import { festiveRow, festiveSquare } from './districts/festive';
+import { rowLights, squareLights } from './districts/lightGarden';
 import { buildRow } from './districts/row';
 import { buildSkyline } from './districts/skyline';
 import { buildSquare } from './districts/square';
 import { Dice, steps } from './kit/math';
 import type { DetailBake } from './kit/detailBake';
 import { Assembly } from './kit/scene';
+import { Wash } from './kit/wash';
 import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOTS, STREET, streetX } from './layout';
 import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
@@ -28,7 +30,15 @@ export async function buildWorld({ materials, lights, quality, random }: WorldIn
   buildSquare(site('square', 'square-ground', 'world:square'));
   festiveRow(site('row', 'row-mid', 'world:festive-row'));
   festiveSquare(site('square', 'square-props', 'world:festive-square'));
+  rowLights(site('row', 'row-mid', 'world:row-lights'));
+  squareLights(site('square', 'square-props', 'world:square-lights'));
   buildSkyline(site('row', 'skyline-south','world:skyline'));
+  // The snow takes the colours of whatever is full of light on it.
+  for (const ground of assembly.drawn('-ground')) {
+    const wash = new Wash(ground, 2.7, true);
+    for (const { at: [x, y, z], colors, strength } of data.shines) wash.add([x, y, z], [x, y + 0.5, z], colors, strength);
+    wash.apply();
+  }
   walks(data);
   cameras(data);
 

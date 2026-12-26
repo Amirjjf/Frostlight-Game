@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
 import { CityLights, Lamp, selectLamps } from './lights';
+import { WinterMaterials } from './materials';
 import { presets } from './presets';
 import { propContacts } from './propContacts';
 import { reflections } from './reflections';
 import { lampPower, lampSeed, Restoration } from './restoration';
 import { SnowTrail } from './trail';
+
+it('keeps instancing layouts separate while sharing the shader hooks and snow defines', () => {
+  const library = new WinterMaterials(), scene = new Scene(), shape = new PlaneGeometry();
+  const base = library.surface('snow', { vertexColors: true });
+  const plain = new Mesh(shape, base), batch = new InstancedMesh(shape, base, 1);
+  const tinted = new InstancedMesh(shape, base, 1), other = new InstancedMesh(shape, base, 1);
+  tinted.setColorAt(0, new Color());
+  other.setColorAt(0, new Color());
+  scene.add(plain, batch, tinted, other);
+  library.separateInstances(scene);
+  expect(new Set([plain.material, batch.material, tinted.material]).size).toBe(3);
+  expect(tinted.material).toBe(other.material);
+  for (const mesh of [batch, tinted, other]) {
+    expect(mesh.material.defines).toEqual(base.defines);
+    expect(mesh.material.onBeforeCompile).toBe(base.onBeforeCompile);
+    expect(mesh.material.customProgramCacheKey()).toBe(base.customProgramCacheKey());
+    mesh.dispose();
+  }
+  library.dispose();
+  shape.dispose();
+});
 
 describe('district light waves', () => {
   it('clamps targets, supports immediate loads and restarts from current brightness', () => {
