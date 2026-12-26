@@ -27,7 +27,10 @@ export function activityRun(context: ActivityContext, activity: ActivityId, tota
   let state: 'idle' | 'running' | 'complete' | 'disposed' = 'idle';
   let paused = false;
   let last = -1;
-  const off = events.on('pause', (event) => { paused = event.paused; });
+  const off = events.on('pause', (event) => {
+    if (paused && !event.paused) last = -1;
+    paused = event.paused;
+  });
   return {
     get running() { return state === 'running'; },
     get playable() { return state === 'running' && !paused && (context.canPlay?.() ?? true); },

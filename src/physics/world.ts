@@ -1,5 +1,5 @@
 import {
-  Ball, ColliderDesc as RapierColliderDesc, ColliderShapeCastHit, QueryFilterFlags, Ray, World,
+  Ball, Capsule, ColliderDesc as RapierColliderDesc, ColliderShapeCastHit, QueryFilterFlags, Ray, World,
   type Collider, type KinematicCharacterController, type RigidBody,
 } from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
@@ -44,6 +44,8 @@ export class RapierWorld implements PhysicsWorld {
   private readonly rayDirection = new Vector3();
   private readonly ray = new Ray(this.rayOrigin, this.rayDirection);
   private readonly sphere = new Ball(0.25);
+  private readonly standing = new Capsule(0.285, 0.39);
+  private readonly landing = new Vector3();
   private readonly sphereRotation = { x: 0, y: 0, z: 0, w: 1 };
   private sphereHit?: ColliderShapeCastHit;
   private readonly triggers = new Set<SphereTrigger>();
@@ -113,6 +115,15 @@ export class RapierWorld implements PhysicsWorld {
   /** Cast along a unit direction. Returns the unobstructed distance for the camera's center. */
   sphereCastDistance(from: Vector3, direction: Vector3, distance: number, radius: number): number {
     return this.sphereCast(from, direction, distance, radius);
+  }
+
+  /** Room for a standing player, with the controller's skin above the snow. */
+  capsuleClear(x: number, y: number, z: number, height: number, radius: number): boolean {
+    this.syncStaticQueries();
+    this.standing.halfHeight = height / 2 - radius;
+    this.standing.radius = radius;
+    this.landing.set(x, y + height / 2 + 0.02, z);
+    return this.rapier.intersectionWithShape(this.landing, this.sphereRotation, this.standing, STATIC_SOLIDS) == null;
   }
 
   /** Sweep with optional caller-owned outputs in world space, on the struck collider. */
