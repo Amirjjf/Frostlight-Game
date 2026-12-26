@@ -8,6 +8,7 @@ import { SnowballFlight, type SnowballImpact, type SnowballTarget } from './ball
 import { BeaconRules } from './beacon-rules';
 import { IceTrace } from './ice-rules';
 import { LightGraph } from './light-graph';
+import { RangeRules } from './range-rules';
 import {
   createBeacons, createIceTrail, createLightPuzzle, createSnowballRange, createSnowballThrowing,
   generateLightPuzzle, iceTrailGroundKind, type Activity, type RangeRounds,
@@ -149,6 +150,23 @@ describe('range', () => {
     { seconds: 1, targets: [{ kind: 'surprise', position: [0, 0, 9], delay: 0.3 }] },
   ];
 
+  it('resumes during a break with the completed round and its score intact', () => {
+    const first = new RangeRules(rounds);
+    first.update(0.7);
+    expect(first.hit(0, 0)).toBe(true);
+    first.update(0.8);
+    const resumed = new RangeRules(rounds);
+    resumed.restore(first.checkpoint());
+    resumed.restore(first.checkpoint());
+    expect(resumed.roundsFinished).toBe(1);
+    expect(resumed.score).toBe(10);
+    expect(resumed.hit(0, 0)).toBe(false);
+    resumed.update(0.5);
+    expect(resumed.round).toBe(1);
+    expect(resumed.hit(1, 0)).toBe(true);
+    expect(resumed.score).toBe(30);
+  });
+
   it('finishes every round with zero hits and scores each target once on replay', () => {
     const env = harness();
     const targets = new Map<string, SnowballTarget>();
@@ -169,7 +187,7 @@ describe('range', () => {
     env.events.emit('pause', { paused: false });
     advance(game, 60);
     expect(env.complete).toEqual([{ activity: 'snowballRange', score: 0 }]);
-    expect(env.progress.map(({ done }) => done)).toEqual([0, 1, 2, 3]);
+    expect(env.progress.map(({ done }) => done)).toEqual([0, 0, 1, 2, 3]);
     game.replay();
     hit('range.0.0');
     hit('range.0.0');

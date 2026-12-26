@@ -147,6 +147,12 @@ export class LightGraph {
     this.resolve();
   }
 
+  restore(turns: string): void {
+    if (turns.length !== this.turns.length || !/^[0-3]+$/.test(turns)) return;
+    for (let i = 0; i < turns.length; i++) this.turns[i] = Number(turns[i]);
+    this.resolve();
+  }
+
   turn(node: number): void {
     if (this.layout.nodes[node]?.kind !== 'junction') return;
     for (let i = 0; i < this.wasLit.length; i++) this.wasLit[i] = Number(this.lit(i));

@@ -1,7 +1,84 @@
 import { Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, SphereGeometry, Vector3 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GameContext, WorldBuild } from '../contracts';
+import { COURSE, LIGHT_SECONDS, PIP_PLACE, shotAt, type Shot, TREE_TOP } from '../finale/course';
+import { findArms } from '../npc/pose';
+import { STARTING_LIGHT } from '../quests/data';
+import { finaleLight } from './finale';
+import { CityLights } from './lights';
+import { districts } from './restoration';
 import { finishes } from './tiles';
+
+// ?lookdev=finale loops the effects with the staging camera, without
+// completing a quest or sending save events. &freeze=12.3 seeks by scene
+// seconds. Add &close for the socket or &view=... for a fixed city camera.
+export function finaleStudy({ scene, lights, camera }: GameContext, params: URLSearchParams) {
+  const light = finaleLight(scene);
+  const ui = document.getElementById('ui');
+  const hidden = ui?.hidden;
+  if (ui) ui.hidden = true;
+  const close = params.has('close'), fixed = params.has('view'), still = params.has('still');
+  const shot: Shot = { position: [0, 0, 0], target: [0, 0, 0], fov: 50 };
+  const hands: [number, number, number] = [PIP_PLACE[0], 1.3, PIP_PLACE[1] + 0.3];
+  const left = new Vector3(), right = new Vector3();
+  const pip = scene.getObjectByName('Pip');
+  const arms = pip && findArms(pip);
+  const previous = districts.map(id => lights.getRestoration(id));
+  const square = lights instanceof CityLights ? lights.waves.square.value : null;
+  let last = -1;
+  return {
+    update(dt: number, time: number) {
+      const show = light.show;
+      if (!show) return;
+      const now = close ? COURSE.end : time % (COURSE.end + 1);
+      if (last < 0) {
+        for (const id of districts) if (id !== 'square') lights.setRestoration(id, 1, 0);
+        lights.setRestoration('square', STARTING_LIGHT.square, 0);
+        lights.setRestoration('square', 1, LIGHT_SECONDS, TREE_TOP);
+      }
+      // Seek the real restoration, including the distance delay on each lamp.
+      if (square) square.progress = Math.max(0, Math.min(1, (now - COURSE.arrive) / LIGHT_SECONDS));
+      if (pip) {
+        pip.position.set(PIP_PLACE[0], 0, PIP_PLACE[1]);
+        pip.rotation.y = 0;
+        arms?.apply(now < COURSE.lift + 1.2 ? 'reach' : null, time, dt, false);
+      }
+      if (now !== last) {
+        if (now < COURSE.lift) show.clear();
+        else if (now >= COURSE.end) show.settle();
+        else if (last < COURSE.lift || Math.abs(now - last - dt) > 0.00001) {
+          if (arms) {
+            arms.left.hand.getWorldPosition(left);
+            arms.right.hand.getWorldPosition(right);
+            left.add(right).multiplyScalar(0.5).toArray(hands);
+            hands[1] += 0.12;
+          }
+          show.begin(hands, COURSE.arrive - COURSE.lift);
+          show.update(now - COURSE.lift, time);
+        }
+        last = now;
+      }
+    },
+    aim() {
+      if (fixed) return;
+      shotAt(last, still, shot);
+      if (close) {
+        camera.position.set(-0.74, 24.95, 3.25);
+        camera.lookAt(0, 25.87, 0);
+        camera.fov = 37;
+      } else {
+        camera.position.set(...shot.position);
+        camera.lookAt(...shot.target);
+        camera.fov = shot.fov;
+      }
+      camera.updateProjectionMatrix();
+    },
+    dispose() {
+      if (ui) ui.hidden = hidden ?? false;
+      districts.forEach((id, i) => lights.setRestoration(id, previous[i], 0));
+    },
+  };
+}
 
 // ?lookdev&view=menu positions the samples relative to the world's menu camera.
 export function mountLookdev({ scene, materials, lights }: GameContext, world: WorldBuild) {

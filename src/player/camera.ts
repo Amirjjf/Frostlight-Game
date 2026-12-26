@@ -2,6 +2,7 @@ import { Mesh, Vector3, type Material, type Object3D, type PerspectiveCamera } f
 import type { CameraRig, Player, Settings } from '../contracts';
 import type { RapierWorld } from '../physics/world';
 import type { CanvasInput } from './input';
+import type { CarouselPassenger } from './carousel';
 import { IndoorBoom, type Room } from './indoor';
 import { angleDifference, Spring } from './spring';
 
@@ -81,17 +82,17 @@ export class CameraOrbit {
     this.invertY = settings.invertY;
   }
 
-  snap(heading: number, resting = false): void {
+  snap(heading: number, resting = false, pitch = DEFAULT_PITCH): void {
     this.resting = resting;
     this.targetYaw = heading;
-    this.targetPitch = DEFAULT_PITCH;
+    this.targetPitch = pitch;
     this.quietTime = 0;
     this.yaw.snap(heading);
-    this.pitch.snap(DEFAULT_PITCH);
+    this.pitch.snap(pitch);
     this.zoom.snap(this.targetZoom);
   }
 
-  update(dt: number, input: CanvasInput, player: Player): void {
+  update(dt: number, input: CanvasInput, player: Player, riding = false): void {
     if (this.resting && (input.lookX !== 0 || input.lookY !== 0 || input.moveX !== 0 || input.moveZ !== 0)) {
       this.resting = false;
       this.quietTime = 0;
@@ -99,13 +100,14 @@ export class CameraOrbit {
     if (input.lookX !== 0 || input.lookY !== 0) {
       this.quietTime = 0;
       this.targetYaw -= input.lookX * MOUSE_RADIANS * this.sensitivity;
+      if (riding) this.targetYaw = clamp(this.targetYaw, -0.75, 0.75);
       const pitchDelta = input.lookY * MOUSE_RADIANS * this.sensitivity * (this.invertY ? -1 : 1);
       const room = pitchDelta > 0 ? MAX_PITCH - this.targetPitch : this.targetPitch - MIN_PITCH;
       this.targetPitch = clamp(this.targetPitch + pitchDelta * Math.min(1, room / PITCH_FEATHER), MIN_PITCH, MAX_PITCH);
     } else {
       this.quietTime += dt;
       // Avoid steering the player's movement while they strafe or back up.
-      if (!this.resting && this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
+      if (!riding && !this.resting && this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
         this.targetYaw += angleDifference(player.heading, this.targetYaw) * (1 - Math.exp(-1.3 * dt));
       }
     }
@@ -201,7 +203,7 @@ export class FollowCamera implements CameraRig {
 
   constructor(
     private readonly camera: PerspectiveCamera,
-    private readonly player: Player & { readonly teleportCount?: number },
+    private readonly player: Player & { readonly teleportCount?: number; readonly riding?: CarouselPassenger | null },
     private readonly physics: RapierWorld,
     private readonly orbit: CameraOrbit,
     body?: Object3D,
@@ -249,6 +251,10 @@ export class FollowCamera implements CameraRig {
 
   update(dt: number, _time?: number): void {
     if (!this.enabled || dt <= 0) return;
+    if (this.player.riding) {
+      this.rideView(this.player.riding);
+      return;
+    }
     if (!this.initialized || this.lastTeleport !== (this.player.teleportCount ?? 0)) {
       this.snap();
       return;
@@ -258,6 +264,30 @@ export class FollowCamera implements CameraRig {
     this.follow(dt);
     this.z.update(position.z, 15, dt);
     this.place(dt);
+  }
+
+  private rideView(passenger: CarouselPassenger): void {
+    const radial = passenger.outward;
+    const look = this.orbit.yaw.value;
+    // Keep the lens outside the deck and below the bunting. A level horizon and
+    // steady height leave the horse's rise and fall visible within the picture.
+    const boom = clamp(this.orbit.zoom.value - 1.6, 2.45, 3.45);
+    this.anchor.set(passenger.saddle.x + radial.x * 1.7, 2.8, passenger.saddle.z + radial.z * 1.7);
+    const tangent = 0.85 + look * 0.9;
+    this.direction.set(radial.x * (boom - 1.7) + radial.z * tangent,
+      clamp(this.orbit.pitch.value - DEFAULT_PITCH, -0.20, 0.28), radial.z * (boom - 1.7) - radial.x * tangent);
+    const distance = this.direction.length();
+    this.direction.multiplyScalar(1 / distance);
+    const clear = this.physics.sphereCastDistance(this.anchor, this.direction, distance, 0.2);
+    this.camera.position.copy(this.anchor).addScaledVector(this.direction, Math.max(0, Math.min(distance, clear - MARGIN)));
+    const focus = 0.13 + look * 1.55;
+    this.camera.lookAt(passenger.saddle.x - radial.z * focus,
+      2.55 - 1.8 * (this.orbit.pitch.value - DEFAULT_PITCH), passenger.saddle.z + radial.x * focus);
+    this.fade?.clear();
+    if (this.camera.fov !== this.defaultFov) {
+      this.camera.fov = this.defaultFov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /** Height. A hop happens within the picture; a fall the camera keeps up with. */

@@ -1,4 +1,6 @@
 import type { GameContext, Player, WorldBuild } from '../contracts';
+import { createMarketPlay } from '../activities/market';
+import type { SnowballThrowing } from '../activities/snowballs';
 import { RapierWorld } from '../physics/world';
 import { CameraOrbit, FollowCamera } from './camera';
 import { SnowmanController, type PlayerModel } from './controller';
@@ -7,21 +9,25 @@ import { CanvasInput } from './input';
 class CanvasPlayer extends SnowmanController {
   readonly orbit = new CameraOrbit();
   private readonly canvasInput: CanvasInput;
+  private readonly market: ReturnType<typeof createMarketPlay>;
 
-  constructor(physics: RapierWorld, canvas: HTMLCanvasElement, world: WorldBuild, model: PlayerModel, freeAim: boolean) {
-    const input = new CanvasInput(canvas, freeAim);
+  constructor(context: GameContext, physics: RapierWorld, world: WorldBuild, model: PlayerModel, freeAim: boolean) {
+    const input = new CanvasInput(context.renderer.domElement, freeAim);
     super(physics, world, model, input);
     this.canvasInput = input;
     super.setEnabled(false);
+    this.market = createMarketPlay(context, world, this, (heading, pitch) => this.orbit.snap(heading, true, pitch),
+      (look) => model.setLook(look));
   }
 
-  override update(dt: number, _time?: number): void {
+  override update(dt: number, time = 0): void {
+    this.market?.update(dt, time);
     if (!this.canvasInput.enabled || dt <= 0) return;
     if (this.isHeld) {
       this.canvasInput.clearLook();
       return;
     }
-    this.orbit.update(dt, this.canvasInput, this);
+    this.orbit.update(dt, this.canvasInput, this, !!this.riding);
     this.movementHeading = this.orbit.yaw.value;
   }
 
@@ -30,11 +36,16 @@ class CanvasPlayer extends SnowmanController {
     super.setEnabled(enabled);
   }
 
-  takeInteract(): boolean { return this.canvasInput.takeInteract(); }
+  takeInteract(): boolean {
+    const pressed = this.canvasInput.takeInteract();
+    return !this.market?.interact(pressed) && pressed;
+  }
+  setSnowballRangeThrower(thrower: SnowballThrowing | null): void { this.market?.setThrower(thrower); }
   takeJournal(): boolean { return this.canvasInput.takeJournal(); }
   get aimingFreely(): boolean { return this.canvasInput.aimingFreely; }
 
   override dispose(): void {
+    this.market?.dispose();
     this.canvasInput.dispose();
     super.dispose();
   }
@@ -42,7 +53,7 @@ class CanvasPlayer extends SnowmanController {
 
 export function createPlayer(context: GameContext, world: WorldBuild, body: PlayerModel, freeAim = false): CanvasPlayer {
   if (!(context.physics instanceof RapierWorld)) throw new Error('The player requires a Rapier world.');
-  return new CanvasPlayer(context.physics, context.renderer.domElement, world, body, freeAim);
+  return new CanvasPlayer(context, context.physics, world, body, freeAim);
 }
 
 export function createCameraRig(context: GameContext, player: Player): FollowCamera {
