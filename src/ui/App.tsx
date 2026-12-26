@@ -143,10 +143,10 @@ function Screens({ game }: { game: GameHandle | null }) {
           onControls={() => open('controls', 'controls')}
         />
       )}
+      {/* Over the game's picture, under its cards, the pause card and its pages. */}
+      {inGame && <Fade />}
       {inGame && <Hud visible={phase === 'playing' && !talking} />}
       {phase === 'playing' && <Dialogue />}
-      {/* Under the pause card and its pages, over everything else of the game. */}
-      {inGame && <Fade />}
       {phase === 'paused' && <div className="fl-scrim" />}
       {phase === 'paused' && !layer && (
         <PauseMenu

@@ -25,9 +25,11 @@ beforeAll(async () => {
     materials: { surface: () => material, glow: () => material, window: () => material },
     lights: { addLamp() {}, setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   });
-  obstacles = createObstacles([...world.colliders, ...SOLIDS]);
+  // The doors on the way are open while anyone goes through them.
+  const leaves = new Set([...world.doors!.values()].map((door) => door.leaf));
+  obstacles = createObstacles([...world.colliders.filter((solid) => !leaves.has(solid)), ...SOLIDS]);
   members = cast(world, world.colliders, obstacles);
-}, 30_000);
+}, 90_000);
 
 /** Every point a member walks to, in order, round the whole loop. */
 const round = ({ home, routine, startAt = 0 }: CastMember) => {

@@ -7,9 +7,10 @@ import type { Speech } from '../quests/lines';
 import type { Task } from './folk';
 import { type Board, BAUBLES, PATH_STEPS } from './board';
 import type { CastMember } from './cast';
+import { comeOut, type Doorway, goIn } from './doorways';
 import { type Hut, nutService } from './neighbours';
 import {
-  at, AURORA, BAUBLE_BOX, BREAD_STAND, busy, carry, DANCE_FLOOR, eye, FIGHTERS, FIR, gestures, go, LOOKING, PARCEL_DOOR,
+  at, AURORA, BAUBLE_BOX, BREAD_STAND, busy, carry, DANCE_FLOOR, eye, FIGHTERS, FIR, gestures, go, LOOKING,
   PARCEL_POST, PARCEL_STEP, PATH, PEEKING, SLEDGE_SEAT, stay, toward, WARMING,
 } from './places';
 import { browse, ROSA, SECOND, type Stall, THIMBLE, THIRD } from './market';
@@ -34,10 +35,9 @@ const member = (who: Who, rest: Omit<CastMember, keyof Who | 'height' | 'heading
 
 // ---------------------------------------------------------------- the loaf that goes home
 
-function plum(board: Board): CastMember {
+function plum(board: Board, house: Doorway): CastMember {
   const wait = at(-3.48, 87.18);
   const turn = at(-3.5, 85.65);
-  const door = at(-5.7, 82.9);
   const look = toward(wait, BREAD_STAND);
   return member(
     {
@@ -56,9 +56,9 @@ function plum(board: Board): CastMember {
         stay(1.5, 2, { hold: null, heading: look, look: eye(BREAD_STAND, 0.85), until: () => board.bread > 0, fidget: WARMING }),
         stay(1.4, 1.6, { heading: look, look: eye(BREAD_STAND, 0.85), pose: 'offer', gestures: gestures('nod'), end: () => void (board.bread = Math.max(0, board.bread - 1)) }),
         stay(2.6, 3, { hold: 'loaf', heading: toward(wait, at(-2.75, 85.75)), look: [-2.75, 1.25, 85.75], gestures: gestures('cheer', 'nod') }),
-        go(turn, at(-2.9, 84.7), at(-3.9, 83.7), door),
-        stay(3.5, 4.5, { hidden: true }),
-        carry({ hold: null }, at(-3.9, 83.7), at(-2.9, 84.7)),
+        ...goIn(house, [turn, at(-2.9, 84.7), at(-3.9, 83.7)], [3.5, 4.5]),
+        ...comeOut(house, { hold: null }),
+        go(at(-3.9, 83.7), at(-2.9, 84.7)),
         stay(3.5, 4.5, { look: AURORA, heading: toward(at(-2.9, 84.7), at(-4, 40)), gestures: gestures('point', 'think'), mood: 'curious' }),
         go(turn, wait),
       ],
@@ -209,7 +209,7 @@ function chestnutGuests(board: Board, hut: Hut, market: readonly Stall[]): CastM
 
 // ---------------------------------------------------------------- whoever the parcel is for
 
-function marjoram(board: Board): CastMember {
+function marjoram(board: Board, house: Doorway): CastMember {
   const facing = toward(PARCEL_STEP, PARCEL_POST);
   return member(
     {
@@ -221,16 +221,17 @@ function marjoram(board: Board): CastMember {
     },
     {
       speed: 0.7,
-      home: PARCEL_DOOR,
+      home: house.inside,
       heading: facing,
       busy: true,
       routine: [
-        stay(0.5, 1, { hidden: true, hold: null, until: () => board.take('knock'), patience: 60 }),
+        stay(0.5, 1, { hidden: true, at: house.inside, hold: null, until: () => board.take('knock'), patience: 60 }),
+        ...comeOut(house),
         go(PARCEL_STEP),
         stay(0.4, 0.5, { heading: facing, look: eye(PARCEL_POST, 1), gestures: gestures('cheer'), end: () => board.raise('answered') }),
         stay(0.5, 0.6, { heading: facing, look: eye(PARCEL_POST, 1), pose: 'offer', until: () => board.take('given'), patience: 8, fidget: LOOKING }),
         stay(3, 3.6, { hold: 'parcel', heading: facing, look: eye(PARCEL_POST, 1), gestures: gestures('nod', 'talk') }),
-        go(PARCEL_DOOR),
+        ...goIn(house, [], [0.5, 1]),
       ],
     },
   );
@@ -481,9 +482,9 @@ function dancers(board: Board): CastMember[] {
   ];
 }
 
-export function errands(board: Board, hut: Hut, market: readonly Stall[]): CastMember[] {
+export function errands(board: Board, hut: Hut, market: readonly Stall[], houses: { bread: Doorway; parcel: Doorway }): CastMember[] {
   return [
-    plum(board), ...cocoaGuests(board), ...chestnutGuests(board, hut, market), marjoram(board), barnaby(board),
+    plum(board, houses.bread), ...cocoaGuests(board), ...chestnutGuests(board, hut, market), marjoram(board, houses.parcel), barnaby(board),
     ...sledgers(board), ...decorators(board), ...fighters(board), ...dancers(board),
   ];
 }

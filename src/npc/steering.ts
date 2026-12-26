@@ -27,6 +27,8 @@ export function crossesCircle(fromX: number, fromZ: number, to: Point, centre: P
 
 /** Colliders lower than this are floor, not obstacle. */
 const STEP_HEIGHT = 0.2;
+/** Those that start above this are lintels, upper floors and beams, and in nobody's way. */
+const OVERHEAD = 1.4;
 
 interface Box {
   x: number;
@@ -36,6 +38,8 @@ interface Box {
   cos: number;
   sin: number;
   reach: number;
+  /** True while the box is out of the way, as an open door is. */
+  gone?: () => boolean;
 }
 
 interface Circle {
@@ -72,20 +76,21 @@ export function yieldSpace(point: Point, fromX: number, fromZ: number, centre: P
   point.z = fromZ;
 }
 
-export function createObstacles(colliders: readonly ColliderDesc[]): Obstacles {
+/** `gates` are colliders that are not always there, such as the leaf of a door. */
+export function createObstacles(colliders: readonly ColliderDesc[], gates?: ReadonlyMap<ColliderDesc, () => boolean>): Obstacles {
   const boxes: Box[] = [];
   const circles: Circle[] = [];
   for (const collider of colliders) {
     if (collider.shape === 'mesh') continue;
     const [x, y, z] = collider.position;
     if (collider.shape === 'cylinder') {
-      if (y + collider.halfHeight >= STEP_HEIGHT) circles.push({ x, z, radius: collider.radius });
+      if (y + collider.halfHeight >= STEP_HEIGHT && y - collider.halfHeight < OVERHEAD) circles.push({ x, z, radius: collider.radius });
       continue;
     }
     const [halfX, halfY, halfZ] = collider.halfSize;
-    if (y + halfY < STEP_HEIGHT) continue;
+    if (y + halfY < STEP_HEIGHT || y - halfY >= OVERHEAD) continue;
     const turn = collider.rotationY ?? 0;
-    boxes.push({ x, z, halfX, halfZ, cos: Math.cos(turn), sin: Math.sin(turn), reach: Math.hypot(halfX, halfZ) });
+    boxes.push({ x, z, halfX, halfZ, cos: Math.cos(turn), sin: Math.sin(turn), reach: Math.hypot(halfX, halfZ), gone: gates?.get(collider) });
   }
 
   return {
@@ -104,7 +109,7 @@ export function createObstacles(colliders: readonly ColliderDesc[]): Obstacles {
         const dx = point.x - box.x;
         const dz = point.z - box.z;
         const bound = box.reach + radius;
-        if (dx * dx + dz * dz >= bound * bound) continue;
+        if (dx * dx + dz * dz >= bound * bound || box.gone?.()) continue;
         let x = dx * box.cos - dz * box.sin;
         let z = dx * box.sin + dz * box.cos;
         const overX = Math.abs(x) - box.halfX;
@@ -130,6 +135,7 @@ export function createObstacles(colliders: readonly ColliderDesc[]): Obstacles {
       let best = Infinity;
       for (const circle of circles) best = Math.min(best, Math.hypot(px - circle.x, pz - circle.z) - circle.radius);
       for (const box of boxes) {
+        if (box.gone?.()) continue;
         const dx = px - box.x;
         const dz = pz - box.z;
         const x = Math.abs(dx * box.cos - dz * box.sin) - box.halfX;

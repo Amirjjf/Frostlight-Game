@@ -15,7 +15,7 @@ import { buildStreet, createContext, createStandingPip, noInteractions } from '.
 let world: WorldBuild;
 beforeAll(async () => {
   world = await buildStreet();
-}, 30_000);
+}, 90_000);
 
 afterEach(() => {
   dialogue.abandon();

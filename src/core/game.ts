@@ -14,6 +14,7 @@ import { createLights, createMaterials, createRenderer, createView } from '../re
 import { gameStore, loadSave } from '../state';
 import { buildWorld } from '../world';
 import { DetailBake } from '../world/kit/detailBake';
+import { createDoors } from './doors';
 import { createEventBus } from './events';
 import { createInteractions } from './interactions';
 import { createFrameMeter } from './meter';
@@ -81,7 +82,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   // Rooms stand apart from the city, hidden until Pip is inside one.
   for (const room of world.interiors.values()) scene.add(room.root);
   mark('world');
-  physics.addColliders(world.colliders);
+  // The leaves of the doors that open go in one by one, as their owner takes each out while it is open.
+  const leaves = new Set([...(world.doors?.values() ?? [])].map((door) => door.leaf));
+  physics.addColliders(world.colliders.filter((collider) => !leaves.has(collider)));
+  const doors = createDoors(world.doors, physics);
   mark('colliders');
 
   const pip = createSnowfolk(materials, gameStore.getState().save.look);
@@ -96,7 +100,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   let places: Places;
   const interactions = createInteractions(events, player, () => player.takeInteract(),
     () => gameStore.getState().phase === 'playing' && !places.busy);
-  const npcs = createNpcs(context, world, player, interactions);
+  const npcs = createNpcs(context, world, player, interactions, doors);
   const quests = createQuests({
     events,
     lights: {
@@ -156,6 +160,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
 
   places = createPlaces({
     events, world, scene, player, pip, rig, view, npcs, interactions,
+    walk: {
+      doors, camera, groundHeight: world.groundHeight, picture: renderer.domElement,
+      reducedMotion: () => gameStore.getState().settings.reducedMotion,
+    },
     playing: () => gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera,
     changed(room) {
       // No snowballs indoors.
@@ -163,6 +171,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       else if (gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera) thrower.start();
     },
   });
+  // Between the physics, which puts Pip where the body is, and everything that shows them.
+  systems.splice(systems.indexOf(physics) + 1, 0, places.actor);
   /** The city's named views and the rooms' own. */
   const views = new Map(world.views);
   const viewRooms = new Map<string, InteriorId>();
@@ -227,7 +237,10 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     }
     // Before the others, so that a change of place behind the fade is complete before anything is drawn.
     if (phase === 'playing' || phase === 'cinematic') places.update(dt, time);
-    if (phase !== 'paused') for (const system of systems) system.update(dt, time);
+    if (phase !== 'paused') {
+      doors.update(dt);
+      for (const system of systems) system.update(dt, time);
+    }
     if (places.room && !freeCamera && fixedView === null && phase !== 'menu') keepInside(camera, places.room);
     if (phase === 'playing') {
       moveTargets();
@@ -240,6 +253,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     }
     audio.update(dt, time);
     view.render(dt);
+    places.drawn();
     meter.end();
   };
 

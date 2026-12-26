@@ -62,6 +62,59 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
     ],
     [['Your carrot is pointing at the floor. Out you pop, love, before it gets ideas.', 'wave']],
   ],
+  // The hosts met only at home, in the Christmas shop and the cocoa house.
+  'noelle.indoors': [
+    [
+      ['Come in, come in! Careful with your elbows. Everything here is round and hopeful.', 'wave'],
+      ['I am Noelle. I sell Christmas, by the piece.', 'nod'],
+    ],
+    [
+      'That nutcracker has never cracked a single nut.',
+      ['He says he is in management.', 'think'],
+    ],
+    [
+      ['I have four hundred baubles and one favourite. Do not tell the others.', 'nod'],
+      'It has a dent. It has had a very full life.',
+    ],
+    [
+      'When the star went out, people came in and bought all my little ones.',
+      ['So there is a star in every window on the Row. A small one. It helps.', 'think'],
+    ],
+    [['Shake the snow globe if you like. They enjoy it in there. I am fairly sure.', 'nod']],
+  ],
+  'noelle.melt1': [
+    [['Pip, darling, you are dripping on the tinsel. It has never looked so shiny, but still.', 'think']],
+    [['You are going soft round the middle. So does everybody in December.', 'nod']],
+  ],
+  'noelle.melt2': [
+    [['Oh, you dear puddle! Out into the frost, quickly, before I have to gift-wrap you in a bucket.', 'wave']],
+  ],
+  'maple.indoors': [
+    [
+      ['A snowman! In a cocoa house! You brave, brave thing.', 'wave'],
+      ['I am Maple. I will pour you a cup, and you may hold it at a distance.', 'nod'],
+    ],
+    [
+      'My secret is a pinch of salt and far too much cream.',
+      ['It is not a very good secret. I tell everyone.', 'think'],
+    ],
+    [
+      'The marshmallows float round and round. I named them.',
+      ['I try not to get attached. It never works.', 'nod'],
+    ],
+    [
+      ['Cold day? Sit. Warm day? Sit. Snowman? Sit over there, by the door.', 'nod'],
+      'It is for your own good. Mostly for my floor.',
+    ],
+    [['Nobody leaves here unhappy. Some of them leave a bit sticky.', 'wave']],
+  ],
+  'maple.melt1': [
+    [['You are steaming, love. That is my job. Hop outside before you catch it from me.', 'think']],
+    [['Your buttons are sliding south. The marshmallows are very interested.', 'nod']],
+  ],
+  'maple.melt2': [
+    [['Right, out you go! Come back crisp. I will keep your cup warm, and you well away from it.', 'wave']],
+  ],
   lamplighter: [
     [
       ['Evening. I am Wick. I look after the lamps.', 'wave'],

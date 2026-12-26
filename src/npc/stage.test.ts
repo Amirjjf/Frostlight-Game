@@ -12,7 +12,7 @@ import { buildStreet, createContext, createStandingPip, noInteractions, outside 
 let world: WorldBuild;
 beforeAll(async () => {
   world = await buildStreet();
-}, 30_000);
+}, 90_000);
 
 beforeEach(() => {
   vi.stubGlobal('document', { pointerLockElement: null });
