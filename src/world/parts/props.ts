@@ -3,9 +3,9 @@ import { linearRgb, type Builder } from '../kit/builder';
 import { lerp, noise2, smoothstep } from '../kit/math';
 import { arc, ball, beam, box, curve, hang, lathe, surface, tube } from '../kit/shapes';
 import { snowDome, snowMound, snowPad } from '../kit/snow';
-import { BRASS, IRON, PAINT, STONE, TIMBER, WOOD, PARTY_MIX, type BulbColor } from '../palette';
+import { BRASS, IRON, LIGHT, PAINT, SPARK, sparkOf, STONE, TIMBER, WOOD, PARTY_MIX, type BulbColor, type LightMix } from '../palette';
 import type { Site } from '../site';
-import { firSet, firTips, shrubSet } from './fir';
+import { firSet, firSpots, firTips, shrubSet } from './fir';
 import { garland, sprig, wreath } from './greenery';
 import { lanternBody } from './openings';
 
@@ -41,6 +41,11 @@ export function streetLamp(site: Site, options: { wreath?: boolean; double?: boo
     else if (options.alwaysOn) site.lamp(x, y + 0.26, z, 0.001, 1, { alwaysOn: true });
   }
   if (options.wreath) wreath(site, 0, 1.62, 0.07, 0.24);
+  // A string winds up the post to the lantern.
+  for (let i = 0, n = 150; i < n; i++) {
+    const t = i / n, a = t * Math.PI * 2 * 17, y = 0.66 + t * 1.9, r = y < 0.92 ? 0.105 : Math.abs(y - 1.05) < 0.05 || Math.abs(y - 1.75) < 0.05 ? 0.09 : 0.064;
+    site.spark(Math.sin(a) * r, y, Math.cos(a) * r, i % 9 === 4 ? SPARK.gold : SPARK.white, 0.0165, { awake: options.alwaysOn ? 0.95 : 0.55 });
+  }
   b.use('snow', '#eef3fb');
   const lie = dice.next() * 9;
   lathe(b, [[0.215, 0.06], [0.232, 0.1], [0.225, 0.135], [0.19, 0.17], [0.15, 0.2], [0.12, 0.2]], { segments: 20, crease: 9, shape: (a) => 1 + (noise2(Math.sin(a) * 1.6 + lie, Math.cos(a) * 1.6, 97) - 0.5) * 0.16 });
@@ -159,8 +164,20 @@ export function broom(b: Builder): void {
   lathe(b, [[0.045, 0.4], [0.055, 0.42], [0.05, 0.47], [0.035, 0.5]], { segments: 7 });
 }
 
+/** Every fir keeps to one mixture of colours; neighbours differ. */
+const FIR_MIXES = [LIGHT.classic, LIGHT.white, LIGHT.party] as const;
+const mixAt = ([x, , z]: Vec3) => FIR_MIXES[Math.abs(Math.round(x * 1.7 + z * 2.3)) % 3];
+
+/** Fills a fir with small lights from its heart to its tips, like the Great Tree. */
+function firGlow(site: Site, fir: { x?: number; y: number; z?: number; ry: number; s: number }, mix?: LightMix): void {
+  const { b } = site, h = fir.s, colors = mix ?? mixAt(b.toWorld(fir.x ?? 0, 0, fir.z ?? 0));
+  const count = Math.round(270 * h ** 0.92 * Math.min(1, site.detail + 0.1)), size = 0.0135 + h * 0.0017;
+  b.at(fir, () => firSpots(count, Math.round(h * 31)).forEach(([x, y, z], i) => site.spark(x, y, z, colors[i % colors.length], size * (0.85 + ((i * 7) % 5) * 0.08), { awake: 0.6 })));
+  site.shine(fir.x ?? 0, fir.z ?? 0, colors, 1.2);
+}
+
 /** Tub with a small fir, lights and a red pot band. */
-export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = 'gold', options: { count?: number; turn?: number } = {}): void {
+export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = 'gold', options: { count?: number; turn?: number; mix?: LightMix } = {}): void {
   const { b, dice } = site;
   b.use('planks', WOOD.plank);
   lathe(b, [[0.2, 0], [0.26, 0.36], [0.23, 0.36], [0.22, 0.3], [0, 0.3]], { segments: 10, facets: true, grainUp: true });
@@ -169,7 +186,10 @@ export function pottedFir(site: Site, height = 1.5, lights: BulbColor | null = '
   b.at({ y: 0.3 }, () => snowDome(b, 0.17, 0.08, dice.next() * 9, 10));
   const place = { y: 0.24, ry: options.turn ?? dice.range(0, 6), s: height };
   firSet(site).addMatrix(b.toMatrix(place));
-  if (lights) firLights(site, place, options.count ?? 58, 0.027, lights);
+  if (!lights) return;
+  firGlow(site, place, options.mix);
+  // A few glass bulbs between them for those who stand right in front of it.
+  firLights(site, place, options.count ?? 14, 0.026, lights);
 }
 
 /** Points of a fir of height one on which a light can sit: on the outer half of every bough. */
@@ -205,7 +225,7 @@ export function well(site: Site): void {
       b.at({ x: Math.sin(a) * 0.78, y: 0.1 + row * 0.2, z: Math.cos(a) * 0.78, ry: a }, () => box(b, 0, 0, 0, 0.4, 0.19, 0.27 + dice.spread(0.02), 0.035));
     }
   }
-  b.use('coal', '#1a2036');
+  b.use('paint', '#1a2036');
   lathe(b, [[0.72, 0.5], [0, 0.501]], { segments: 14 });
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
@@ -326,11 +346,13 @@ export function festoon(site: Site, from: Vec3, to: Vec3, sag: number, colors: r
     b.use('metal', IRON);
     tube(b, path, 0.012, 4);
   }
-  const count = Math.round(length / (options.every ?? 0.42));
-  for (let i = 1; i < count; i++) {
-    const t = i / count;
-    const p = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t] as const;
-    site.bulb(p[0], p[1] - (options.size ?? 0.047) - (options.fir ? 0.06 : 0), p[2], colors[i % colors.length], options.size ?? 0.047);
+  // Large coloured lights on the wire and a fine white string beside it. Both hang far above everybody.
+  const count = Math.round(length / (options.every ?? 0.42)), fine = 4;
+  for (let i = 1; i < count * fine; i++) {
+    const t = i / (count * fine), large = i % fine === 0;
+    const x = from[0] + (to[0] - from[0]) * t, y = from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), z = from[2] + (to[2] - from[2]) * t;
+    if (large) site.spark(x, y - 0.05, z, sparkOf(colors[(i / fine) % colors.length]), (options.size ?? 0.05) * 0.7, { awake: 0.62, gain: 1.15 });
+    else site.spark(x, y - 0.02 - 0.03 * Math.abs(Math.sin(i * 1.3)), z, SPARK.white, 0.018, { awake: 0.5 });
   }
   if (options.lantern) {
     const mid: Vec3 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 - sag, (from[2] + to[2]) / 2];
@@ -340,20 +362,35 @@ export function festoon(site: Site, from: Vec3, to: Vec3, sag: number, colors: r
   }
 }
 
-/** Fir standing in the snow with a drift around its foot. */
-export function gardenFir(site: Site, x: number, z: number, height: number, turn = x * 3): void {
+/** Fir standing in the snow with a drift around its foot, full of light. */
+export function gardenFir(site: Site, x: number, z: number, height: number, mix?: LightMix, turn = x * 3): void {
   const place = { x, y: 0.05, z, ry: turn, s: height }, matrix = site.b.toMatrix(place);
   firSet(site).addMatrix(matrix);
-  firLights(site, place, Math.round(30 + height * 22), 0.03 + height * 0.004, 'gold');
+  firGlow(site, place, mix);
   site.assembly.shade(matrix.elements[12], matrix.elements[14], height * 0.34, 0.75);
   site.b.at({ x, z }, () => {
     snowMound(site.b, height * 0.27, height * 0.27, 0.12 + height * 0.05, x + z);
   });
 }
 
-/** Clipped shrub under a hood of snow, `size` metres in radius. */
-export function gardenShrub(site: Site, x: number, z: number, size: number, turn = x * 5): void {
+const SHRUB_MIXES = [LIGHT.ruby, LIGHT.classic, LIGHT.blue, LIGHT.party, LIGHT.green, LIGHT.white] as const;
+
+/** Clipped shrub under a hood of snow and a net of lights, `size` metres in radius. */
+export function gardenShrub(site: Site, x: number, z: number, size: number, mix?: LightMix, turn = x * 5): void {
   const matrix = site.b.toMatrix({ x, y: -0.02, z, ry: turn, s: size });
+  const colors = mix ?? SHRUB_MIXES[Math.abs(Math.round(x * 3 + z * 5)) % SHRUB_MIXES.length];
+  // The meshes of the net are diamonds, a little looser on the white hood.
+  site.b.at({ x, y: -0.02, z, s: size }, () => {
+    const step = 0.085 / size, rows = Math.round(2.1 / step);
+    for (let row = 0, n = 0; row <= rows; row++) {
+      const polar = 0.05 + (row / rows) * 2.05, ring = Math.sin(polar), count = Math.max(3, Math.round((ring * Math.PI * 2) / step));
+      for (let i = 0; i < count; i++, n++) {
+        const a = ((i + (row % 2) * 0.5) / count) * Math.PI * 2, r = 1.03 + 0.05 * Math.sin(a * 5 + row);
+        site.spark(Math.sin(a) * ring * r, 0.74 + Math.cos(polar) * 0.84 * r, Math.cos(a) * ring * r, colors[n % colors.length], 0.016, { awake: 0.6 });
+      }
+    }
+  });
+  site.shine(x, z, colors);
   shrubSet(site).addMatrix(matrix);
   site.assembly.shade(matrix.elements[12], matrix.elements[14], size * 1.25, 1);
   site.b.at({ x, z }, () => snowMound(site.b, size * 1.45, size * 1.45, 0.16, x - z, 5, 16));
@@ -384,9 +421,9 @@ export function robin(b: Builder): void {
   b.use('felt', '#5f4838');
   beam(b, [0, 0.09, -0.05], [0, 0.07, -0.16], 0.035, 0.014, { bevel: 0.005 });
   for (const side of [-1, 1]) b.at({ x: side * 0.054, y: 0.095, z: -0.02, rz: side * 0.2 }, () => lathe(b, curve([[0, -0.048, 0], [0.013, -0.036, 0], [0.019, -0.01, 0], [0.017, 0.02, 0], [0.008, 0.038, 0], [0, 0.043, 0]], 3).map(([r, y]) => [Math.max(0, r), y] as const), { segments: 20, crease: 9, oval: 2.1 }));
-  b.use('coal', '#15151c');
+  b.use('paint', '#15151c');
   for (const side of [-1, 1]) ball(b, side * 0.027, 0.176, 0.046, 0.0075, 10, 7);
-  b.use('carrot', '#d08a3a');
+  b.use('paint', '#d08a3a');
   b.at({ y: 0.166, z: 0.05, rx: Math.PI / 2 + 0.1 }, () => lathe(b, [[0.0085, 0], [0.006, 0.014], [0, 0.028]], { segments: 10, crease: 9 }));
   b.use('metal', '#7a5a3a');
   for (const side of [-1, 1]) beam(b, [side * 0.02, 0, 0.01], [side * 0.02, 0.045, 0], 0.006, 0.006, { bevel: 0.001 });

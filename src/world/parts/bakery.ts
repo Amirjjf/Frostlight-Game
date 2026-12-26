@@ -229,7 +229,7 @@ export function card(b: Builder, x: number, y: number, z: number): void {
   b.at({ x, y, z, rx: -0.22 }, () => {
     b.use('paint', PAINT.cream);
     box(b, 0, 0.032, 0, 0.1, 0.06, 0.006, 0.002);
-    b.use('coal', IRON);
+    b.use('paint', IRON);
     b.only(NEAR, () => {
       bar(b, -0.034, 0.043, 0.026, 0.045, 0.007, 0.003, 0.0045);
       bar(b, -0.028, 0.026, 0.006, 0.027, 0.006, 0.003, 0.0045);

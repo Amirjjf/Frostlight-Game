@@ -8,7 +8,7 @@ import type { Site } from '../site';
 import { bow, garland, ivy, swags } from './greenery';
 import { hallSide, hallway } from './hallway';
 import { archStones, doorUnit, heart, holeFor, lanternBody, wallLantern, windowUnit, type WindowStyle } from './openings';
-import { houseLights, moodOf, windowLights } from './houseLights';
+import { houseLights, moodOf, pierLights, showOf, windowGlow, windowLights } from './houseLights';
 import { chimney, coneRoof, dormer, gableSteps, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
 import { shopWindow, type ShopKind } from './shop';
 import { clockFace, hangingSign, type Pictogram } from './signs';
@@ -144,8 +144,8 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
     surround: s.grand ? 'stone' : s.timber ? 'none' : 'timber', panes: 1, ...extra,
   });
 
-  // Some houses put lights round every window of the first floor, others round every second one, in one or two colours.
-  const mood = moodOf(s), frames = s.seed % 3 ? [mood[0], 'gold' as const] : [mood[0]];
+  // Some houses put lights round every window of the first floor, others round every second one, and some overflow with them.
+  const mood = moodOf(s), show = showOf(s);
 
   // ---- ground floor
   const base = s.grand ? 0.55 : 0.38;
@@ -239,7 +239,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
     const floor = index + 1;
     const z = s.jetty * floor;
     const y1 = y0 + h;
-    const openings: Hole[] = [];
+    const openings: Hole[] = [], taken: [number, number][] = [];
     const ww = s.grand ? 1.15 : Math.min(1.02, W / s.windows - 0.75), wh = Math.min(h - 1.12, s.grand ? 1.8 : 1.42);
     const sill = y0 + (s.grand ? 0.75 : 0.82);
     b.at({ z }, () => {
@@ -250,6 +250,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
         const bay = s.bay === floor && i === Math.floor((s.windows - 1) / 2);
         if (bay) {
           bayWindow(site, s, x, y0, h);
+          taken.push([x - 1.2, x + 1.2]);
           continue;
         }
         if (s.turret && Math.sign(x) === s.turret.side && Math.abs(x) > half - s.turret.radius - 0.3) continue;
@@ -259,7 +260,13 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
         b.at({ x, y: sill }, () => windowUnit(site, windowStyle(ww, wh, {
           flowers: s.flowers && floor === 1, arched: s.arched && (s.grand ? floor === 1 : true), closed, hood: s.grand && floor === 1 && (middle || i % 2 === s.seed % 2), ...(closed ? { dressing: null } : {}),
         })));
-        if (floor === 1 && (s.seed % 3 !== 1 || i % 2 === 0)) b.at({ x, y: sill }, () => windowLights(site, ww, wh, s.arched ? ww * 0.42 : 0, s.shutters && !closed ? 0.03 : 0, frames, wash));
+        const wings = s.shutters && !closed ? ww / 2 + 0.52 : ww / 2 + (s.grand ? 0.3 : 0.2);
+        taken.push([x - wings, x + wings]);
+        if (show.level === 2 || (show.level === 1 && floor === 1 && (s.seed % 3 !== 1 || i % 2 === 0))) b.at({ x, y: sill }, () => windowGlow(site, ww, wh, s.arched && (!s.grand || floor === 1) ? ww * 0.42 : 0, s.shutters && !closed ? 0.03 : 0, show, wash));
+      }
+      if (show.level === 2) {
+        if (s.turret) taken.push([s.turret.side * half - s.turret.radius - 0.4, s.turret.side * half + s.turret.radius + 0.4]);
+        pierLights(site, W, y0, y1, taken, show, wash);
       }
       b.use('plaster', s.plaster);
       wall(b, -half, half, y0, y1, wallOptions(y0, { holes: openings }));
@@ -317,7 +324,7 @@ function homeFraming(site: Site, s: HouseSpec, holes: readonly Hole[], base: num
 function vent(site: Site, x: number, y: number, w = 0.42, h = 0.3): void {
   const { b } = site;
   b.at({ x, y }, () => {
-    b.use('coal', '#1c1c26');
+    b.use('paint', '#1c1c26');
     pad(b, 0, 0, w, h, -0.02, 0.012, 0.004);
     b.use('stone', STONE.light, 0.95);
     for (const side of [-1, 1]) {
