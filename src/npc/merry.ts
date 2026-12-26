@@ -438,7 +438,8 @@ function family(board: Board): CastMember[] {
   const waiting = (who: Who, spot: Point, routine: Task[], child = false): CastMember =>
     member(who, { speed: 0.7, home: spot, heading: toward(spot, centre), group: 'waiting', child, watch: lap(spot), routine });
   const look = watch as Vec3;
-  const mum = at(68.3, 3.5), dad = at(68.75, 4.6), little = at(69.15, 2.55);
+  // A few steps round from the entry, so nobody stands between Pip and the ride.
+  const mum = at(70.53, 6.67), dad = at(71.44, 7.49), little = at(71.3, 4.85);
   return [
     waiting({
       id: 'mrs-tumble', name: 'Mrs. Tumble', greeting: 'Tumble',
