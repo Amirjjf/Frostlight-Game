@@ -17,6 +17,8 @@ import { placeView } from './view';
  */
 const DOORS: Readonly<Record<InteriorId, { prompt: string; step: number; turn: number }>> = {
   bakery: { prompt: 'Go into the bakery', step: 1, turn: 1.45 },
+  christmas: { prompt: 'Go into the Christmas shop', step: 1, turn: 1.45 },
+  cocoa: { prompt: 'Go into the cocoa house', step: 1, turn: 1.45 },
 };
 export const LEAVE_PROMPT = 'Go outside';
 export const MELT_HINT = 'It is warm in here. Pip is getting a little soft.';
