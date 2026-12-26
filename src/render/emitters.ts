@@ -23,6 +23,16 @@ export const emitterHeader = /* glsl */ `
     float start = (seed - dormant) * 0.65 / (1.0 - dormant);
     return smoothstep(start, start + 0.35, level);
   }
+  float onTree(vec3 anchor) {
+    return 1.0 - step(70.0, dot(anchor.xz, anchor.xz));
+  }
+  // Both the visible glass and its mirror image sample the same address,
+  // permanent override and moving restoration front.
+  float bulbPower(vec3 anchor, float seed, float tree) {
+    vec2 address = floor(anchor.xz + 0.5);
+    float keep = textureLod(permanent, (address + 128.5) / 256.0, 0.0).r;
+    return max(keep, lit(anchor, seed, mix(0.62, 0.8, tree)));
+  }
   float flicker(float seed) {
     float phase = seed * 31.7;
     return 1.0 + twinkle * (0.117 * sin(seconds * (1.27 + seed) + phase)
@@ -32,11 +42,8 @@ export const emitterHeader = /* glsl */ `
 
 export const bulb = /* glsl */ `
   float seed = lampHash(frostAnchor);
-  vec2 address = floor(frostAnchor.xz + 0.5);
-  float keep = texture2D(permanent, (address + 128.5) / 256.0).r;
-  float tree = 1.0 - step(70.0, dot(frostAnchor.xz, frostAnchor.xz));
-  // Christmas has begun already: most strings glow before their district is restored, and all of them after.
-  float power = max(keep, lit(frostAnchor, seed, mix(0.62, 0.8, tree)));
+  float tree = onTree(frostAnchor);
+  float power = bulbPower(frostAnchor, seed, tree);
   float phase = fract(seed + dot(frostAnchor, vec3(0.271, 0.435, 0.196)));
   float facing = max(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0);
   vec3 glass = diffuseColor.rgb;
@@ -50,7 +57,12 @@ export const bulb = /* glsl */ `
     float gain = clamp(0.61 / max(0.12, luma), 0.86, 2.45);
     float lens = 0.052 + 0.31 * facing + 1.57 * pow(facing, 5.0);
     float flux = mix(lens, 1.18, far) * gain;
-    flux *= mix(1.0, 1.15 + 0.95 * smoothstep(0.32, 1.0, treeLight), tree);
+    float restored = smoothstep(0.32, 1.0, treeLight);
+    flux *= mix(1.0, 1.42 + 1.1 * restored, tree);
+    #ifdef AMBER_GLASS
+      // The spiral is amber. Leave the jewel colours in the boughs intact.
+      flux *= 1.0 + tree * restored * 1.35;
+    #endif
     totalEmissiveRadiance = drive * (glass * flux + core * 1.65);
   } else {
     totalEmissiveRadiance = glass * drive * (0.23 + 0.55 * facing + 0.94 * pow(facing, 28.0));

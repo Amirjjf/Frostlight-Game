@@ -13,7 +13,7 @@ export function buildStreet(): Promise<WorldBuild> {
   return buildWorld({
     quality: 'high',
     random: createRandom(1224),
-    materials: { surface: () => material, glow: () => material, window: () => material },
+    materials: { surface: () => material, glow: () => material, window: () => material, sparks: () => material },
     lights: { addLamp() {}, setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   });
 }

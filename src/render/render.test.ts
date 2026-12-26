@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Color, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3 } from 'three';
 import { CityLights, Lamp, selectLamps } from './lights';
 import { presets } from './presets';
+import { propContacts } from './propContacts';
 import { reflections } from './reflections';
 import { lampPower, lampSeed, Restoration } from './restoration';
 import { SnowTrail } from './trail';
@@ -42,6 +43,36 @@ describe('district light waves', () => {
     }
     expect(count / 251).toBeCloseTo(0.35, 1);
   });
+});
+
+it('finds late prop feet below a broad tabletop and distinguishes a solid base', () => {
+  const scene = new Scene(), errands = new Group(), table = new Group(), crate = new Group();
+  expect(propContacts(scene)).toEqual([]);
+  errands.name = 'errands';
+  scene.add(errands);
+  const legs = new BufferGeometry(), base = new BufferGeometry(), paint = new MeshStandardMaterial();
+  legs.setAttribute('position', new Float32BufferAttribute([
+    -0.46, 0, 0.26, 0.42, 0.01, -0.3, 0.66, 0.62, 0.43, 0, 0.2, 0,
+  ], 3));
+  base.setAttribute('position', new Float32BufferAttribute([0.3, 0, 0, 0, 0, 0.2, 0, 0.3, 0], 3));
+  table.add(new Mesh(legs, paint));
+  crate.add(new Mesh(base, paint));
+  const tree = new Group(), ornaments = new InstancedMesh(base, paint, 1), star = new Mesh(base, paint);
+  star.position.y = 2.6;
+  tree.add(ornaments, star);
+  errands.add(table, crate, tree);
+  const contacts = propContacts(scene);
+  expect(contacts).toHaveLength(3);
+  expect(contacts[0].legs).toBe(true);
+  expect(contacts[0].footX).toBeCloseTo(0.44);
+  expect(contacts[0].footZ).toBeCloseTo(0.28);
+  expect(contacts[0].h).toBeCloseTo(0.62);
+  expect(contacts[1].legs).toBe(false);
+  expect(contacts[2]).toMatchObject({ root: tree, w: 0.26, d: 0.26, h: 2.6, legs: false });
+  ornaments.dispose();
+  legs.dispose();
+  base.dispose();
+  paint.dispose();
 });
 
 it('reflects each bulb once and invalidates the map on motion and restoration', () => {
@@ -90,6 +121,23 @@ it('reflects each bulb once and invalidates the map on motion and restoration', 
 });
 
 describe('real light budget', () => {
+  it('follows a door lamp from closed through a changing spill and back', () => {
+    const scene = new Scene(), director = new CityLights(scene, new PerspectiveCamera());
+    const door = lamp(1).desc;
+    door.intensity = 0;
+    director.addLamp(door);
+    director.update(0);
+    expect(director.local).toHaveLength(0);
+    const point = scene.children[0] as PointLight;
+    for (const intensity of [3, 8, 2, 0]) {
+      door.intensity = intensity;
+      director.update(0.32);
+      expect(point.intensity).toBe(intensity);
+    }
+    expect(director.key).toBeNull();
+    director.dispose();
+  });
+
   it('lights the near lamp before the far one in a six-second restoration', () => {
     const scene = new Scene(), camera = new PerspectiveCamera();
     const director = new CityLights(scene, camera);

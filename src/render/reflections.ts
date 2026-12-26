@@ -72,10 +72,8 @@ export function reflections(root: Object3D, lights: CityLights) {
           vec2 ellipse = vec2(offset.x * (1.35 + d * 0.14), offset.y) * spread;
           vec2 point = centre + mat2(axis, vec2(-axis.y, axis.x)) * ellipse;
           gl_Position = vec4(point / 14.0, 0.0, 1.0);
-          vec2 address = floor(source.xz + 0.5);
-          float keep = textureLod(permanent, (address + 128.5) / 256.0, 0.0).r;
-          float power = max(keep, lit(source.xyz, lampHash(source.xyz), 0.35));
-          colour = glass * power * source.w * 4.8 * (1.0 - smoothstep(7.0, 24.0, d));
+          float power = bulbPower(source.xyz, lampHash(source.xyz), onTree(source.xyz));
+          colour = glass * power * source.w * 3.2 * (1.0 - smoothstep(7.0, 24.0, d));
         }
       `,
       fragmentShader: `

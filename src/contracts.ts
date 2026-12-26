@@ -81,6 +81,11 @@ export interface MaterialLibrary {
   glow(color: string, district: DistrictId, options?: { intensity?: number; twinkle?: number }): Material;
   /** Lit window with fake interior depth. `variant` picks curtains and sill objects. */
   window(district: DistrictId, variant: number): Material;
+  /**
+   * Thousands of tiny lights in one Points object, with the attributes `position`, `color` (linear) and `spark`
+   * (radius in metres, seed 0..1). `dormant` is the share that is lit before the restoration; 1 never goes dark.
+   */
+  sparks(district: DistrictId, options?: { dormant?: number; intensity?: number }): Material;
 }
 
 export interface LampDesc {

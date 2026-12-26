@@ -1,10 +1,11 @@
-import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Texture } from 'three';
+import { FrontSide, MeshStandardMaterial, ShaderChunk, Uniform, Vector2, Vector4, type Material, type Texture } from 'three';
 import { withFire } from './moon';
 import type { DistrictId, MaterialLibrary, SurfaceId, SurfaceOptions } from '../contracts';
 import { bulb, emitterHeader, room, shop } from './emitters';
 import { createDistricts, districts } from './restoration';
 import { surfaceDetail, surfaceHeader, surfaceLight, surfaceProgram } from './surfaceShader';
 import { createTile, finishes } from './tiles';
+import { sparkMaterial } from './sparks';
 import { SnowTrail } from './trail';
 
 const varyings = /* glsl */ `
@@ -55,8 +56,17 @@ const lighting = ShaderChunk.lights_fragment_begin.replace(
         // Only grade amber sources. Even a very weak coloured light
         // overlapping a much stronger lantern keeps its own RGB.
         if (pointLight.color.g > 0.21 * pointLight.color.r &&
-            pointLight.color.g < pointLight.color.r && pointLight.color.b < pointLight.color.g)
-          lantern += reflectedLight.directDiffuse - beforeLamp;
+            pointLight.color.g < pointLight.color.r && pointLight.color.b < pointLight.color.g) {
+          // Feather each pool before adding it. Two distant lamps shouldn't
+          // turn the blue space between them into a third golden centre.
+          vec3 toLamp = pointLight.position - geometryPosition;
+          float rise = dot(toLamp, viewMatrix[1].xyz);
+          float sideways2 = max(dot(toLamp, toLamp) - rise * rise, 0.0);
+          float pool = 1.0 - 0.84 * smoothstep(0.35, 14.0, sideways2);
+          vec3 amber = reflectedLight.directDiffuse - beforeLamp;
+          reflectedLight.directDiffuse = beforeLamp + amber * pool;
+          lantern += amber * pool;
+        }
       #endif
     }
   `),
@@ -68,7 +78,8 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
   material.customProgramCacheKey = () => 'frost/' + key;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = varyings + shader.vertexShader.replace('#include <project_vertex>', `
+    const glass = key === 'glass' ? 'flat varying float silvered;\n' : '';
+    shader.vertexShader = varyings + glass + shader.vertexShader.replace('#include <project_vertex>', `
       ${key === 'cobble' ? `
         #ifdef USE_INSTANCING
           // Once a gap is subpixel, let the continuous slush sheet take
@@ -79,6 +90,17 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
         #endif
       ` : ''}
       #include <project_vertex>
+      ${key === 'glass' ? `
+        silvered = 0.0;
+        #if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR)
+          // On two-tone ornaments only clear glass takes the instance tint.
+          vec2 anchor = (modelMatrix * instanceMatrix[3]).xz;
+          if (dot(anchor, anchor) < 70.0) {
+            silvered = 1.0;
+            if (color.b < color.r) vColor.rgb = color.rgb;
+          }
+        #endif
+      ` : ''}
       frostUv = uv;
       frostPosition = cameraPosition + (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;
       #ifdef USE_INSTANCING
@@ -92,7 +114,7 @@ function patch(material: MeshStandardMaterial, key: string, uniforms: Record<str
     `);
     // Leave the large street surfaces on their original outdoor path.
     const street = key === 'snow' || key === 'cobble' || key === 'ice';
-    shader.fragmentShader = varyings + (street ? '' : 'uniform vec4 hearth;\n') + header + shader.fragmentShader
+    shader.fragmentShader = varyings + glass + (street ? '' : 'uniform vec4 hearth;\n') + header + shader.fragmentShader
       .replace('#include <lights_fragment_begin>', street ? lighting : roomLighting)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + detail)
       .replace('#include <opaque_fragment>', finish + '\n#include <opaque_fragment>');
@@ -111,9 +133,12 @@ export class WinterMaterials implements MaterialLibrary {
   readonly groundCentre = new Uniform(new Vector2());
   readonly treeLight = new Uniform(0);
   readonly seconds = new Uniform(0);
+  /** Height of the drawing buffer, for lights that are drawn as points. */
+  readonly screen = new Uniform(1080);
   private readonly permanent = new Uniform<Texture | null>(null);
   private readonly waves = createDistricts();
   private readonly cache = new Map<string, MeshStandardMaterial>();
+  private readonly sparkCache = new Map<string, Material>();
   private readonly tiles = new Map<SurfaceId, Texture>();
 
   connect(waves: ReturnType<typeof createDistricts>, permanent: Texture) {
@@ -168,6 +193,18 @@ export class WinterMaterials implements MaterialLibrary {
     return this.emitter('#6484ad', district, 4.1, 0.17, variant);
   }
 
+  sparks(district: DistrictId, options?: { dormant?: number; intensity?: number }) {
+    const dormant = options?.dormant ?? 0.6, intensity = options?.intensity ?? 3.2;
+    const key = [district, dormant, intensity].join('/');
+    const existing = this.sparkCache.get(key);
+    if (existing) return existing;
+    const material = sparkMaterial({
+      district: this.waves[district], permanent: this.permanent, seconds: this.seconds, screen: this.screen,
+    }, dormant, intensity);
+    this.sparkCache.set(key, material);
+    return material;
+  }
+
   private emitter(color: string, district: DistrictId, intensity: number, twinkle: number, variant: number | null) {
     const kind = variant === null ? 'bulb' : variant === 4 ? 'shop' : 'window';
     const key = [kind, district, color, intensity, twinkle, variant].join('/');
@@ -196,6 +233,8 @@ export class WinterMaterials implements MaterialLibrary {
     this.trail.texture.dispose();
     for (const texture of this.tiles.values()) texture.dispose();
     for (const material of this.cache.values()) material.dispose();
+    for (const material of this.sparkCache.values()) material.dispose();
+    this.sparkCache.clear();
     this.tiles.clear();
     this.cache.clear();
   }

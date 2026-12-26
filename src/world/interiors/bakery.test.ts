@@ -1,62 +1,23 @@
 /** The bakery as a place to be in: nothing in the way, nothing to get stuck in, room for the camera, and its budget. */
-import { InstancedMesh, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
+import { InstancedMesh, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { ColliderDesc, InteriorBuild } from '../../contracts';
-import { createRandom } from '../../core/random';
+import type { InteriorBuild } from '../../contracts';
 import { keepInside } from '../../interiors';
 import { createPhysics } from '../../physics';
 import { CameraOrbit, FollowCamera } from '../../player/camera';
 import { bakeryRoom } from './bakery';
+import { nearest as nearestIn, RADIUS, reachable, roomInput } from './testing';
 
-/** Pip's body, and how high a step Pip walks over. */
-const RADIUS = 0.39;
-const HEAD = 1.3;
-const CELL = 0.05;
-
-const material = new MeshBasicMaterial();
 let room: InteriorBuild;
 let physics: Awaited<ReturnType<typeof createPhysics>>;
 beforeAll(async () => {
-  room = bakeryRoom({
-    quality: 'high', random: createRandom(1224),
-    materials: { surface: () => material, glow: () => material, window: () => material },
-    lights: { addLamp() {}, setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
-  });
+  room = bakeryRoom(roomInput());
   physics = await createPhysics();
   physics.addColliders(room.colliders);
 }, 30_000);
 afterAll(() => physics.dispose());
 
-/** Distance over the floor from a point to a collider that stands in a snowman's way, negative inside. */
-function clearance(collider: ColliderDesc, x: number, z: number): number {
-  if (collider.shape === 'mesh') return Infinity;
-  const [cx, cy, cz] = collider.position, tall = collider.shape === 'box' ? collider.halfSize[1] : collider.halfHeight;
-  if (cy + tall < 0.05 || cy - tall > HEAD) return Infinity;
-  const dx = x - cx, dz = z - cz;
-  if (collider.shape === 'cylinder') return Math.hypot(dx, dz) - collider.radius;
-  const a = collider.rotationY ?? 0;
-  const lx = Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) - collider.halfSize[0], lz = Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) - collider.halfSize[2];
-  return lx > 0 || lz > 0 ? Math.hypot(Math.max(0, lx), Math.max(0, lz)) : Math.max(lx, lz);
-}
-const nearest = (x: number, z: number) => Math.min(...room.colliders.map((collider) => clearance(collider, x, z)));
-
-/** Every place Pip can walk to from the entry, as cells of the floor. */
-function reachable(): { has(x: number, z: number): boolean; open: number; count: number } {
-  const { min, max } = room.bounds, nx = Math.round((max[0] - min[0]) / CELL) + 1, nz = Math.round((max[1] - min[1]) / CELL) + 1;
-  const free = new Uint8Array(nx * nz);
-  let open = 0;
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) if (nearest(min[0] + i * CELL, min[1] + k * CELL) > RADIUS) { free[k * nx + i] = 1; open++; }
-  const cell = (x: number, z: number) => Math.round((z - min[1]) / CELL) * nx + Math.round((x - min[0]) / CELL);
-  const seen = new Uint8Array(nx * nz), queue = [cell(room.entry[0], room.entry[2])];
-  seen[queue[0]!] = 1;
-  let count = 0;
-  while (queue.length) {
-    const at = queue.pop()!;
-    count++;
-    for (const next of [at - 1, at + 1, at - nx, at + nx]) if (free[next] && !seen[next]) { seen[next] = 1; queue.push(next); }
-  }
-  return { has: (x, z) => seen[cell(x, z)] === 1, open, count };
-}
+const nearest = (x: number, z: number) => nearestIn(room, x, z);
 
 describe('walking about', () => {
   test('entry, exit, host and fire are inside, and whoever stands there stands free', () => {
@@ -75,7 +36,7 @@ describe('walking about', () => {
   });
 
   test('ways lead from the entry to the door, the fire and the baker', () => {
-    const ways = reachable();
+    const ways = reachable(room);
     expect(ways.has(room.exit[0], room.exit[2] - 0.35)).toBe(true);
     const near = ([px, , pz]: readonly [number, number, number], distance: number) => {
       for (let a = 0; a < Math.PI * 2; a += 0.1) if (ways.has(px + Math.sin(a) * distance, pz + Math.cos(a) * distance)) return true;
@@ -90,9 +51,9 @@ describe('walking about', () => {
   });
 
   test('no corner is open but cut off, where Pip could be shut in', () => {
-    const ways = reachable();
-    expect(ways.open - ways.count).toBe(0);
-    expect(ways.count * CELL * CELL).toBeGreaterThan(9);
+    const ways = reachable(room);
+    expect(ways.cutOff).toEqual([]);
+    expect(ways.area).toBeGreaterThan(9);
   });
 
   test('three metres by three are free in the middle', () => {

@@ -25,6 +25,7 @@ Stylized animated-film look: exaggerated friendly shapes with believable materia
 | Ice | `#7FB7CF` with violet depths |
 
 Coloured bulbs are used freely: every fir wears them, and each house has its own colour mood (`MOODS` in `palette.ts`), always with some gold in reach. Lamps and windows stay warm, so the gold and blue mood holds.
+**Full of light** (user, 26 December; models: the New York Stock Exchange tree, the Lotte New York Palace tree, the Holiday House in Bay Ridge, Dyker Heights): trees carry thousands of small lights from the heart to the tips, not a few coloured bulbs. Figures such as reindeer, sleigh, snowman and candy cane are made of light. Some houses overflow with light, their neighbours stay calmer so that they shine. All of it is drawn as `sparks`, which cost one draw call per set and no triangles.
 Red and green are accents. In any view, at least 70% of the frame stays in the cool night or plaster range.
 
 ## Shape rules

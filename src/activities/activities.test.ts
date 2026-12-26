@@ -18,7 +18,7 @@ function harness() {
   const events = createEventBus();
   const shared = new MeshStandardMaterial();
   const disposeShared = vi.spyOn(shared, 'dispose');
-  const materials = { surface: () => shared, glow: () => shared, window: () => shared };
+  const materials = { surface: () => shared, glow: () => shared, window: () => shared, sparks: () => shared };
   const complete: GameEvents['activity:complete'][] = [];
   const progress: GameEvents['activity:progress'][] = [];
   const started: GameEvents['activity:start'][] = [];
