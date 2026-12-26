@@ -244,6 +244,52 @@ test('a snowball reaches the one it hit, and leaves an open conversation alone',
   physics.dispose();
 });
 
+const from = ([x, , z]: readonly [number, number, number]) => Math.hypot(where('baker').x - x, where('baker').z - z);
+const run = (npcs: { update(dt: number, time: number): void }, seconds: number) => {
+  for (let i = 0; i < seconds * 20; i++) npcs.update(1 / 20, i / 20);
+};
+
+test('a baker out in the street follows Pip into the bakery by the door, and goes back out by the shop door', async () => {
+  const { scene, npcs, physics, player } = await street();
+  const room = world.interiors.get('bakery')!;
+  run(npcs, 0.5);
+  player.teleport(room.entry, room.entryFacing);
+  npcs.setInterior(room);
+  // Not in the room yet: out of reach of ears and prompts.
+  run(npcs, 2);
+  expect(where('baker').z).toBeLessThan(-500);
+  run(npcs, 1);
+  expect(from(room.exit)).toBeLessThan(1.2);
+  run(npcs, 11);
+  expect(from(room.host.position)).toBeLessThan(0.05);
+  expect(scene.children.filter((child) => child.name === 'Snowfolk' && child.visible)).toHaveLength(1);
+
+  player.teleport([40, 0, 40]);
+  npcs.setInterior(null);
+  npcs.update(1 / 20, 0);
+  expect(where('baker').z).toBeLessThan(-500);
+  run(npcs, 9);
+  expect(from(world.spots.get('row-door-bakery')!.position)).toBeLessThan(3.5);
+  npcs.dispose();
+  physics.dispose();
+});
+
+test('a baker indoors is at the counter at once, and so is one in a frozen picture', async () => {
+  const { npcs, physics } = await street();
+  const room = world.interiors.get('bakery')!;
+  // Frozen time, with the baker out in the street.
+  npcs.setInterior(room);
+  npcs.update(0, 12);
+  expect(from(room.host.position)).toBeLessThan(0.05);
+  npcs.setInterior(null);
+  // Six seconds after Pip leaves, the baker is still behind the shop door.
+  run(npcs, 1);
+  npcs.setInterior(room);
+  expect(from(room.host.position)).toBeLessThan(0.05);
+  npcs.dispose();
+  physics.dispose();
+});
+
 test('the mayor stands clear of the Great Tree, in sight from the end of the Row', async () => {
   const { camera, npcs, physics } = await street();
   camera.position.set(0, 2, 30);

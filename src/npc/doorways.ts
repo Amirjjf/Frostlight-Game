@@ -46,12 +46,12 @@ export function doorway(world: Pick<WorldBuild, 'doors'>, name: string): Doorway
 export function goIn(way: Doorway, before: readonly Point[], rest: readonly [min: number, max: number], errand: Errand = {}): Task[] {
   const { name: door, porch, threshold, knee, corner, inside, into } = way;
   return [
-    { go: [...before, porch], keep: true, ...errand },
-    { do: 'stand', time: [0.15, 0.25], door, wait: true, heading: into },
-    { go: [threshold, knee, corner], through: true, door },
+    { go: [...before, porch], keep: true, within: true, ...errand },
+    { do: 'stand', time: [0.15, 0.25], door, wait: true, heading: into, within: true },
+    { go: [threshold, knee, corner], through: true, door, within: true },
     // The door shuts behind them.
-    { go: [inside], through: true },
-    { do: 'stand', time: rest, hidden: true, at: inside },
+    { go: [inside], through: true, within: true },
+    { do: 'stand', time: rest, hidden: true, at: inside, within: true },
   ];
 }
 
@@ -59,8 +59,8 @@ export function goIn(way: Doorway, before: readonly Point[], rest: readonly [min
 export function comeOut(way: Doorway, errand: Errand = {}): Task[] {
   const { name: door, porch, threshold, knee, corner, into } = way;
   return [
-    { go: [corner], through: true, ...errand },
-    { do: 'stand', time: [0, 0], door, wait: true, heading: into + Math.PI },
+    { go: [corner], through: true, within: true, ...errand },
+    { do: 'stand', time: [0, 0], door, wait: true, heading: into + Math.PI, within: true },
     { go: [knee, threshold, porch], through: true, door },
   ];
 }

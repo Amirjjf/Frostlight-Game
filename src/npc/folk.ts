@@ -26,6 +26,8 @@ export interface Errand {
   when?: () => boolean;
   /** The door this step holds open, by the name of the spot outside it. */
   door?: string;
+  /** On the way in at a door, or still behind it: who looks for them in the room finds them there. */
+  within?: boolean;
 }
 
 /** One small thing to do while waiting. They are taken in turn. */
@@ -357,6 +359,11 @@ export class Folk {
   get waitingAtDoor(): boolean {
     const task = this.config.routine[this.step];
     return !this.errand && !!task && 'do' in task && task.wait === true;
+  }
+
+  /** True from setting off for a door to go in until coming out of it again. */
+  get within(): boolean {
+    return !this.errand && this.config.routine[this.step]?.within === true;
   }
 
   /** True on the way through a doorway. */
