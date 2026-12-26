@@ -216,9 +216,12 @@ export function surfaceLight(id: Program) {
     float pool = tree * (1.0 - smoothstep(0.35, 2.8, frostPosition.y));
     float halo = (1.0 - smoothstep(7.0, 25.0, radius)) * (0.54 + 0.46 * restored);
     outgoingLight += vec3(0.17, 0.082, 0.016) * halo * diffuseColor.rgb * max(0.0, worldN.y);
-    lantern.r += (0.19 * tree + 0.29 * pool) * diffuseColor.r * (0.7 + 0.3 * worldN.y);
-    outgoingLight *= 1.0 - vec3(0.0, 0.0, 0.44) * pool;
-    outgoingLight += vec3(0.75, 0.47, 0.032) * pool * (0.48 + 0.52 * diffuseColor.r);
+    lantern.r += (0.16 * tree + 0.1 * pool) * diffuseColor.r * (0.7 + 0.3 * worldN.y);
+    // The light comes from the boughs, so drifts that face the tree catch it
+    // and their backs stay blue. Without that the snow looks like sand.
+    float facing = saturate(dot(worldN, normalize(vec3(-frostPosition.x, 6.0, -frostPosition.z))));
+    outgoingLight *= 1.0 - vec3(0.0, 0.03, 0.15) * pool;
+    outgoingLight += vec3(0.62, 0.4, 0.15) * pool * facing * facing * (0.48 + 0.52 * diffuseColor.r);
     // Let light catch the crests before grading the pool. Compress the
     // incident light so the brightest part still shows relief and glints.
     vec2 drift = mat2(0.066, 0.041, -0.035, 0.053) * frostPosition.xz;
