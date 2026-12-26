@@ -1,7 +1,5 @@
 import { HalfFloatType, PerspectiveCamera, PointLight, Scene, WebGLRenderTarget } from 'three';
 import type { DebugApi, GameContext, GameHandle, InteriorId, LampDesc, Phase, QualityLevel, SaveData, System, Vec3 } from '../contracts';
-import { createSnowballThrowing } from '../activities/snowballs';
-import { trackSnowfolk } from '../activities/snowfolkTargets';
 import { createAudio } from '../audio';
 import { createSnowfolk } from '../character';
 import { createPlaces, keepInside, type Places } from '../interiors';
@@ -12,6 +10,7 @@ import { createCameraRig, createPlayer } from '../player';
 import { createQuests } from '../quests';
 import { createLights, createMaterials, createRenderer, createView } from '../render';
 import { gameStore, loadSave } from '../state';
+import { hideStartup, showStartup, updateStartup } from '../ui/startup';
 import { buildWorld } from '../world';
 import { DetailBake } from '../world/kit/detailBake';
 import { createEventBus } from './events';
@@ -43,18 +42,26 @@ export interface GameDebug extends DebugApi {
 export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   mark('begin');
   const params = new URLSearchParams(location.search);
-  const detailBake = params.has('view') || params.has('play') || params.has('lookdev') ? undefined : new DetailBake();
+  // Diagnostic entry points need the complete world for immediate camera changes and input.
+  const diagnostic = ['view', 'play', 'lookdev', 'debug'].some((key) => params.has(key));
+  const detailBake = diagnostic ? undefined : new DetailBake();
   const settings = gameStore.getState().settings;
+  const progress = (value: number, stage: string) => updateStartup(value, stage, gameStore.getState().settings.reducedMotion);
+  progress(10, 'Starting the game');
   const quality = (params.get('quality') as QualityLevel | null) ?? settings.quality;
   const random = createRandom(Number(params.get('seed') ?? DEFAULT_SEED));
   const events = createEventBus();
 
   const scene = new Scene();
+  // The scene stays at the origin. Updating its local matrix would mark every static
+  // descendant for a world-matrix multiply on each render and shadow pass.
+  scene.matrixAutoUpdate = false;
   const camera = new PerspectiveCamera(50, 1, 0.1, 600);
   const renderer = createRenderer(canvas, quality);
   const materials = createMaterials(renderer, quality);
   const lights = createLights(scene, camera, quality);
   mark('foundation');
+  progress(20, 'Building the snowy city');
   const lamps: LampDesc[] = [];
   const [physics, world] = await Promise.all([
     createPhysics().then((physics) => { mark('physics'); return physics; }),
@@ -83,6 +90,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   mark('world');
   physics.addColliders(world.colliders);
   mark('colliders');
+  progress(70, 'The city and its paths are ready');
 
   const pip = createSnowfolk(materials, gameStore.getState().save.look);
   scene.add(pip.root);
@@ -140,27 +148,45 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   const shots = { throws: 0, hits: 0, target: null as string | null, position: null as Vec3 | null };
   const canThrow = () => gameStore.getState().phase === 'playing' && npcs.speaker === null
     && places.room === null && !places.busy && fixedView === null && !freeCamera && frozen === null;
-  const thrower = createSnowballThrowing({ ...context, canPlay: canThrow,
-    reducedMotion: () => gameStore.getState().settings.reducedMotion }, {
-    canvas, camera, player, groundHeight: world.groundHeight, groundKind: world.groundKind,
-    aimingFreely: () => player.aimingFreely, random: random('snowball-impact'),
-    castStatic: (from, direction, distance, radius, normal, point) => physics.sphereCast(from, direction, distance, radius, normal, point),
-    onThrow() { shots.throws++; pip.play('throw'); },
-    onHit(hit) {
-      shots.hits++;
-      shots.target = hit.target;
-      shots.position = hit.position;
-    },
+  let throwing: Awaited<ReturnType<typeof loadThrowing>> | undefined;
+  let throwingTask: ReturnType<typeof loadThrowing> | undefined;
+  async function loadThrowing() {
+    const [{ createSnowballThrowing }, { trackSnowfolk }] = await Promise.all([
+      import('../activities/snowballs'),
+      import('../activities/snowfolkTargets'),
+    ]);
+    const thrower = createSnowballThrowing({ ...context, canPlay: canThrow,
+      reducedMotion: () => gameStore.getState().settings.reducedMotion }, {
+      canvas, camera, player, groundHeight: world.groundHeight, groundKind: world.groundKind,
+      aimingFreely: () => player.aimingFreely, random: random('snowball-impact'),
+      castStatic: (from, direction, distance, radius, normal, point) => physics.sphereCast(from, direction, distance, radius, normal, point),
+      onThrow() { shots.throws++; pip.play('throw'); },
+      onHit(hit) {
+        shots.hits++;
+        shots.target = hit.target;
+        shots.position = hit.position;
+      },
+    });
+    return { thrower, moveTargets: trackSnowfolk(thrower, roster, world.groundHeight) };
+  }
+  const prepareThrowing = () => throwingTask ??= loadThrowing().then((system) => {
+    throwing = system;
+    return system;
+  }, (error: unknown) => {
+    throwingTask = undefined;
+    throw error;
   });
-  const moveTargets = trackSnowfolk(thrower, roster, world.groundHeight);
+  // Debug callers can change to gameplay synchronously once ready.
+  const debugThrowing = params.has('debug') || params.has('view') || params.has('play') || import.meta.env.DEV;
+  if (debugThrowing) void prepareThrowing().catch(() => undefined);
 
   places = createPlaces({
     events, world, scene, player, pip, rig, view, npcs, interactions,
     playing: () => gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera,
     changed(room) {
       // No snowballs indoors.
-      if (room) thrower.stop();
-      else if (gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera) thrower.start();
+      if (room) throwing?.thrower.stop();
+      else if (gameStore.getState().phase === 'playing' && fixedView === null && !freeCamera) throwing?.thrower.start();
     },
   });
   /** The city's named views and the rooms' own. */
@@ -186,8 +212,8 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     const playing = phase === 'playing' && fixedView === null;
     player.setEnabled(playing);
     rig.setEnabled((phase === 'playing' || phase === 'paused') && fixedView === null && !freeCamera);
-    if (playing && !freeCamera && places.room === null) thrower.start();
-    else if (phase !== 'paused') thrower.stop();
+    if (playing && !freeCamera && places.room === null) throwing?.thrower.start();
+    else if (phase !== 'paused') throwing?.thrower.stop();
     events.emit('pause', { paused: phase === 'paused' });
   };
 
@@ -229,9 +255,9 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     if (phase === 'playing' || phase === 'cinematic') places.update(dt, time);
     if (phase !== 'paused') for (const system of systems) system.update(dt, time);
     if (places.room && !freeCamera && fixedView === null && phase !== 'menu') keepInside(camera, places.room);
-    if (phase === 'playing') {
-      moveTargets();
-      thrower.update(dt, time);
+    if (phase === 'playing' && throwing) {
+      throwing.moveTargets();
+      throwing.thrower.update(dt, time);
     }
     world.update(dt, time);
     if (!freeCamera) {
@@ -262,18 +288,33 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     setPhase('playing');
     canvas.focus();
   };
-  // Keep the existing loading artwork available if the player starts while detail is baking.
-  const ui = detailBake?.pending ? document.getElementById('ui') : null;
-  const loading = ui?.querySelector('.fl-loading')?.cloneNode(true);
+  let detailReady: Promise<void>;
   const handle: GameHandle = {
     events,
     start(fresh) {
       if (pendingStart !== undefined) return;
-      if (detailBake?.pending) {
-        pendingStart = fresh;
-        if (loading) ui?.append(loading);
-        setPhase('loading');
-      } else start(fresh);
+      if (!detailBake?.pending && throwing) {
+        start(fresh);
+        return;
+      }
+      pendingStart = fresh;
+      progress(throwing ? 50 : 0, 'Getting the street ready for Pip');
+      showStartup();
+      setPhase('loading');
+      void Promise.all([
+        prepareThrowing().then(() => progress(50, 'Snowballs are ready')),
+        detailReady,
+      ]).then(() => {
+        pendingStart = undefined;
+        progress(100, 'Ready to play');
+        start(fresh);
+        hideStartup();
+      }, (error: unknown) => {
+        pendingStart = undefined;
+        console.error(error);
+        setPhase('menu');
+        hideStartup();
+      });
     },
     pause: () => gameStore.getState().phase === 'playing' && setPhase('paused'),
     resume: () => gameStore.getState().phase === 'paused' && setPhase('playing'),
@@ -288,6 +329,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   };
 
   mark('systems');
+  progress(80, 'Preparing lights and shadows');
   // Shaders are compiled before the first visible frame, so the game does not stutter as things come into view.
   // three.js builds other programs for the screen than for a render target, and the game draws into a target.
   const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
@@ -302,20 +344,31 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   await compiled;
   target.dispose();
   mark('shaders');
+  progress(95, 'Drawing the first picture');
   const audio = createAudio(context, world, player, pip, npcs, lamps, places);
+  if (params.has('play')) await prepareThrowing();
   if (fixedView !== null) visit(fixedView);
   if (params.has('play') && fixedView === null) handle.start(false);
   else setPhase(fixedView === null ? 'menu' : 'playing');
-  renderer.setAnimationLoop(frame);
-  const ready = (async () => {
+  let firstFrame = true;
+  renderer.setAnimationLoop((now) => {
+    frame(now);
+    if (firstFrame) {
+      firstFrame = false;
+      mark('first-frame');
+      if (pendingStart === undefined) {
+        progress(100, 'Ready to play');
+        hideStartup(fixedView !== null || params.has('lookdev') || params.has('play'));
+      }
+    }
+  });
+  detailReady = (async () => {
     await detailBake?.run();
     if (detailBake) mark('world-detail');
-    if (pendingStart !== undefined) {
-      const fresh = pendingStart;
-      pendingStart = undefined;
-      if (loading) ui?.removeChild(loading);
-      start(fresh);
-    }
+  })();
+  const ready = (async () => {
+    await detailReady;
+    if (debugThrowing) await prepareThrowing();
     await new Promise<void>((resolve) => {
       let left = 3;
       const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : (mark('ready'), resolve()));
@@ -337,7 +390,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
     setCamera(position, target, fov = 50) {
       detailBake?.finish();
       freeCamera = true;
-      thrower.stop();
+      throwing?.thrower.stop();
       rig.setEnabled(false);
       camera.position.set(...position);
       camera.lookAt(...target);
@@ -351,7 +404,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
       places.cancel();
       player.teleport(position, heading ?? player.heading);
       places.show(places.roomAt(position));
-      thrower.clear();
+      throwing?.thrower.clear();
       rig.snap();
       setPhase('playing');
     },
