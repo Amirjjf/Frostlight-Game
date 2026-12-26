@@ -209,6 +209,29 @@ const DRAW: Record<Item, (shape: Shape) => void> = {
     s.tube([[0.07, -0.12, 0], [0.13, -0.17, 0.03], [0.17, -0.14, 0.02]], 0.005, RED, 8);
     s.add(new IcosahedronGeometry(0.052, 2), RED, { at: [0.19, -0.11, 0] });
   },
+  letters(s) {
+    for (const [i, turn] of [-0.22, 0.02, 0.26].entries()) {
+      s.add(new BoxGeometry(0.17, 0.11, 0.012), i === 1 ? '#fff6e0' : CREAM, { at: [(i - 1) * 0.022, i * 0.008, i * 0.016], turn: [0, 0, turn] });
+    }
+    s.add(new IcosahedronGeometry(0.02, 1), RED, { at: [0.022, 0.016, 0.046], scale: [1, 1, 0.5] });
+  },
+  songbook(s) {
+    // Open towards the singer, its red cover towards whoever listens.
+    for (const side of [-1, 1]) {
+      s.add(new RoundedBoxGeometry(0.16, 0.2, 0.018, 1, 0.006), RED, { at: [side * 0.078, 0, 0.012], turn: [-0.3, side * 0.3, 0] });
+      s.add(new BoxGeometry(0.14, 0.18, 0.008), CREAM, { at: [side * 0.074, 0.003, -0.003], turn: [-0.3, side * 0.3, 0] });
+    }
+    s.add(new IcosahedronGeometry(0.022, 0), BRASS, { at: [0.078, 0.01, 0.032] });
+  },
+  lights(s) {
+    // A loop of green flex from mitten to mitten, hung with coloured bulbs.
+    s.tube([[-0.17, 0.02, 0], [-0.1, -0.09, 0.03], [0, -0.14, 0.02], [0.1, -0.09, 0.04], [0.17, 0.02, 0]], 0.007, '#1f5b43', 16);
+    s.tube([[-0.17, 0.02, 0], [-0.02, -0.04, 0.05], [0.17, 0.02, 0]], 0.007, '#1f5b43', 12);
+    const hung = [[-0.14, -0.035, 0.02], [-0.07, -0.115, 0.04], [0.02, -0.145, 0.025], [0.09, -0.105, 0.045], [0.14, -0.045, 0.03], [-0.05, -0.035, 0.05], [0.07, -0.025, 0.04]] as const;
+    for (const [i, at] of hung.entries()) {
+      s.add(new IcosahedronGeometry(0.024, 1), ['#ffd27a', '#ff3b4e', '#3f8cff', '#35c46a'][i % 4]!, { at, scale: [1, 1.35, 1] });
+    }
+  },
   polish(s) {
     bauble(s, '#3c78d8', -0.03, 0, 0, 0.09);
     s.add(new RoundedBoxGeometry(0.12, 0.11, 0.035, 2, 0.015), '#eef1f7', { at: [0.07, -0.03, 0.045], turn: [0.2, -0.5, 0.4] });
@@ -293,6 +316,8 @@ export function createItems(materials: MaterialLibrary) {
         position.y += 0.05;
         break;
       // What the sellers work at sits between the two mittens, or in the still one.
+      case 'songbook':
+      case 'lights':
       case 'pouring':
       case 'wicks':
       case 'knitting':
