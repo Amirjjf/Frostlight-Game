@@ -31,7 +31,8 @@ export class Sculpt {
   constructor(readonly small: boolean) {}
 
   rings(joint: Joint, colour: Dye, kind: Finish, sides: number, steps: number,
-    sample: (p: Sample, a: number, t: number, row: number) => void, loop = false) {
+    sample: (p: Sample, a: number, t: number, row: number) => void, loop = false,
+    poles: 'none' | 'tip' | 'both' = 'none') {
     const p = new Sample();
     const start = this.finish.length;
     const stride = sides + 1;
@@ -56,7 +57,12 @@ export class Sculpt {
           this.bones.push(a, b, 0, 0);
           this.weights.push(1 - weight, weight, 0, 0);
         }
-        if (i && j) this.indices.push(k - stride - 1, k - stride, k, k - stride - 1, k, k - 1);
+        if (i && j) {
+          // A pole is a fan. Keep the seam UVs but omit the collapsed
+          // triangle from each quad along a closed end.
+          if (poles !== 'both' || j > 1) this.indices.push(k - stride - 1, k - stride, k);
+          if (poles === 'none' || j < steps) this.indices.push(k - stride - 1, k, k - 1);
+        }
         if (i === sides) this.seams.push(k - sides, k);
         if (loop && j === steps) this.seams.push(start + i, k);
       }
@@ -67,7 +73,7 @@ export class Sculpt {
     sides = this.small ? 8 : 16, irregular = 0.035, roll = 0, yaw = 0) {
     const [rx, ry, rz] = radii;
     this.rings(joint, dye, kind, sides, Math.ceil(sides * 0.63), (p, a, t) => {
-      const b = (t - 0.5) * 3.14;
+      const b = (t - 0.5) * Math.PI;
       const r = 1 + irregular * (sin(3 * a + b) * cos(b) + 0.56 * sin(6 * b - a) * cos(b));
       const x = rx * sin(a) * cos(b) * r, y = ry * sin(b) * r, z = rz * cos(a) * cos(b) * r;
       const u = x * cos(roll) - y * sin(roll);
@@ -75,7 +81,7 @@ export class Sculpt {
         centre[2] + z * cos(yaw) - u * sin(yaw));
       p.u *= tau * rx;
       p.v *= Math.PI * ry;
-    });
+    }, false, 'both');
   }
 
   tube(joint: Joint, dye: Dye, kind: Finish, path: Vec3[], radius: number | number[],
@@ -100,7 +106,7 @@ export class Sculpt {
       p.fromArray(path[j]).addScaledVector(right, sin(a) * r).addScaledVector(forward, cos(a) * r);
       p.u *= tau * r;
       p.v = v;
-    });
+    }, false, typeof radius !== 'number' && radius[length] === 0 ? 'tip' : 'none');
   }
 
   build() {

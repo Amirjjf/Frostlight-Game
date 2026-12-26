@@ -87,7 +87,7 @@ export function emberMaterial({ time }: RoomClock): ShaderMaterial {
   });
 }
 
-/** Window panes: clear in the middle, with ferns of frost growing in from every edge. */
+/** Clear panes with ferns of frost in the lower corners of the casement. */
 export function frostMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     name: 'room/frost',
@@ -111,9 +111,7 @@ export function frostMaterial(): ShaderMaterial {
       ${NOISE}
       void main() {
         vec2 at = vec2(place.x + place.z, place.y);
-        vec2 off = abs(pane - 0.5) * 2.0;
-        // Deeper in the corners, and most at the cold sill.
-        float edge = max(off.x, off.y) + 0.24 * off.x * off.y + 0.16 * (1.0 - pane.y);
+        float edge = 1.42 - length(vec2(min(pane.x, 1.0 - pane.x) * 2.25, pane.y * 1.85));
         float fern = noise(at * 17.0) * 0.55 + noise(at * 39.0 + 7.0) * 0.45;
         float needle = abs(sin((at.x * 0.8 + at.y) * 88.0 + fern * 9.0)) * abs(sin((at.x - at.y * 0.7) * 71.0 - fern * 7.0));
         float frost = smoothstep(0.74, 1.24, edge + (fern - 0.5) * 0.52);
@@ -121,7 +119,7 @@ export function frostMaterial(): ShaderMaterial {
         float rim = 1.0 - abs(dot(normalize(facing), normalize(eye)));
         vec3 ice = mix(vec3(0.075, 0.125, 0.33), vec3(0.24, 0.34, 0.62), frost * grain);
         // The room mirrored in the glass, faint and golden.
-        float mirror = 0.05 + 0.26 * rim * rim * rim;
+        float mirror = 0.018 + 0.15 * rim * rim * rim;
         vec3 tint = ice * frost + vec3(0.36, 0.17, 0.05) * mirror * (1.0 - frost);
         float alpha = clamp(frost * 0.86 + 0.05, 0.0, 1.0);
         gl_FragColor = vec4(tint / max(alpha, 0.05), alpha);

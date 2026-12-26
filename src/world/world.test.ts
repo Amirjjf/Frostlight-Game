@@ -14,7 +14,7 @@ function build(target: LampDesc[] = []): Promise<WorldBuild> {
   return buildWorld({
     quality: 'high',
     random: createRandom(1224),
-    materials: { surface: () => material, glow: () => material, window: () => material },
+    materials: { surface: () => material, glow: () => material, window: () => material, sparks: () => material },
     lights: { addLamp: (lamp) => void target.push(lamp), setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   });
 }

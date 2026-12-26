@@ -16,7 +16,7 @@ try {
   const world = await buildWorld({
     quality,
     random: createRandom(seed),
-    materials: { surface: () => material, glow: () => material, window: () => material },
+    materials: { surface: () => material, glow: () => material, window: () => material, sparks: () => material },
     lights: { addLamp: (lamp) => lamps.push(lamp), setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   }, detail);
   detail?.finish();

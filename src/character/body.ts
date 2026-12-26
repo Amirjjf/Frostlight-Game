@@ -17,7 +17,9 @@ const spot = (x: number, y: number) => exp(-x * x - y * y);
 const coal = '#211c28';
 
 export function sculptBody(g: Sculpt, r: Rig) {
-  const profile = contour.getPoints(g.small ? 38 : 76);
+  // Keep the same spline knots and 80-sided silhouette. Three intervals
+  // per segment are ample along the smoother vertical profile.
+  const profile = contour.getPoints(g.small ? 38 : 57);
   g.rings(r.base, '#f2f7ff', Finish.Snow, g.small ? 36 : 80, profile.length - 1, (p, a, _t, j) => {
     const { x: radius, y, z } = profile[j];
     const x = radius * sin(a);

@@ -17,7 +17,7 @@ function fixture() {
   const events = createEventBus();
   const scene = new Scene();
   const material = new MeshStandardMaterial();
-  const materials = { surface: () => material, window: () => material, glow: () => material };
+  const materials = { surface: () => material, window: () => material, sparks: () => material, glow: () => material };
   const host = new EventTarget();
   const document = Object.assign(new EventTarget(), { defaultView: host, pointerLockElement: null });
   const canvas = Object.assign(new EventTarget(), { ownerDocument: document }) as unknown as HTMLCanvasElement;

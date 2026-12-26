@@ -131,7 +131,11 @@ export function casement(r: Room, { x, y, w, h }: RoomWindow): void {
       for (let i = 0; i < columns; i++) {
         for (let j = 0; j < rows; j++) {
           const l = x0 + (half * i) / columns, t = y2 + (tall * j) / rows, dx = half / columns, dy = tall / rows;
-          panes.quad(panes.v(l, t, plane, 0, 0, 1, 0, 0), panes.v(l + dx, t, plane, 0, 0, 1, 1, 0), panes.v(l + dx, t + dy, plane, 0, 0, 1, 1, 1), panes.v(l, t + dy, plane, 0, 0, 1, 0, 1));
+          // Frost grows from the two ends of the sill across the whole
+          // casement, so the coordinates continue through the glazing bars.
+          const u = (l / pw + 1) / 2, v = t / h, du = dx / (2 * pw), dv = dy / h;
+          panes.quad(panes.v(l, t, plane, 0, 0, 1, u, v), panes.v(l + dx, t, plane, 0, 0, 1, u + du, v),
+            panes.v(l + dx, t + dy, plane, 0, 0, 1, u + du, v + dv), panes.v(l, t + dy, plane, 0, 0, 1, u, v + dv));
         }
       }
       // Brass latch.
@@ -171,7 +175,10 @@ function curtain(b: Builder, dice: Dice, x: number, y: number, z: number, w: num
   }
 }
 
-const NIGHT = { zenith: light('#0b1236', 0.9), rim: light('#33559f', 0.95), snow: light('#7f9fe0', 0.62), wall: light('#141b46', 0.7), roof: light('#86a4e6', 0.62), tree: light('#111b44', 0.75) } as const;
+const NIGHT = {
+  zenith: light('#0c1230', 0.84), rim: light('#484d80', 0.91), snow: light('#869ac2', 0.53),
+  wall: light('#20223e', 0.72), roof: light('#52638a', 0.69), tree: light('#141e36', 0.74),
+} as const;
 
 /** What stands in the dark behind a window at the origin of a wall facing +Z: sky, snowy roofs, firs, a few lit panes. */
 export function nightView(r: Room, x: number, y: number, seed: number): void {
@@ -209,29 +216,55 @@ export function nightView(r: Room, x: number, y: number, seed: number): void {
       }
     }
     for (let i = 0; i < 9; i++) {
-      const far = i % 2 === 0, z = far ? -5.6 : -4.3, w = dice.range(0.8, 1.25), px = -4.4 + i * 1.08 + dice.spread(0.18), h = dice.range(0.35, 0.75), peak = h + dice.range(0.6, 0.95), dim = far ? 0.8 : 1;
-      lit.rgb(NIGHT.wall[0] * dim, NIGHT.wall[1] * dim, NIGHT.wall[2] * dim);
-      flat([[px - w / 2, -1], [px + w / 2, -1], [px + w / 2, h], [px - w / 2, h]], z);
-      // The roof turns its snow to the moon.
-      lit.rgb(NIGHT.roof[0] * dim, NIGHT.roof[1] * dim, NIGHT.roof[2] * dim);
-      flat([[px - w / 2 - 0.08, h - 0.03], [px + w / 2 + 0.08, h - 0.03], [px + w / 2 - 0.1, peak - 0.18], [px - w / 2 + 0.1, peak - 0.18]], z + 0.01);
-      lit.rgb(NIGHT.wall[0] * dim, NIGHT.wall[1] * dim, NIGHT.wall[2] * dim);
-      flat([[px + w * 0.16, h], [px + w * 0.32, h], [px + w * 0.32, peak + 0.06], [px + w * 0.16, peak + 0.06]], z + 0.015);
+      const far = i % 2 === 0, z = far ? -5.6 : -4.3, w = dice.range(1.05, 1.52);
+      const px = -4.4 + i * 1.08 + dice.spread(0.14), h = dice.range(0.74, 1.09) + (far ? 0.31 : 0);
+      const peak = h + dice.range(0.39, 0.81), left = px - w / 2, right = px + w / 2;
+      const ridge = px + Math.sin(i * 3.8 + seed) * 0.21, end = i % 3 === 0;
+      mix(NIGHT.wall, NIGHT.rim, far ? 0.37 : 0.04);
+      flat([[left, -1], [right, -1], [right, h], [left, h]], z);
+      if (end) flat([[left, h], [right, h], [ridge, peak]], z);
+      // A broken ridge and two differently lit pitches. The narrow, paler
+      // lip of snow follows the gable on end houses and the eaves on others.
+      const lip = (a: number, b: number, c: number, d: number, depth: number) =>
+        flat([[a, b], [c, d], [c, d + depth], [a, b + depth * 0.72]], z + 0.02);
+      mix(NIGHT.roof, NIGHT.rim, far ? 0.67 : 0.24);
+      if (end) {
+        lip(ridge, peak, right + 0.07, h - 0.06, 0.085);
+        mix(NIGHT.roof, NIGHT.snow, 0.65);
+        lip(left - 0.09, h - 0.08, ridge, peak, 0.12);
+      } else {
+        flat([[left - 0.07, h], [right + 0.06, h], [ridge + 0.39, peak - 0.04], [ridge - 0.36, peak]], z + 0.01);
+        mix(NIGHT.roof, NIGHT.snow, far ? 0.22 : 0.62);
+        lip(left - 0.07, h - 0.02, right + 0.06, h - 0.045, 0.066);
+        lip(ridge - 0.36, peak, ridge + 0.39, peak - 0.04, 0.045);
+      }
+      if (i % 3 === 2 || i === 3) {
+        const chimney = ridge - 0.31, top = peak + 0.14;
+        mix(NIGHT.wall, NIGHT.rim, far ? 0.35 : 0);
+        flat([[chimney, h + 0.15], [chimney + 0.14, h + 0.15], [chimney + 0.15, top], [chimney, top]], z + 0.03);
+        lit.rgb(...NIGHT.snow);
+        flat([[chimney - 0.02, top], [chimney + 0.17, top], [chimney + 0.15, top + 0.05], [chimney, top + 0.055]], z + 0.04);
+      }
       for (let k = 0; k < 3; k++) {
         if (!dice.chance(0.86)) continue;
-        lit.rgb(...light('#ffa640', dice.range(1.0, 1.9)));
-        const wx = px + (k - 1) * w * 0.27, wy = h * 0.5;
-        flat([[wx - 0.065, wy - 0.09], [wx + 0.065, wy - 0.09], [wx + 0.065, wy + 0.09], [wx - 0.065, wy + 0.09]], z + 0.02);
+        const warmth = dice.range(0.46, 1.0);
+        const wx = px + (k - 1) * w * 0.26, wy = end && k === 1 ? h + 0.15 : h - 0.17;
+        const warm = far ? k === 2 : k === 1 || (end && k === 0);
+        lit.rgb(...(warm ? light('#ffb15e', warmth) : NIGHT.wall));
+        for (const a of [-0.064, 0.009]) {
+          flat([[wx + a, wy - 0.075], [wx + a + 0.055, wy - 0.075], [wx + a + 0.055, wy + 0.075], [wx + a, wy + 0.075]], z + 0.05);
+        }
+      }
+      // From the doorway the eye looks down through the middle casement
+      // onto the floor below the eaves.
+      if (far) {
+        lit.rgb(...light('#ffc176', 0.58));
+        const sill = h - 0.88;
+        for (const a of [-0.08, 0.015]) {
+          flat([[px + a, sill], [px + a + 0.065, sill], [px + a + 0.065, sill + 0.17], [px + a, sill + 0.17]], z + 0.05);
+        }
       }
     }
-    // The church looks over the roofs, its clock lit.
-    const cx = seed % 2 ? -0.75 : 0.8;
-    lit.rgb(NIGHT.wall[0] * 1.15, NIGHT.wall[1] * 1.15, NIGHT.wall[2] * 1.15);
-    flat([[cx - 0.3, -1], [cx + 0.3, -1], [cx + 0.3, 1.9], [cx - 0.3, 1.9]], -5.9);
-    lit.rgb(...NIGHT.roof);
-    flat([[cx - 0.37, 1.87], [cx + 0.37, 1.87], [cx + 0.1, 2.35], [cx, 3.05], [cx - 0.1, 2.35]], -5.89);
-    lit.rgb(...light('#ffc46a', 1.35));
-    flat(Array.from({ length: 12 }, (_, i) => [cx + Math.cos((i / 12) * Math.PI * 2) * 0.13, 1.52 + Math.sin((i / 12) * Math.PI * 2) * 0.13] as const), -5.88);
     // A dark fir close by gives the distance a scale.
     lit.rgb(...NIGHT.tree);
     const fx = seed % 2 ? 1.25 : -1.15;
@@ -245,7 +278,7 @@ export function nightView(r: Room, x: number, y: number, seed: number): void {
     for (let i = 0; i < 46; i++) {
       const a = dice.range(0.15, Math.PI - 0.15), e = dice.range(0.24, 1.2), s = dice.range(0.008, 0.02);
       lit.rgb(...light('#c9d6ff', dice.range(0.25, 0.75)));
-      ball(lit, -Math.cos(a) * Math.cos(e) * 6.8, Math.sin(e) * 6.8, -Math.sin(a) * Math.cos(e) * 6.8, s, 5, 3);
+      ball(lit, -Math.cos(a) * Math.cos(e) * 6.8, Math.sin(e) * 6.8, -Math.sin(a) * Math.cos(e) * 6.8, s, 4, 3);
     }
     // Moonlit snow heaped on the outer sill.
     lit.use('paint');

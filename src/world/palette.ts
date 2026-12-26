@@ -40,6 +40,8 @@ export const LANTERN = '#ffcc70';
 export const BULB = { amber: '#ffb65c', gold: '#ffd58a' } as const;
 /** Festive bulbs. They tint one shared white material, so a new colour costs no draw call. */
 export const FESTIVE = { orange: '#ff8a3c', ruby: '#ff3b4e', green: '#35c46a', blue: '#3f8cff', pink: '#ff7fb0', violet: '#a47bff', ice: '#a9dcff' } as const;
+/** Tiny lights by the thousand. White here is warm; `cool` is for ice, angels and stars. */
+export const SPARK = { white: '#ffdca6', warm: '#ffc070', cool: '#bfe0ff', ruby: '#ff3040', green: '#2fd467', blue: '#3a7dff', pink: '#ff6fae', violet: '#9a6bff' } as const;
 export type BulbColor = keyof typeof BULB | keyof typeof FESTIVE;
 
 const PARTY = ['ruby', 'green', 'blue', 'pink'] as const;

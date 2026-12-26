@@ -81,6 +81,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     post.resize(width, height);
     sky.resize(renderer.domElement.height);
     snow.resize(renderer.domElement.height, current.snowCount);
+    if (library) library.screen.value = renderer.domElement.height;
   }
   moon.configure(current);
   const focus = new Vector3();
@@ -124,6 +125,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
     setInterior,
     prepare() {
       if (study) return;
+      ground?.prepare();
       sky.draw(renderer);
       camera.getWorldDirection(focus).multiplyScalar(12).add(camera.position);
       moon.follow(focus);

@@ -5,6 +5,7 @@ import { ContactMap } from './contact';
 import type { DetailBake } from './detailBake';
 import { resolveMaterial, type InstanceSet } from './instances';
 import { OcclusionGrid } from './occlusion';
+import { SparkSet, type SparkOptions } from './sparks';
 import { levelAt, partsOf, PartLevels, PartSheet, runsOf } from './partLevels';
 
 /** Small or flat parts whose shadows nobody would miss. */
@@ -25,6 +26,7 @@ const GROUND: ReadonlySet<string> = new Set(['snow', 'snowPacked', 'cobble', 'ic
 export class Assembly {
   private readonly chunks = new Map<string, { builder: Builder; district: DistrictId; reach: number }>();
   private readonly instances = new Map<string, InstanceSet>();
+  private readonly sparks = new Map<string, SparkSet>();
   private readonly models = new Map<string, Builder>();
   /** The finished geometry of every buffer, for the few things in it that move. */
   readonly geometries = new Map<MeshBuffer, BufferGeometry>();
@@ -52,6 +54,13 @@ export class Assembly {
   set(name: string, make: () => InstanceSet): InstanceSet {
     let found = this.instances.get(name);
     if (!found) this.instances.set(name, (found = make()));
+    return found;
+  }
+
+  /** Tiny lights that are culled together. Keep one set to one street or one tree. */
+  sparkSet(name: string, district: DistrictId, options?: SparkOptions): SparkSet {
+    let found = this.sparks.get(name);
+    if (!found) this.sparks.set(name, (found = new SparkSet(name, district, options)));
     return found;
   }
 
@@ -141,6 +150,7 @@ export class Assembly {
       root.add(object);
     }
     for (const set of this.instances.values()) if (set.matrices.length) root.add(set.build(materials, contact));
+    for (const set of this.sparks.values()) if (set.count) root.add(set.build(materials));
     root.traverse((o) => {
       o.updateMatrix();
       o.matrixAutoUpdate = false;

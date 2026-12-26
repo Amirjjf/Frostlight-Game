@@ -12,17 +12,28 @@ import { COPPER, CREAM, FOREST, GOLD, HEARTH, HONEY, RUBY } from './tones';
 
 /** The heart of a home: a bowed stone hearth under a plastered hood, with all that gathers around a fire. */
 
+/** Top of the mantel beam. */
+export const MANTEL_TOP = 1.622;
 const HALF = 1.16, OPEN = 0.66, SPRING = 0.6, RISE = 0.44, TOP = 1.44, FRONT = 0.72, MANTEL = 1.53;
 
 /** The breast swells towards the room. */
 const bulge = (x: number) => 0.13 * (1 - (x / HALF) ** 2);
 
+export interface HearthStyle {
+  /** Height of the ceiling the hood runs up to. */
+  height?: number;
+  /** Where the basket of wood stands. */
+  basket?: readonly [x: number, z: number];
+  /** What stands and hangs on the mantel. */
+  dress?: (r: Room) => void;
+}
+
 /** Origin on the floor against the wall, middle of the hearth, facing +Z. */
-export function fireplace(r: Room): void {
+export function fireplace(r: Room, { height = 3.6, basket = [-1.52, 0.36], dress = mantelpiece }: HearthStyle = {}): void {
   const { b, dice } = r;
   masonry(b, dice);
   firebox(b);
-  hood(r);
+  hood(r, height + 0.02);
 
   // Mantel: one old beam with a wavering front edge, on two carved brackets.
   b.use('timber', HONEY.beam, 0.92);
@@ -34,8 +45,8 @@ export function fireplace(r: Room): void {
 
   slab(r);
   logs(r);
-  tools(r);
-  mantelpiece(r);
+  tools(r, basket);
+  dress(r);
 }
 
 function masonry(b: Builder, dice: Dice): void {
@@ -132,9 +143,9 @@ function firebox(b: Builder): void {
 }
 
 /** Plastered hood that narrows in a long curve up to the ceiling. */
-function hood(r: Room): void {
+function hood(r: Room, y1: number): void {
   const { shell, dice } = r;
-  const columns = 31, rows = 17, y0 = MANTEL + 0.06, y1 = 3.62;
+  const columns = 31, rows = 17, y0 = MANTEL + 0.06;
   const seed = dice.range(0, 9);
   shell.use('plaster', HONEY.plaster);
   surface(shell, columns, rows, (i, j, out) => {
@@ -232,7 +243,7 @@ function logs(r: Room): void {
   for (const [x, z, h, q] of [[-0.13, 0.44, 0.36, 0.058], [0.04, 0.42, 0.46, 0.068], [0.2, 0.45, 0.32, 0.052], [-0.29, 0.45, 0.22, 0.042]]) tongue(x, z, h, q, 1);
 }
 
-function tools(r: Room): void {
+function tools(r: Room, [basketX, basketZ]: readonly [number, number]): void {
   const { b, dice } = r;
   // Stand with poker, shovel, brush and tongs.
   b.at({ x: 1.3, z: 0.98 }, () => {
@@ -257,7 +268,7 @@ function tools(r: Room): void {
   // Copper kettle keeping warm on the stone.
   b.at({ x: -0.8, y: 0.06, z: 1.03, ry: -0.7 }, () => kettle(b));
   // Basket of split wood.
-  b.at({ x: -1.52, z: 0.36, ry: 0.15 }, () => {
+  b.at({ x: basketX, z: basketZ, ry: 0.15 }, () => {
     for (let k = 0; k < 6; k++) {
       b.use('timber', k % 2 ? '#b88552' : '#99693c', dice.range(0.9, 1.1));
       lathe(b, [[0.2 + k * 0.008, k * 0.055], [0.222 + k * 0.008, k * 0.055 + 0.0275], [0.205 + k * 0.008, k * 0.055 + 0.055]], { segments: 40, crease: 9, shape: (a) => 1 + 0.028 * Math.cos(a * 20 + (k % 2) * Math.PI) });
@@ -345,7 +356,7 @@ const SOCK: readonly Point2[] = [
   ...curve([[-0.062, 0.0, 0], [-0.064, -0.13, 0], [-0.07, -0.25, 0], [-0.055, -0.325, 0], [0.0, -0.352, 0], [0.09, -0.35, 0], [0.15, -0.325, 0], [0.158, -0.275, 0], [0.118, -0.24, 0], [0.072, -0.2, 0], [0.064, -0.12, 0], [0.064, 0, 0]], 3).map(([x, y]): Point2 => [x, y]),
 ];
 
-function stocking(b: Builder, dice: Dice, color: string, trim: string): void {
+export function stocking(b: Builder, dice: Dice, color: string, trim: string): void {
   b.at({ rz: dice.spread(0.06), ry: dice.spread(0.25) }, () => {
     b.use('knit', color);
     extrude(b, SOCK, 0.085, 0.034);

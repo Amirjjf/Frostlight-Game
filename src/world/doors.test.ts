@@ -13,7 +13,7 @@ const buffers = new Map<BufferAttribute, Float32Array>();
 beforeAll(async () => {
   world = await buildWorld({
     quality: 'high', random: createRandom(1224),
-    materials: { surface: () => material, glow: () => material, window: () => material },
+    materials: { surface: () => material, glow: () => material, window: () => material, sparks: () => material },
     lights: { addLamp: (lamp) => void lamps.push(lamp), setRestoration() {}, getRestoration: () => 0, update() {}, dispose() {} },
   });
   doors = [...world.doors!] as [string, HingedDoor][];
