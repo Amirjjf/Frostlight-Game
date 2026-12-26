@@ -5,7 +5,7 @@ import { resolveMaterial } from '../kit/instances';
 import type { Dice } from '../kit/math';
 import { ball, lathe } from '../kit/shapes';
 import { RoomBake } from './bake';
-import { emberMaterial, flameMaterial, flames, frostMaterial, glassMaterial, light, shineMaterial, type Flame } from './light';
+import { emberMaterial, flameMaterial, flames, frostMaterial, glassMaterial, light, shineMaterial, type Flame, type RoomClock } from './light';
 
 /** Bulb colours as light, a little stronger than outdoors would bear. */
 const BULBS = {
@@ -35,6 +35,8 @@ export class Room {
   readonly lamps: LampDesc[] = [];
   readonly candles: Flame[] = [];
   readonly hearth: Flame[] = [];
+  /** For a crowded room: brass lines and ribbons throw no shade, and small things share theirs more widely. */
+  crowded = false;
   private readonly stock = new Map<string, Stock>();
   private readonly clock = { time: { value: 0 } };
 
@@ -77,10 +79,10 @@ export class Room {
     return this.lit;
   }
 
-  bulb(x: number, y: number, z: number, color: RoomBulb, size = 0.02): void {
+  bulb(x: number, y: number, z: number, color: RoomBulb, size = 0.02, sides = 8): void {
     this.lit.use('paint');
     this.lit.rgb(...BULBS[color]);
-    ball(this.lit, x, y, z, size, 8, 6, 1.15);
+    ball(this.lit, x, y, z, size, sides, sides - 2, 1.15);
   }
 
   /** Wax candle standing on y, with its flame and a warm top. */
@@ -99,10 +101,11 @@ export class Room {
     this.candles.push({ position: [wx, wy, wz], height: dice.range(0.07, 0.085), radius: 0.0165, heat: 1, sway: 0.13 }, { position: [wx, wy + 0.004, wz], height: 0.05, radius: 0.0095, heat: 1, sway: 0.1 });
   }
 
-  finish(materials: MaterialLibrary): { root: Group; tick(time: number): void } {
+  /** Makes the meshes. `shine` and `clock` are for parts that move by themselves. */
+  finish(materials: MaterialLibrary): { root: Group; tick(time: number): void; shine: Material; clock: RoomClock } {
     const { shell, b, lit, embers, glass, panes, clock, half, height } = this;
-    const bake = new RoomBake([-half[0], 0, -half[1]], [half[0], height, half[1]]);
-    for (const builder of [shell, b]) for (const buffer of builder.buffers.values()) bake.add(buffer);
+    const bake = new RoomBake([-half[0], 0, -half[1]], [half[0], height, half[1]], this.crowded ? 13 : undefined);
+    for (const builder of [shell, b]) for (const [key, buffer] of builder.buffers) if (!this.crowded || (key !== 'glass' && key !== 'cloth')) bake.add(buffer);
     // Only the lamps that carry the room leave shadows worth having.
     const main = [...this.lamps].sort((p, q) => q.intensity - p.intensity).slice(0, 3);
     for (const buffer of shell.buffers.values()) bake.shade(buffer, main);
@@ -153,7 +156,7 @@ export class Room {
         root.add(mesh);
       }
     }
-    return { root, tick: (time) => void (clock.time.value = time) };
+    return { root, shine, clock, tick: (time) => void (clock.time.value = time) };
   }
 }
 

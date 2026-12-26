@@ -26,7 +26,8 @@ export class RoomBake {
   private readonly shades = new Float32Array(SLOTS);
   private readonly lit = new Float32Array(SLOTS);
 
-  constructor(min: Vec3, max: Vec3) {
+  /** `share` is how many cells per metre small things use to share their shade; fewer is quicker. */
+  constructor(min: Vec3, max: Vec3, private readonly share = SHARE) {
     // Walls lie on cell centres, a metre being ten cells, so that a flat wall never shades itself in bands.
     this.grid = new OcclusionGrid([min[0] - 0.4, min[1] - 0.4, min[2] - 0.4], [max[0] + 0.4, max[1] + 0.4, max[2] + 0.4], 0.1);
   }
@@ -51,11 +52,11 @@ export class RoomBake {
    */
   shade(buffer: MeshBuffer, lamps: readonly LampDesc[] = [], small = false): void {
     const { tags, shades, lit } = this;
-    const { pos, nor, col, vertices } = buffer;
+    const { pos, nor, col, vertices } = buffer, share = small ? this.share : SHARE;
     for (let i = 0; i < vertices; i++) {
       const o = i * 3;
       const x = pos[o], y = pos[o + 1], z = pos[o + 2], nx = nor[o], ny = nor[o + 1], nz = nor[o + 2];
-      const a = Math.round(x * SHARE) + 512, c = Math.round(y * SHARE) + 64, e = Math.round(z * SHARE) + 512;
+      const a = Math.round(x * share) + 512, c = Math.round(y * share) + 64, e = Math.round(z * share) + 512;
       const facing = (Math.round(nx * 2) + 2) * 25 + (Math.round(ny * 2) + 2) * 5 + Math.round(nz * 2) + (small ? 130 : 2);
       const tag = ((a * 1024 + e) * 256 + c) * 256 + facing + 1;
       const slot = (Math.imul(a, 73856093) ^ Math.imul(c, 19349663) ^ Math.imul(e, 83492791) ^ Math.imul(facing, 2654435)) & (SLOTS - 1);
