@@ -48,13 +48,13 @@ function gingerStar(b: Builder): void {
 }
 
 /** Turned knob facing +Z. */
-const knob = (b: Builder, x: number, y: number, z: number, size = 0.02) => {
+export const knob = (b: Builder, x: number, y: number, z: number, size = 0.02) => {
   b.use('glass', GOLD);
   ball(b, x, y, z + size * 0.7, size, 12, 8);
 };
 
 /** Framed panel in a painted front along X, facing +Z. */
-function panel(b: Builder, x: number, y: number, w: number, h: number, z: number, color: string): void {
+export function panel(b: Builder, x: number, y: number, w: number, h: number, z: number, color: string): void {
   b.use('paint', color, 0.84);
   pad(b, x, y, w, h, z - 0.01, z, 0.004);
   b.use('paint', color, 1.12);
