@@ -1,4 +1,4 @@
-import { NEAR, type Place, type Warp } from '../kit/builder';
+import type { Place, Warp } from '../kit/builder';
 import { fbm2, noise2 } from '../kit/math';
 import { arc, ball, beam, box, extrude, lathe, pad, wall, type Hole } from '../kit/shapes';
 import { snowDome, snowPad } from '../kit/snow';
@@ -6,6 +6,7 @@ import { Wash } from '../kit/wash';
 import { IRON, PAINT, STONE, TIMBER, WOOD } from '../palette';
 import type { Site } from '../site';
 import { bow, garland, ivy, swags } from './greenery';
+import { hallSide, hallway } from './hallway';
 import { archStones, doorUnit, heart, holeFor, lanternBody, wallLantern, windowUnit, type WindowStyle } from './openings';
 import { houseLights, moodOf, windowLights } from './houseLights';
 import { chimney, coneRoof, dormer, gableSteps, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
@@ -43,6 +44,8 @@ export interface HouseSpec {
   shop?: ShopKind;
   shopPaint?: string;
   door: string;
+  /** The door really opens, with a hallway behind it. */
+  opens?: boolean;
   awning?: readonly [string, string];
   sign?: Pictogram;
   /** Storey (1-based) that carries a bay window. */
@@ -79,6 +82,11 @@ export const PASSAGE = { width: 4.4, height: 4.1, rise: 1.7 } as const;
 const arcadeBays = (s: HouseSpec) => Math.max(3, Math.round(s.width / 3));
 const arcadeX = (s: HouseSpec, bay: number) => -s.width / 2 + 0.5 + ((s.width - 1) * (bay + 0.5)) / arcadeBays(s);
 
+/** Height of the threshold above the street. */
+export const raiseOf = (s: HouseSpec) => (s.base.startsWith('shop') ? 0.16 : 0.32);
+/** Clear width of the doors of the shops. */
+export const DOOR_WIDTH: Partial<Record<HouseSpec['base'], number>> = { shopLeft: 1.04, shopRight: 1.04, shopCentre: 1.12 };
+
 /** Works out the plan without building anything, so that layout code and tests can use it. */
 export function anchorsOf(s: HouseSpec): HouseAnchors {
   const eaves = s.ground + s.storeys.reduce((a, h) => a + h, 0);
@@ -112,8 +120,12 @@ function crooked(s: HouseSpec, a: HouseAnchors): Warp {
 export function house(site: Site, s: HouseSpec, place: Place): HouseAnchors {
   const a = anchorsOf(s);
   const wash = new Wash(site.b, site.district === 'square' ? 2.9 : 1.7);
-  site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
-  wash.apply();
+  site.b.part(s.id, () => {
+    site.b.object(place, crooked(s, a), () => draw(site, s, a, wash));
+    wash.apply();
+  });
+  const plan = site.data.doors.get(s.id);
+  if (plan) plan.hall.object(place, crooked(s, a), () => plan.hall.at({ x: a.doorX, y: raiseOf(s) }, () => hallway(plan, DOOR_WIDTH[s.base] ?? 1.04, hallSide(a.doorX), s.seed)));
   return a;
 }
 
@@ -138,27 +150,31 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
   // ---- ground floor
   const base = s.grand ? 0.55 : 0.38;
   const masonry = s.grand || s.base === 'gate' || s.base === 'passage';
-  const raise = s.base.startsWith('shop') ? 0.16 : 0.32;
+  const raise = raiseOf(s);
   const holes: Hole[] = [];
   const later: (() => void)[] = [];
   const addDoor = (x: number, w: number, h: number, extra: object = {}) => {
     holes.push(holeFor(x, raise, w, h));
-    later.push(() => b.at({ x, y: raise }, () => doorUnit(site, { w, h, color: s.door, wall: s.plaster, raise, ...extra })));
+    later.push(() => b.at({ x, y: raise }, () => {
+      doorUnit(site, { w, h, color: s.door, wall: s.plaster, raise, ...extra, ...(s.opens ? { wreath: true, opens: { id: s.id, side: hallSide(a.doorX) } } : {}) });
+      // Whoever stands at a door has its lights right in front of them.
+      if (!s.grand && s.base !== 'home') windowLights(site, w + 0.04, h - 0.02, 0, 0, [mood[1], mood[0], mood[2]], wash);
+    }));
   };
   const addShop = (x: number, w: number) => {
     const h = Math.min(s.ground - 0.12, 2.95);
     holes.push({ x0: x - w / 2, x1: x + w / 2, y0: 0.5, y1: h - 0.42 });
-    later.push(() => b.at({ x }, () => shopWindow(site, { w, h, paint: s.shopPaint ?? PAINT.green, kind: s.shop ?? 'bakery', awning: s.awning ?? null, garland: s.garlands })));
+    later.push(() => b.at({ x }, () => shopWindow(site, { w, h, paint: s.shopPaint ?? PAINT.green, kind: s.shop ?? 'bakery', awning: s.awning ?? null, garland: s.garlands, lights: s.grand ? undefined : mood })));
   };
   const doorH = 2.12;
   if (s.base === 'shopLeft' || s.base === 'shopRight') {
     addShop(a.shopX!, W - 2.95);
-    addDoor(a.doorX, 1.04, doorH, { glazed: true, variant: 1, wreath: s.wreath });
+    addDoor(a.doorX, DOOR_WIDTH[s.base]!, doorH, { glazed: true, variant: 1, wreath: s.wreath });
   } else if (s.base === 'shopCentre') {
     const w = W / 2 - 1.35;
     addShop(-half + w / 2 + 0.42, w);
     addShop(half - w / 2 - 0.42, w);
-    addDoor(0, 1.12, doorH, { glazed: true, variant: 2, wreath: s.wreath });
+    addDoor(0, DOOR_WIDTH[s.base]!, doorH, { glazed: true, variant: 2, wreath: s.wreath });
   } else if (s.base === 'home') {
     addDoor(a.doorX, 1.06, doorH, { canopy: true, wreath: s.wreath ?? true, lantern: true, arched: s.arched });
     const free = W / 2 + Math.abs(a.doorX) - 0.9;
@@ -167,7 +183,10 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
     for (let i = 0; i < count; i++) {
       const x = a.doorX + dir * (0.9 + (free * (i + 0.5)) / count);
       holes.push(holeFor(x, 1.0, 1.1, 1.35));
-      later.push(() => b.at({ x, y: 1.0 }, () => windowUnit(site, windowStyle(1.1, 1.35, { flowers: true, surround: s.grand ? 'stone' : 'timber' }))));
+      later.push(() => b.at({ x, y: 1.0 }, () => {
+        windowUnit(site, windowStyle(1.1, 1.35, { flowers: true, surround: s.grand ? 'stone' : 'timber' }));
+        if (!s.grand) windowLights(site, 1.1, 1.35, 0, s.shutters ? 0.03 : 0, [mood[0], mood[2]], wash);
+      }));
     }
   } else if (s.base === 'arcade') {
     const bays = arcadeBays(s);
@@ -442,10 +461,8 @@ function sideWalls(site: Site, s: HouseSpec, a: HouseAnchors): void {
         if (!i) {
           // Even a narrow gap between two houses is somebody's wall.
           const near = (d: number) => (side > 0 ? x0 + d : x1 - d);
-          b.only(NEAR, () => {
-            b.at({ x: near(1.3), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.7, h * dice.range(0.8, 1.15), 0.8));
-            if (open) b.at({ x: near(5.6), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.5, h * 0.8, 0.8));
-          });
+          b.at({ x: near(1.3), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.7, h * dice.range(0.8, 1.15), 0.8));
+          if (open) b.at({ x: near(5.6), y: 0.1, z: 0.02 }, () => ivy(b, dice, 1.5, h * 0.8, 0.8));
           vent(site, near(2.75), 0.95);
           if (open && !s.grand) wallLantern(site, near(3.5), 2.35, 0.02);
           b.use(stone ? 'stone' : 'plaster', stone ? STONE.warm : s.plaster, 0.96);

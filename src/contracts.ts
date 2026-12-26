@@ -5,7 +5,7 @@ import type { Material, Object3D, PerspectiveCamera, Scene, Vector3, WebGLRender
 
 export type DistrictId = 'square' | 'row' | 'market' | 'lane' | 'lake' | 'hill';
 /** Homes and shops that Pip can go into. */
-export type InteriorId = 'bakery';
+export type InteriorId = 'bakery' | 'christmas' | 'cocoa';
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 export type Vec3 = readonly [x: number, y: number, z: number];
 
@@ -186,6 +186,24 @@ export interface InteriorBuild {
   update(dt: number, time: number): void;
 }
 
+/** A house door that really opens, with a short lit hallway behind it, so that people can walk in and out of sight. */
+export interface Door {
+  /** The middle of the threshold, on the floor. */
+  readonly position: Vec3;
+  /** The way somebody faces who comes out. */
+  readonly facing: number;
+  /** Clear width of the opening. */
+  readonly width: number;
+  /** How far the way in goes straight on behind the threshold, before it turns to `inside`. */
+  readonly depth: number;
+  /** Round the corner of the hallway, where nobody in the street can see. */
+  readonly inside: Vec3;
+  /** Fills the way in while the door is shut. It is one of the world's colliders and has to be taken away for Pip. */
+  readonly leaf: ColliderDesc;
+  /** 0 is closed, 1 is wide open. Moves the leaf at once, so the caller eases it. Allocates nothing. */
+  setOpen(amount: number): void;
+}
+
 export interface WorldBuild {
   /** Everything outdoors. Rooms are not in it. */
   readonly root: Object3D;
@@ -200,6 +218,8 @@ export interface WorldBuild {
   groundKind(x: number, z: number): 'snow' | 'cobble' | 'wood' | 'ice';
   districtAt(x: number, z: number): DistrictId;
   readonly interiors: ReadonlyMap<InteriorId, InteriorBuild>;
+  /** Doors that open, by the name of the spot outside them, such as `row-door-bakery`. */
+  readonly doors?: ReadonlyMap<string, Door>;
   update(dt: number, time: number): void;
 }
 

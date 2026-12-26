@@ -53,7 +53,7 @@ function baker(board: Board): CastMember {
     mood: 'happy',
     look: { height: 1.45, roundness: 0.95, hat: 'baker', hatColor: '#EFE3C8', wrap: 'apron', wrapColor: '#D9C7A3', wrapAccent: '#B3262E', mittenColor: '#C98F4E' },
     routine: [
-      stay(5, 6, { hold: 'tray', heading: toward(door, at(0, 88.4)), gestures: gestures('talk', 'nod') }),
+      stay(2.2, 2.8, { hold: 'tray', heading: toward(door, at(0, 88.4)), gestures: gestures('talk', 'nod') }),
       go(...round, serve),
       stay(1.2, 1.4, { heading: down, look: loaves, pose: 'offer', end: () => void (board.bread = LOAVES) }),
       stay(3, 4, { hold: null, heading: down, look: loaves, gestures: gestures('point', 'nod', 'cheer') }),
@@ -109,7 +109,9 @@ function lamplighter(places: Places, colliders: WorldBuild['colliders'], obstacl
 
   const routine: Task[] = [];
   let here = level(east, 86);
-  const home = here;
+  let home = here;
+  let heading = Math.PI;
+  let startAt = 0;
   const walkSide = (path: readonly Vec3[], side: 1 | -1, start: number, end: number) => {
     const northward = start > end;
     const lamps = onRow
@@ -121,6 +123,11 @@ function lamplighter(places: Places, colliders: WorldBuild['colliders'], obstacl
       const stop = at(post.x + ((off.x - post.x) / gap) * 0.95, post.z + ((off.z - post.z) / gap) * 0.95);
       if (!clear(obstacles, off, stop)) continue;
       const index = onRow.indexOf(post);
+      if (startAt === 0 && side === 1 && post.z <= 80) {
+        home = stop;
+        heading = toward(stop, post);
+        startAt = routine.length + 1;
+      }
       routine.push(
         go(...between(path, here.z, off.z), off, stop),
         stay(3.2, 3.8, { pose: 'reach', heading: toward(stop, post), look: [post.x, 3.1, post.z], end: () => board.tend(index) }),
@@ -155,7 +162,8 @@ function lamplighter(places: Places, colliders: WorldBuild['colliders'], obstacl
     height: 1.62,
     speed: 1.05,
     home,
-    heading: Math.PI,
+    heading,
+    startAt,
     look: { height: 1.62, roundness: 0.2, hat: 'tophat', hatColor: '#2B2F4A', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#4A2F22', mittenColor: '#2B2F4A', prop: 'lantern' },
     routine,
   };
@@ -204,6 +212,7 @@ function pim(board: Board): CastMember {
     height: 0.92,
     speed: 0.95,
     home: start,
+    startAt: 1,
     heading: toward(start, SNOWMAN_SIDE),
     mood: 'happy',
     look: { height: 0.92, roundness: 0.55, hat: 'earmuffs', hatColor: '#5E7391', wrap: 'scarf', wrapColor: '#E2B04A', wrapAccent: '#1F5B43', mittenColor: '#B3262E' },
@@ -241,6 +250,7 @@ function dot(board: Board): CastMember {
     height: 0.82,
     speed: 1,
     home: beside,
+    startAt: 4,
     heading: facing,
     mood: 'curious',
     look: { height: 0.82, roundness: 0.8, hat: 'pompom', hatColor: '#B9695E', wrap: 'scarf', wrapColor: '#5E7391', wrapAccent: '#EFE3C8', mittenColor: '#E2B04A' },
@@ -269,6 +279,7 @@ function cocoa(): CastMember {
     height: 1.3,
     speed: 0.6,
     home: stall,
+    startAt: 1,
     heading: street,
     mood: 'happy',
     look: { height: 1.3, roundness: 0.85, hat: 'bonnet', hatColor: '#B9695E', wrap: 'shawl', wrapColor: '#6B3A4A', wrapAccent: '#EFE3C8', mittenColor: '#B3262E', prop: 'mug' },

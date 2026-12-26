@@ -4,6 +4,7 @@ import { type Builder, type Place, template } from './kit/builder';
 import { InstanceSet } from './kit/instances';
 import { Dice } from './kit/math';
 import type { Assembly } from './kit/scene';
+import type { DoorPlan } from './parts/door';
 import { disc, lathe, surface } from './kit/shapes';
 import { BULB, FESTIVE, IRON, LANTERN, PAINT, type BulbColor } from './palette';
 import { twigSet } from './parts/fir';
@@ -22,6 +23,8 @@ export class WorldData {
   readonly views = new Map<string, { position: Vec3; target: Vec3; fov?: number }>();
   readonly lamps: LampDesc[] = [];
   readonly smoke: SmokeDesc[] = [];
+  /** Doors that open, by the id of their house. */
+  readonly doors = new Map<string, DoorPlan>();
 
   spot(id: string, x: number, z: number, facing: number, district: DistrictId, y = 0): void {
     this.spots.set(id, { id, position: [x, y, z], facing, district });
@@ -150,7 +153,8 @@ export class Site {
     const { assembly, district } = this;
     const [kind, glass, tint] = color in FESTIVE ? ['festive', '#ffffff', FESTIVE[color as keyof typeof FESTIVE]] : [color, BULB[color as keyof typeof BULB], null];
     const model = (level: 0 | 1 | 2 | 3) => assembly.model(`bulb-${kind}-${level}`, () => bulbModel(glass, level));
-    const set = assembly.set(`bulb-${district}-${kind}`, () => new InstanceSet(`bulb-${district}-${kind}`, district, [{ until: 3.4, model: model(0) }, { until: 12, model: model(1) }, { until: 40, model: model(2) }, { until: Infinity, model: model(3) }]));
+    // Distances count in bulb sizes: the big ones on the square stay round for longer than those on a small fir.
+    const set = assembly.set(`bulb-${district}-${kind}`, () => new InstanceSet(`bulb-${district}-${kind}`, district, [{ until: 80, model: model(0) }, { until: 280, model: model(1) }, { until: 800, model: model(2) }, { until: Infinity, model: model(3) }], { relative: true }));
     set.add(this.b.toWorld(x, y, z), size, 0, tint);
   }
 

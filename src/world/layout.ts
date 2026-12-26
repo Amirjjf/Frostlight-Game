@@ -1,17 +1,12 @@
 import type { ColliderDesc, DistrictId } from '../contracts';
-import { clamp, smoothstep } from './kit/math';
 import { PAINT, PLASTER, ROOF, TIMBER } from './palette';
-import { anchorsOf, PASSAGE, type HouseSpec } from './parts/house';
+import { HALL, hallSide } from './parts/hallway';
+import { anchorsOf, DOOR_WIDTH, PASSAGE, raiseOf, type HouseSpec } from './parts/house';
+import { ROW_LAMPS, STREET, streetX } from './street';
 
 /** Where everything stands. Pure data and functions, shared by building, gameplay data and tests. */
 
-export const STREET = { north: 30, south: 95, half: 4.5 } as const;
-
-/** Centre line of Gingerbread Row: a gentle S. */
-export const streetX = (z: number) => {
-  const t = clamp((z - STREET.north) / (STREET.south - STREET.north), 0, 1);
-  return 2.3 * Math.sin(t * Math.PI * 2) * smoothstep(0, 0.12, t) * smoothstep(1, 0.9, t);
-};
+export { ROW_LAMPS, STREET, streetX };
 const streetSlope = (z: number) => (streetX(z + 0.2) - streetX(z - 0.2)) / 0.4;
 
 export interface Lot {
@@ -43,7 +38,7 @@ const ROW: readonly Entry[] = [
   {
     side: -1, at: 89.3, setback: 0.5,
     spec: {
-      ...base, id: 'bakery', width: 8.8, depth: 8.6, ground: 3.2, storeys: [2.65, 2.5], pitch: 1.22, plaster: PLASTER.ochre, roofColor: ROOF.red,
+      ...base, id: 'bakery', width: 8.8, depth: 8.6, ground: 3.2, storeys: [2.65, 2.5], pitch: 1.22, plaster: PLASTER.ochre, roofColor: ROOF.red, opens: true,
       windows: 3, base: 'shopLeft', shop: 'bakery', shopPaint: PAINT.wine, door: PAINT.wine, awning: [PAINT.red, PAINT.cream], sign: 'pretzel', shutters: null,
       trim: PAINT.cream, scallops: true, chimneys: [{ x: 2.3, z: -3.2, h: 1.7, pots: 2 }], garlands: true, flowers: true, pattern: 'cross', dormers: 2,
     },
@@ -52,7 +47,7 @@ const ROW: readonly Entry[] = [
     side: -1, at: 80.9, setback: 0.05,
     spec: {
       ...base, id: 'clockmaker', width: 6.2, depth: 8.2, ground: 3.0, storeys: [2.6, 2.5, 2.4], jetty: 0.24, pitch: 1.42, plaster: PLASTER.slate, roofColor: ROOF.plum,
-      base: 'shopRight', shop: 'clocks', shopPaint: PAINT.pine, door: PAINT.mustard, sign: 'clock', bay: 2, windows: 1, pattern: 'man', timber: TIMBER.ink,
+      base: 'shopRight', opens: true, shop: 'clocks', shopPaint: PAINT.pine, door: PAINT.mustard, sign: 'clock', bay: 2, windows: 1, pattern: 'man', timber: TIMBER.ink,
       frame: PAINT.white, chimneys: [{ x: -1.7, z: -4, h: 1.5 }], garlands: true, wreath: true, lean: 0.018,
     },
   },
@@ -60,7 +55,7 @@ const ROW: readonly Entry[] = [
     side: -1, at: 72.9, setback: 0.7,
     spec: {
       ...base, id: 'toymaker', width: 8.4, depth: 8.4, ground: 3.15, storeys: [2.7], jetty: 0, pitch: 1.3, plaster: PLASTER.rose, roofColor: ROOF.slate, roof: 'stepped',
-      base: 'shopCentre', shop: 'toys', shopPaint: PAINT.blue, door: PAINT.red, awning: [PAINT.blue, PAINT.cream], sign: 'horse', timber: null, shutters: PAINT.pine,
+      base: 'shopCentre', opens: true, shop: 'toys', shopPaint: PAINT.blue, door: PAINT.red, awning: [PAINT.blue, PAINT.cream], sign: 'horse', timber: null, shutters: PAINT.pine,
       windows: 3, arched: true, chimneys: [{ x: -2.4, z: -4.6, h: 1.9 }], garlands: false, trim: PAINT.cream,
     },
   },
@@ -100,7 +95,7 @@ const ROW: readonly Entry[] = [
     side: 1, at: 81.6, setback: 0.6,
     spec: {
       ...base, id: 'cocoa', width: 8.4, depth: 8.0, ground: 3.1, storeys: [2.6, 2.45], front: 'eaves', pitch: 1.1, plaster: PLASTER.brick, roofColor: ROOF.slate,
-      base: 'shopRight', shop: 'cocoa', shopPaint: PAINT.mustard, door: PAINT.wine, sign: 'mug', bay: 1, windows: 3, pattern: 'grid', timber: TIMBER.ink, frame: PAINT.cream,
+      base: 'shopRight', opens: true, shop: 'cocoa', shopPaint: PAINT.mustard, door: PAINT.wine, sign: 'mug', bay: 1, windows: 3, pattern: 'grid', timber: TIMBER.ink, frame: PAINT.cream,
       dormers: 2, chimneys: [{ x: -2.7, z: -3.4, h: 1.7, pots: 2 }], garlands: true, trim: PAINT.cream, openSides: [-1],
     },
   },
@@ -117,7 +112,7 @@ const ROW: readonly Entry[] = [
     side: 1, at: 61.3, setback: 0.65,
     spec: {
       ...base, id: 'guild', width: 9.2, depth: 8.6, ground: 3.2, storeys: [2.8, 2.6], jetty: 0, pitch: 1.24, plaster: PLASTER.dusk, roofColor: ROOF.plum, roof: 'stepped',
-      base: 'shopCentre', shop: 'knits', shopPaint: PAINT.wine, door: PAINT.cream, sign: 'mitten', timber: null, shutters: PAINT.wine, windows: 3, arched: true,
+      base: 'shopCentre', opens: true, shop: 'knits', shopPaint: PAINT.wine, door: PAINT.cream, sign: 'mitten', timber: null, shutters: PAINT.wine, windows: 3, arched: true,
       chimneys: [{ x: 2.6, z: -5, h: 2 }], garlands: true, wreath: true, trim: PAINT.white,
     },
   },
@@ -220,6 +215,9 @@ const squareLots: Lot[] = [
 ];
 
 export const LOTS: readonly Lot[] = [...rowLots, gate, ...squareLots];
+
+/** The fir in the Row that two helpers decorate. The errands in `src/npc` hang their baubles on its boughs. */
+export const TRIMMED_FIR = { x: -3.27, z: 65.45, tub: 1.2, height: 2.25, turn: 0.7 } as const;
 
 /** Alley between the cocoa house and the narrow house, opening into a hidden courtyard. */
 export const ALLEY = { x0: 4, x1: 15.2, z: 75.35, half: 1.75 } as const;
@@ -324,8 +322,65 @@ export function houseColliders(): ColliderDesc[] {
       return [block(-off, 6, pier / 2, 6.5), block(off, 6, pier / 2, 6.5), block(0, PASSAGE.height + 4, PASSAGE.width / 2, 4)];
     }
     const front = kind.startsWith('shop') ? 0.34 : 0.12;
-    const [x, z] = lotPoint(lot, 0, (front - depth) / 2);
-    const isAlleyHouse = lot.spec.id === 'cocoa' || lot.spec.id === 'narrow';
-    return [{ shape: 'box', position: [x, 6, z], halfSize: [width / 2 + (isAlleyHouse ? 0.05 : 0.45), 6.5, (depth + front) / 2], rotationY: lot.ry }];
+    const isAlleyHouse = lot.spec.id === 'cocoa' || lot.spec.id === 'narrow', reach = width / 2 + (isAlleyHouse ? 0.05 : 0.45);
+    if (lot.spec.opens) return hallColliders(lot, reach, front);
+    return [block(lot, -reach, reach, -0.5, 12.5, -depth, front)];
   });
 }
+
+/** A solid box given in the frame of a lot by its edges. */
+function block(lot: Lot, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): ColliderDesc {
+  const [x, z] = lotPoint(lot, (x0 + x1) / 2, (z0 + z1) / 2);
+  return { shape: 'box', position: [x, (y0 + y1) / 2, z], halfSize: [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2], rotationY: lot.ry };
+}
+
+/** The same solid house with a hallway cut out of it. Together with the closed door (`doorCollider`) it is as solid as the others. */
+function hallColliders(lot: Lot, reach: number, front: number): ColliderDesc[] {
+  const { spec } = lot, { doorX } = anchorsOf(spec), raise = raiseOf(spec), side = hallSide(doorX);
+  const half = DOOR_WIDTH[spec.base]! / 2, end = half + HALL.length;
+  /** Edges given from the middle of the door towards the side where the hallway goes on. */
+  const part = (a: number, c: number, y0: number, y1: number, z0: number, z1: number) =>
+    block(lot, doorX + Math.min(a * side, c * side), doorX + Math.max(a * side, c * side), y0, y1, z0, z1);
+  const far = reach - doorX * side, near = -(reach + doorX * side);
+  return [
+    part(near, far, -0.5, 12.5, -spec.depth, -HALL.depth),
+    part(near, -half, -0.5, 12.5, -HALL.depth, front),
+    part(half, far, -0.5, 12.5, -HALL.corner, front),
+    part(end, far, -0.5, 12.5, -HALL.depth, -HALL.corner),
+    // Above the door, and the floor with its step.
+    part(-half, half, raise + DOOR_HEIGHT, 12.5, -HALL.depth, front),
+    part(half, end, raise + HALL.height, 12.5, -HALL.depth, -HALL.corner),
+    part(-half, half, -0.5, raise, -HALL.depth, STEP),
+    part(half, end, -0.5, raise, -HALL.depth, -HALL.corner),
+  ];
+}
+
+/** Height of the doors that open, and how far their step reaches out. */
+export const DOOR_HEIGHT = 2.12;
+const STEP = 0.28;
+
+/** Fills the way through a door as long as it is shut. */
+export function doorCollider(lot: Lot): ColliderDesc {
+  const { doorX } = anchorsOf(lot.spec), half = DOOR_WIDTH[lot.spec.base]! / 2;
+  // Deep, so that it counts as part of the house and not as something standing in the snow.
+  return block(lot, doorX - half, doorX + half, -0.5, raiseOf(lot.spec) + DOOR_HEIGHT, -HALL.corner - 0.3, 0.34);
+}
+
+const halls = LOTS.filter((lot) => lot.spec.opens).map((lot) => ({
+  lot, c: Math.cos(lot.ry), s: Math.sin(lot.ry), doorX: anchorsOf(lot.spec).doorX, side: hallSide(anchorsOf(lot.spec).doorX), half: DOOR_WIDTH[lot.spec.base]! / 2, raise: raiseOf(lot.spec),
+}));
+
+/** Height of the floor behind a door that opens, with its step as a short ramp; `ground` everywhere else. */
+export function hallFloor(x: number, z: number, ground: number): number {
+  for (let i = 0; i < halls.length; i++) {
+    const { lot, c, s, doorX, side, half, raise } = halls[i], dx = x - lot.x, dz = z - lot.z;
+    if (dx * dx + dz * dz > 40) continue;
+    const u = (dx * c - dz * s - doorX) * side, v = dx * s + dz * c;
+    if (v > STEP + 0.14 || v < -HALL.depth || u < -half - 0.1 || u > (v < -HALL.corner ? half + HALL.length : half + 0.1)) continue;
+    return ground + (raise - ground) * Math.min(1, (STEP + 0.14 - v) / 0.28);
+  }
+  return ground;
+}
+
+/** Whether a point is on the boards of a hallway. */
+export const inHall = (x: number, z: number) => hallFloor(x, z, -9) > 0.05;

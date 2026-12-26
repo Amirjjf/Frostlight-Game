@@ -10,7 +10,10 @@ import {
   TorusGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary, WorldBuild } from '../../contracts';
+import { TRIMMED_FIR } from '../../world/layout';
+import { firTips } from '../../world/parts/fir';
 import { BAUBLES, type Board, LOAVES, PATH_STEPS } from '../board';
 import type { Folk } from '../folk';
 import { BAUBLE_BOX, BREAD_STAND, FIR, HEAP, PATH, SNOWMAN, WALL_TURN, WALLS } from '../places';
@@ -47,7 +50,12 @@ function softDot(): DataTexture {
 
 /** A snow lump, patted rather than round. */
 function lump(shape: Shape, radius: number, x: number, y: number, z: number, squash = 0.85, seed = 0): void {
-  const geometry = new IcosahedronGeometry(radius, 2);
+  // Joined corners, or every little face would get its own shade.
+  const raw = new IcosahedronGeometry(radius, 2);
+  raw.deleteAttribute('uv');
+  raw.deleteAttribute('normal');
+  const geometry = mergeVertices(raw);
+  raw.dispose();
   const position = geometry.getAttribute('position') as BufferAttribute;
   for (let i = 0; i < position.count; i++) {
     const px = position.getX(i) / radius, py = position.getY(i) / radius, pz = position.getZ(i) / radius;
@@ -137,30 +145,16 @@ export function createScenery(
 
   // ---------------------------------------------------------------- the fir
   const tree = stand(FIR.x, FIR.z);
-  const TIERS = [[0.82, 0.86, 0.74], [0.66, 0.76, 1.2], [0.5, 0.68, 1.63], [0.32, 0.6, 2.04]] as const;
-  model((s) => {
-    s.add(new CylinderGeometry(0.28, 0.23, 0.36, 14), '#6b4128', { at: [0, 0.18, 0] });
-    for (const y of [0.08, 0.3]) s.add(new TorusGeometry(0.27, 0.018, 6, 24), '#d9a24a', { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] });
-    s.add(new CylinderGeometry(0.09, 0.11, 0.4, 8), '#4a2f22', { at: [0, 0.45, 0] });
-    TIERS.forEach(([radius, height, y], tier) => {
-      const cone = new ConeGeometry(radius, height, 36, 5, true);
-      const position = cone.getAttribute('position') as BufferAttribute;
-      for (let i = 0; i < position.count; i++) {
-        const x = position.getX(i), z = position.getZ(i), h = position.getY(i) / height;
-        // Ragged boughs: tips stick out and droop.
-        const tip = Math.sin(Math.atan2(z, x) * 9 + tier * 2);
-        const spread = 1 + 0.13 * tip * (0.5 - h);
-        position.setXYZ(i, x * spread, position.getY(i) - (h < -0.4 ? 0.05 * tip : 0), z * spread);
-      }
-      cone.computeVertexNormals();
-      s.add(cone, tier % 2 ? '#276447' : '#1f5b43', { at: [0, y, 0] });
-      for (let k = 0; k < 9; k++) {
-        const a = (k / 9) * Math.PI * 2 + tier;
-        lump(s, radius * 0.16, Math.cos(a) * radius * 0.62, y - height * 0.12, Math.sin(a) * radius * 0.62, 0.4, k + tier);
-      }
-    });
-    lump(s, 0.1, 0, 2.3, 0, 0.8, 3);
-  }, paint, tree, true);
+  // The fir itself belongs to the street (`TRIMMED_FIR`). Here are only the things that get hung on it.
+  const { tub, height: tall, turn } = TRIMMED_FIR, foot = 0.24 * tub;
+  const hooks = firTips()
+    .map(([x, y, z]) => new Vector3(x * Math.cos(turn) + z * Math.sin(turn), y, z * Math.cos(turn) - x * Math.sin(turn)).multiplyScalar(tall))
+    // Within reach, on the ends that stand out, and on the sides that the street sees.
+    .filter((p) => p.y > 0.3 && p.y < 1.75 && p.x > -0.12 && Math.hypot(p.x, p.z) > (1 - p.y / tall) * 0.26 * tall);
+  // The first one hangs where the helper stands, every other as far as possible from those before.
+  const chosen = [hooks.reduce((a, c) => (Math.hypot(c.x - 0.6, c.y - 1, c.z) < Math.hypot(a.x - 0.6, a.y - 1, a.z) ? c : a))];
+  const gap = (p: Vector3) => Math.min(...chosen.map((q) => p.distanceTo(q)));
+  while (chosen.length < BAUBLES) chosen.push(hooks.reduce((a, c) => (gap(c) > gap(a) ? c : a)));
 
   const baubleShape = createShape();
   bauble(baubleShape, '#ffffff', 0, 0, 0, 0.075);
@@ -168,13 +162,8 @@ export function createScenery(
   const matrix = new Matrix4();
   const tint = new Color();
   for (let i = 0; i < BAUBLES; i++) {
-    const tier = i % 3;
-    const [radius, height, y] = TIERS[tier]!;
-    // All round the side that faces the street and the hanger.
-    const a = Math.PI * 0.5 + ((((i * 5) % BAUBLES) / BAUBLES) - 0.42) * 3.9;
-    const drop = 0.22 + 0.1 * ((i * 7) % 3);
-    const reachOut = radius * (1 - drop) + 0.07;
-    matrix.makeTranslation(Math.cos(a) * reachOut, y - height / 2 + height * drop - 0.02, Math.sin(a) * reachOut);
+    const { x, y, z } = chosen[i]!;
+    matrix.makeTranslation(x, foot + y - 0.085, z);
     baubles.setMatrixAt(i, matrix);
     baubles.setColorAt(i, tint.set(BAUBLE_TINTS[i % BAUBLE_TINTS.length]!));
   }
@@ -191,7 +180,7 @@ export function createScenery(
       s.add(new ConeGeometry(0.04, 0.13, 6), '#ffffff', { at: [Math.sin(a) * 0.1, Math.cos(a) * 0.1, 0], turn: [0, 0, -a] });
     }
   }, flame, tree);
-  star.position.y = 2.47;
+  star.position.y = foot + tall + 0.05;
   star.receiveShadow = false;
 
   const box = stand(BAUBLE_BOX.x, BAUBLE_BOX.z);

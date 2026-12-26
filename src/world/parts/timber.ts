@@ -8,7 +8,7 @@ export type TimberPattern = 'cross' | 'diagonal' | 'man' | 'grid' | 'lattice';
 const PROUD = 0.035;
 
 /** Hewn beam lying on a wall in the XY plane. */
-export function stud(b: Builder, dice: Dice, x0: number, y0: number, x1: number, y1: number, width: number, color: string = TIMBER.dark, bend = 0): void {
+export function stud(b: Builder, dice: Dice, x0: number, y0: number, x1: number, y1: number, width: number, color: string = TIMBER.dark, bend = 0, sunk = true): void {
   const length = Math.hypot(x1 - x0, y1 - y0);
   const w = width * dice.range(0.9, 1.12);
   const z = PROUD - dice.range(0, 0.012);
@@ -22,6 +22,7 @@ export function stud(b: Builder, dice: Dice, x0: number, y0: number, x1: number,
     // `up` lies in the wall so that the bow stays flat on it.
     up: Math.abs(x1 - x0) > Math.abs(y1 - y0) ? [0, 1, 0] : [1, 0, 0],
     grain: dice.range(0, 20),
+    sunk,
   });
 }
 

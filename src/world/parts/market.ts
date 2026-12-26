@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../contracts';
-import { FAR, NEAR } from '../kit/builder';
+import { CLOSE, FAR, NEAR } from '../kit/builder';
 import { ball, bar, beam, box, curve, extrude, hang, lathe, tube, type Point2 } from '../kit/shapes';
 import { snowDome, snowMound, snowPad } from '../kit/snow';
 import { Wash } from '../kit/wash';
@@ -152,7 +152,7 @@ export function stall(site: Site, kind: StallGoods): void {
   }
   site.spill(0, 1.4, D / 2 + 1.7, [W / 2 - 0.1, D / 2 + 0.6], { intensity: 10, range: 7, alwaysOn: true });
 
-  b.only(NEAR, () => wares(site, kind));
+  b.only(CLOSE, () => wares(site, kind));
   // From outside the square the goods are a few pixels in their colours.
   b.only(FAR, () => {
     const tones = SHADES[kind];

@@ -1,10 +1,11 @@
 import type { Vec3 } from '../../contracts';
-import { NEAR, type Builder } from '../kit/builder';
+import { CLOSE, FAR, linearRgb, MID, NEAR, type Builder } from '../kit/builder';
 import { clamp, fbm2, lerp, noise2, smoothstep, steps } from '../kit/math';
 import { ball, beam, box, extrude, lathe, pad, surface, type Point2 } from '../kit/shapes';
 import { SNOW, snowDome, snowPad, type SnowLine } from '../kit/snow';
 import { ROOF, STONE, WOOD } from '../palette';
 import type { Site } from '../site';
+import { ROW_LAMPS } from '../street';
 import { windowUnit } from './openings';
 
 /**
@@ -127,20 +128,37 @@ export class RoofShape {
   }
 }
 
-/** How far the snow has slid at a place along the eaves: 0 is still in place. Whole tongues come down at once. */
-const slide = (z: number, side: number, seed: number, slope: number) => {
-  const n = noise2(z * 0.42 + seed * 5.1, side * 9 + seed, 21);
-  return smoothstep(0.53, 0.72, n) * slope * (0.14 + 0.26 * noise2(z * 0.5, side + seed * 2.3, 23)) + (fbm2(z * 1.3, side * 4 + seed, 22) - 0.3) * 0.2;
+/**
+ * How far the snow has slid at a place along the eaves: 0 is still in place. Whole bays come down at once and leave
+ * tongues between them, some of them half gone as well.
+ */
+const bayAt = (z: number, side: number, seed: number) => noise2(z * 0.46 + seed * 5.1, side * 9 + seed, 21);
+const slide = (z: number, side: number, seed: number, slope: number, bias: number) => {
+  const bay = bayAt(z, side, seed) + bias, tongue = noise2(z * 0.95 + seed * 1.7, side * 6 + seed, 27);
+  return smoothstep(0.41, 0.53, bay) * slope * (0.17 + 0.32 * noise2(z * 0.55, side + seed * 2.3, 23)) * (0.55 + 0.75 * smoothstep(0.3, 0.6, tongue)) + (fbm2(z * 1.3, side * 4 + seed, 22) - 0.3) * 0.24;
 };
+
+/** Direction to the moon, as in the light of the renderer. It stands high in the north-west. */
+export const MOON: Vec3 = [-0.379, 0.5454, -0.7471];
+
+/** Snow in the open light of the moon, and on the lee side, where only the sky reaches it. */
+const MOONLIT = [1.26, 1.21, 1.08] as const, LEE = [0.47, 0.65, 1.06] as const;
+
+/** Reach of the lamplight that falls on the eaves above, and how much it adds to each colour. */
+const LAMP_REACH = 8, LAMP_TOP = 3.3, LAMP_WARM = [3.6, 1.6, 0.2] as const;
 
 /** Where snow lies on a roof and how thick, as a share of the full blanket. */
 class Cover {
   readonly skylights: Skylight[] = [];
   /** Bare places where the snow has melted below a warm chimney. Radii down and along the slope. */
   private readonly patches: { side: number; d: number; z: number; rd: number; rz: number }[] = [];
+  /** Added to the noise of the left and of the right slope, so that the snow has come down somewhere on each of them. */
+  private readonly bias: readonly [number, number];
   constructor(private readonly shape: RoofShape) {
     const { spec, slope, zFront, zBack } = shape;
     const { seed, obstacles = [] } = spec;
+    const lack = (side: number) => Math.max(0, 0.54 - Math.max(...steps(zBack + 0.8, zFront - 0.8, 0.4).map((z) => bayAt(z, side, seed))));
+    this.bias = [lack(-1), lack(1)];
     for (let i = 0; i < 14 && this.skylights.length < (spec.skylights ?? 0); i++) {
       const side = noise2(i * 3.7, seed, 24) < 0.5 ? -1 : 1;
       const d = slope * (0.36 + 0.2 * noise2(i * 5.1, seed, 25)), z = lerp(zBack + 1.3, zFront - 1.5, noise2(i * 7.3, seed, 26));
@@ -160,7 +178,7 @@ class Cover {
   /** Lower edge of the blanket, measured from the ridge. */
   edge(z: number, side: number): number {
     const { slope, snowEdge, spec } = this.shape;
-    return Math.min(snowEdge, slope) - clamp(slide(z, side, spec.seed, slope), -0.06, slope * 0.42);
+    return Math.min(snowEdge, slope) - clamp(slide(z, side, spec.seed, slope, this.bias[side < 0 ? 0 : 1]), -0.06, slope * 0.5);
   }
 
   /** 0 on bare tiles, 1 under a full layer. */
@@ -234,7 +252,7 @@ export function roof(site: Site, shape: RoofShape): void {
       }
     }
   }
-  if (detail >= 0.9) b.only(NEAR, () => looseTiles(site, shape, cover));
+  if (detail >= 0.9) looseTiles(site, shape, cover);
   for (const s of cover.skylights) skylight(site, shape, s);
 
   // Underside, visible below the overhang.
@@ -263,7 +281,7 @@ export function roof(site: Site, shape: RoofShape): void {
         b.use('paint', spec.trim);
         beam(b, p, q, 0.07, 0.22, { bevel: 0.015 });
       }
-      if (spec.scallops && fine && z === zFront) b.only(NEAR, () => scallops(b, shape, side, z));
+      if (spec.scallops && fine && z === zFront) scallops(b, shape, side, z);
     }
     if (spec.kind === 'halfHip') {
       const y = shape.height(0, z);
@@ -323,15 +341,19 @@ function looseTiles(site: Site, shape: RoofShape, cover: Cover): void {
         const o = shape.on(side, d, z, 0.075), up = shape.on(side, d - 0.36 * size, z, 0.035);
         const lift = shape.on(side, d, z, 1.075);
         const n: Vec3 = [lift[0] - o[0], lift[1] - o[1], 0];
-        b.use('roofTile', spec.color, dice.range(0.78, 1.22));
+        b.use('roofTile', spec.color, dice.range(1.05, 1.75));
         const w = wide * 0.47;
         const ex = up[0] - o[0], ey = up[1] - o[1];
         // Rounded lower edge: five points, then the hidden upper edge.
         const outlinePoints: Point2[] = [[-w, 0.24], [-w * 0.72, 0.07], [0, 0], [w * 0.72, 0.07], [w, 0.24], [w, 1], [-w, 1]];
         const top = outlinePoints.map(([dz, t]) => b.v(o[0] + ex * t, o[1] + ey * t, z + dz * -side, n[0], n[1], n[2], dz, t * 0.36 * size));
-        for (let i = 1; i < 6; i++) b.tri(top[0], top[i], top[i + 1]);
+        b.only(NEAR, () => { for (let i = 1; i < 6; i++) b.tri(top[0], top[i], top[i + 1]); });
+        // Two triangles keep the colour of a tile from afar, three also its round edge.
+        b.only(MID, () => { b.tri(top[0], top[2], top[4]); b.quad(top[0], top[4], top[5], top[6]); });
+        b.only(FAR, () => b.quad(top[1], top[3], top[5], top[6]));
         const lip = outlinePoints.slice(0, 5).map(([dz, t]) => b.v(o[0] + ex * t - n[0] * 0.035, o[1] + ey * t - n[1] * 0.035, z + dz * -side, -ex, -ey, 0, dz, 0, 0.6));
-        for (let i = 0; i < 4; i++) b.quad(lip[i], lip[i + 1], top[i + 1], top[i]);
+        b.only(NEAR, () => { for (let i = 0; i < 4; i++) b.quad(lip[i], lip[i + 1], top[i + 1], top[i]); });
+        b.only(MID, () => { for (let i = 0; i < 4; i += 2) b.quad(lip[i], lip[i + 2], top[i + 2], top[i]); });
       }
     }
   }
@@ -353,7 +375,7 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
   const { spec, zFront, zBack } = shape;
   const S = shape.snowEdge;
   const { detail, seed } = spec;
-  const step = detail >= 1 ? 0.27 : detail >= 0.9 ? 0.36 : detail > 0 ? 0.6 : 1.4;
+  const step = detail >= 1 ? 0.27 : detail >= 0.9 ? 0.36 : detail > 0 ? 0.6 : 1.15;
   // Half of the grid lines from the ridge down, mirrored for the other slope. The ridge itself must stay
   // on an even line, because the distant version keeps every second one and would otherwise cut it off.
   const edge = detail >= 0.9 ? lip : plainLip;
@@ -365,8 +387,25 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
   const half = (front - back) / 2;
   const out1 = edge(half, 0.13, 0.27);
   const zs = [...out1.map(({ p, k }) => ({ p: mid - p, k })).reverse(), ...steps(-half + 0.42, half - 0.42, step * 1.15).map((p) => ({ p: mid + p, k: 1 })), ...out1.map(({ p, k }) => ({ p: mid + p, k }))];
-  // Around chimneys, dormers and roof windows the distant version keeps every line, or the drifts would change shape.
-  const marks = [...(spec.obstacles ?? []).map((o) => ({ p: Math.sign(o.x) * shape.down(o.x), z: o.z, r: o.r + 0.25 })), ...cover.skylights.map((s) => ({ p: s.side * s.d, z: s.z, r: 0.8 }))];
+  // The moon as seen from here. The sheltered side of the ridge carries the cornice.
+  const axes = b.toMatrix({}).elements, moon = [0, 4, 8].map((k) => axes[k] * MOON[0] + axes[k + 1] * MOON[1] + axes[k + 2] * MOON[2]);
+  const [wx, , wz] = b.toWorld(0, 0, mid), lee = -Math.sign(moon[0]) * Math.min(1, Math.abs(moon[0]) * 2);
+  const lamps = ROW_LAMPS.filter((l) => Math.hypot(l.x - wx, l.z - wz) < LAMP_REACH + 14);
+  const white = linearRgb(SNOW), relief = new Float32Array(ps.length * zs.length);
+  const tone = (i: number, j: number, at: Vec3, n: Vec3) => {
+    // Crests catch the light and hollows keep the blue of the sky, on both sides of the ridge.
+    const lit = smoothstep(-0.62, 0.72, n[0] * moon[0] + n[1] * moon[1] + n[2] * moon[2]), up = 1 + 0.95 * clamp(relief[j * ps.length + i], -0.55, 0.45);
+    // Lamplight comes from below and only catches the rims: the eaves and the front of the roof.
+    const row = zs[zs.length - 1 - j].p, rim = Math.max(smoothstep(0.5, 1, Math.abs(ps[i].p) / S), smoothstep(1.3, 0, front - row) * 0.8);
+    let warm = 0;
+    if (rim && lamps.length) {
+      const [x, y, z] = b.toWorld(...at);
+      for (const l of lamps) warm = Math.max(warm, 1 - ((l.x - x) ** 2 + (LAMP_TOP - y) ** 2 + (l.z - z) ** 2) / LAMP_REACH ** 2);
+      warm *= warm * rim;
+    }
+    const [r, g, bl] = [0, 1, 2].map((c) => white[c] * (lerp(LEE[c], MOONLIT[c], lit) * up + warm * LAMP_WARM[c]));
+    b.rgb(r, g, bl);
+  };
   b.use('snow', SNOW);
   surface(b, ps.length, zs.length, (i, j, out) => {
     const row = zs[zs.length - 1 - j], col = ps[i];
@@ -376,11 +415,13 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
     // Thin where the wind scours the upper slope, thick where it settles, with slow folds from creeping.
     const slow = fbm2(row.p * 0.4 + seed, col.p * 0.4, 31) - 0.42, small = noise2(row.p * 1.3 + seed, col.p * 1.1, 33) - 0.5;
     // The layer creeps downhill in rolls: each swells slowly and breaks off in a round step.
-    const phase = d * 0.36 + noise2(row.p * 0.38, side * 5 + seed, 32) * 2, u = phase - Math.floor(phase);
+    const phase = d * 0.47 + noise2(row.p * 0.38, side * 5 + seed, 32) * 2, u = phase - Math.floor(phase);
     const roll = (u < 0.74 ? smoothstep(0, 0.74, u) : smoothstep(1, 0.74, u)) - 0.5;
     const strength = smoothstep(0.35, 0.6, noise2(row.p * 0.3 + seed * 2.1, d * 0.3 + side * 7, 42));
     // On the ridge both slopes have to agree, so the rolls start a little below it.
-    const settle = 0.8 + 0.45 * (d / S) + 1.2 * slow + 0.35 * small + roll * (0.1 + 0.3 * strength) * smoothstep(0, 0.8, d);
+    const fold = roll * (0.34 + 0.72 * strength) * smoothstep(0, 0.8, d);
+    const settle = 0.8 + 0.45 * (d / S) + 1.3 * slow + 0.4 * small + fold;
+    relief[j * ps.length + i] = k > 0.9 ? fold * 0.9 + slow * 1.1 + small * 0.35 : 0;
     const share = k > 0.9 ? cover.at(side, d, row.p) : 1;
     const x = side * d * 0.7;
     let lift = thickness * k * Math.max(0.45, settle) + (k > 0.9 ? cover.drift(shape.on(side, d, row.p)[0], row.p) : 0);
@@ -389,11 +430,13 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
     const p = shape.on(side, d, row.p, lift);
     // Both slopes meet in a soft crest instead of a crease.
     const near = Math.max(0, 1 - d / 0.7) * share;
-    out[0] = lerp(p[0], x, near * 0.45);
-    out[1] = p[1] + near * near * (lift * 0.75 - 0.02);
+    // The wind builds a drift along the ridge that leans over to the lee side, high in some places and low in others.
+    const crest = Math.max(0, 1 - d / 1.15) ** 2 * share * thickness * Math.min(1, row.k) * (0.2 + 1.5 * smoothstep(0.32, 0.72, noise2(row.p * 0.42 + seed * 1.9, 5, 35)));
+    out[0] = lerp(p[0], x, near * 0.45) + crest * lee * 0.7;
+    out[1] = p[1] + near * near * (lift * 0.75 - 0.02) + crest * 0.8;
     // The lip over the gable wanders in and out.
     out[2] = p[2] + (row.k < 0.99 ? Math.sign(row.p - mid) * (noise2(d * 0.9 + seed, row.p > mid ? 3 : 8, 34) - 0.4) * 0.14 : 0);
-  }, { coarse: detail >= 0.9 && [(i) => marks.some((m) => Math.abs(ps[i].p - m.p) < m.r), (j) => marks.some((m) => Math.abs(zs[zs.length - 1 - j].p - m.z) < m.r)] });
+  }, { coarse: detail >= 0.9, tone });
 }
 
 function scallops(b: Builder, shape: RoofShape, side: number, z: number): void {
@@ -404,7 +447,13 @@ function scallops(b: Builder, shape: RoofShape, side: number, z: number): void {
     const d = (slope * (i + 0.2)) / count;
     const p = shape.on(side, d, z, -0.18), q = shape.on(side, d + 0.02, z, -0.18);
     const tilt = Math.atan2(q[1] - p[1], (q[0] - p[0]) * side);
-    b.at({ x: p[0], y: p[1], z: z + 0.005, rz: side * tilt }, () => extrude(b, [[-0.115, 0], [-0.1, -0.07], [-0.045, -0.13], [0.045, -0.13], [0.1, -0.07], [0.115, 0]], 0.05, 0.012, false));
+    b.at({ x: p[0], y: p[1], z: z + 0.005, rz: side * tilt }, () => {
+      b.only(CLOSE, () => extrude(b, [[-0.115, 0], [-0.1, -0.07], [-0.045, -0.13], [0.045, -0.13], [0.1, -0.07], [0.115, 0]], 0.05, 0.012, false));
+      b.only(FAR, () => {
+        const v = [[-0.075, -0.13], [0.075, -0.13], [0.115, 0], [-0.115, 0]].map(([x, y]) => b.v(x, y, 0.025, 0, 0, 1, x, y));
+        b.quad(v[0], v[1], v[2], v[3]);
+      });
+    });
   }
 }
 
