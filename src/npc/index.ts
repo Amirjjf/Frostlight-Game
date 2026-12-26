@@ -12,6 +12,7 @@ import { createConversations } from './conversations';
 import { mingle } from './crowd';
 import { type Detail, inSight, simplify } from './detail';
 import { dialogue } from './dialogue';
+import { createDoorsteps, THANKS } from './doorsteps';
 import { Folk, NOTICE_RANGE, type PipState, type Surroundings } from './folk';
 import { homecoming } from './homecoming';
 import { hut } from './neighbours';
@@ -19,6 +20,7 @@ import { SNOWPAL, SOLIDS } from './places';
 import { type Arms, findArms } from './pose';
 import { createBubbles } from './props/bubbles';
 import { createItems, type Held } from './props/items';
+import { createLaneProps, LANE_FIR, laneSolids } from './props/lane';
 import { createScenery } from './props/scenery';
 import { createPrimer, shapesIn } from './props/warm';
 import { roster, type Whereabouts } from './roster';
@@ -126,14 +128,18 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   const snowpalY = world.groundHeight(SNOWPAL.x, SNOWPAL.z);
   snowpal.root.position.set(SNOWPAL.x, snowpalY, SNOWPAL.z);
   scene.add(snowpal.root);
-  // What stands among the errands is solid to Pip too.
-  const removeSolid = context.physics.addColliders(SOLIDS);
+  // What stands among the errands, and in the lane's garden, is solid to Pip too.
+  const solids = [...SOLIDS, ...laneSolids(world.groundHeight)];
+  const removeSolid = context.physics.addColliders(solids);
+  // Only west of the square does the ground rise.
+  const floor = (x: number, z: number) => (x < -37 ? world.groundHeight(x, z) : 0);
   const doors = shared ?? createDoors(world.doors, context.physics);
   const leaves = new Map<ColliderDesc, () => boolean>();
   for (const [name, door] of world.doors ?? []) leaves.set(door.leaf, () => doors.amount(name) > 0);
-  const obstacles = createObstacles([...world.colliders, ...SOLIDS], leaves);
+  const obstacles = createObstacles([...world.colliders, ...solids], leaves, floor);
   const board = createBoard();
   const items = createItems(materials);
+  const laneProps = createLaneProps(materials, world.groundHeight);
 
   const conversations = createConversations(events, dialogue, () => gameStore.getState().save);
   const chance = context.random('npc:mingle');
@@ -162,6 +168,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     body.setMotion(brain.motion);
     const detail = simplify(body.root);
     const arms = findArms(body.root);
+    if (arms && member.satchel) laneProps.satchel(arms.chest);
     const carried = new Set(member.routine.flatMap((task): Item[] => (task.hold ? [task.hold] : [])));
     const held = arms && carried.size ? items.give(arms, carried) : null;
     roots.add(body.root);
@@ -195,10 +202,12 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   });
   const bubbles = createBubbles(
     folk.map((person) => person.member.greeting).filter((name): name is string => !!name),
-    folk.flatMap(({ member }) => [...member.routine.map((task) => task.say), member.comesIn].filter((say): say is string => !!say)),
+    [...folk.flatMap(({ member }) => [...member.routine.map((task) => task.say), member.comesIn].filter((say): say is string => !!say)), ...THANKS],
   );
-  scene.add(scenery.root, bubbles.root);
-  roots.add(scenery.root).add(bubbles.root);
+  const doorsteps = createDoorsteps(materials, scene, world.groundHeight, laneProps, bubbles);
+  const towing = folk.find((person) => person.member.trails);
+  scene.add(scenery.root, laneProps.root, bubbles.root);
+  roots.add(scenery.root).add(laneProps.root).add(bubbles.root);
   // Everything that will ever be drawn is loaded now, the people who are indoors or still to come included.
   const shapes = new Set<BufferGeometry>();
   for (const person of folk) {
@@ -206,6 +215,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     for (const shape of person.detail.shapes) shapes.add(shape);
   }
   shapesIn(scenery.root, shapes);
+  shapesIn(laneProps.root, shapes);
+  for (const shape of doorsteps.shapes) shapes.add(shape);
   const primer = createPrimer(shapes, bubbles.cards);
   scene.add(primer.root);
   const sledger = byId.get('hazel');
@@ -217,7 +228,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const along = alongDoor(door, pip.x, pip.z);
     return along < BEFORE_THE_DOOR && along > -door.depth - 0.3 && Math.abs(acrossDoor(door, pip.x, pip.z)) < IN_THE_WAY;
   };
-  const around: Surroundings = { pip, folk: brains, obstacles, ready: (door) => doors.amount(door) > 0.95 && !pipInDoorway(door) };
+  const around: Surroundings = { pip, folk: brains, obstacles, floor, ready: (door) => doors.amount(door) > 0.95 && !pipInDoorway(door) };
   const forward = new Vector3();
 
   /** Keeps open the door the present step needs, and lets go of any other. */
@@ -540,7 +551,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const { host } = inside;
     inside = null;
     for (const person of folk) person.body.root.visible = true;
-    snowpal.root.visible = scenery.root.visible = true;
+    for (const root of doorsteps.roots) root.visible = true;
+    snowpal.root.visible = scenery.root.visible = laneProps.root.visible = true;
     bubbles.clear();
     if (host) {
       const { person, outdoors, wasOut } = host;
@@ -643,7 +655,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       const person = folk.find((each) => each.member.id === room.host.npc);
       inside = { around: { pip, folk: [], obstacles: createObstacles(room.colliders) }, host: null };
       for (const each of folk) each.body.root.visible = false;
-      snowpal.root.visible = scenery.root.visible = false;
+      for (const root of doorsteps.roots) root.visible = false;
+      snowpal.root.visible = scenery.root.visible = laneProps.root.visible = false;
       bubbles.clear();
       if (person) inside.host = welcome(person, room);
     },
@@ -740,6 +753,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         stand.visible = inPicture(x, z, camera.position) && inSight(x, z, camera.position);
       }
       snowpal.root.visible = inPicture(SNOWPAL.x, SNOWPAL.z, camera.position) && inSight(SNOWPAL.x, SNOWPAL.z, camera.position);
+      laneProps.root.visible = inPicture(LANE_FIR.x, LANE_FIR.z, camera.position) && inSight(LANE_FIR.x, LANE_FIR.z, camera.position);
+      if (towing?.present) laneProps.trail(towing.brain, towing.arms?.right.hand ?? null);
+      doorsteps.update(dt, time, pip);
       bubbles.update(dt);
     },
 
@@ -757,7 +773,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         person.detail.dispose();
         person.body.dispose();
       }
+      doorsteps.dispose();
       items.dispose();
+      laneProps.dispose();
       scenery.dispose();
       bubbles.dispose();
       snowpal.dispose();
