@@ -45,7 +45,7 @@ export function braidedRug(b: Builder, dice: Dice, radius: number): void {
 }
 
 /** Stuffed form with full sides and round edges, as cushions and padded furniture have. */
-function stuffed(b: Builder, w: number, h: number, d: number, full = 0.42, seam = 0): void {
+export function stuffed(b: Builder, w: number, h: number, d: number, full = 0.42, seam = 0): void {
   const columns = 33, rows = 17, p = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** e;
   surface(b, columns, rows, (i, j, out) => {
     const a = (-i / (columns - 1)) * Math.PI * 2, e = -Math.PI / 2 + (j / (rows - 1)) * Math.PI, c = p(Math.cos(e), full);
@@ -55,9 +55,9 @@ function stuffed(b: Builder, w: number, h: number, d: number, full = 0.42, seam 
   }, { wrap: true, shade: (_, j) => 0.86 + 0.14 * Math.sin((j / (rows - 1)) * Math.PI) - (seam && j === rows >> 1 ? seam : 0) });
 }
 
-/** Wing chair in green velvet with a knitted blanket over its arm. Origin on the floor, facing +Z. */
-export function armchair(r: Room): void {
-  const { b, dice } = r, cloth = '#35694f';
+/** Wing chair in velvet with a knitted blanket over its arm. Origin on the floor, facing +Z. */
+export function armchair(r: Room, cloth = '#35694f', cushion: string = RUBY): void {
+  const { b, dice } = r;
   b.use('timber', '#7a4c2a');
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.at({ x: sx * 0.31, z: sz * 0.28, rz: sx * 0.12, rx: -sz * 0.12 }, () => lathe(b, [[0.018, 0], [0.028, 0.03], [0.022, 0.07], [0.036, 0.14], [0.03, 0.2]], { segments: 14, crease: 9 }));
   b.use('felt', cloth);
@@ -84,7 +84,7 @@ export function armchair(r: Room): void {
   b.use('felt', cloth, 1.16);
   b.at({ y: 0.435, z: 0.06 }, () => stuffed(b, 0.6, 0.17, 0.66, 0.38, 0.2));
   // Ruby cushion, turned on its corner.
-  b.at({ x: 0.1, y: 0.7, z: -0.09, rx: -0.32, rz: 0.5 }, () => { b.use('knit', RUBY); stuffed(b, 0.37, 0.37, 0.15, 0.62); });
+  b.at({ x: 0.1, y: 0.7, z: -0.09, rx: -0.32, rz: 0.5 }, () => { b.use('knit', cushion); stuffed(b, 0.37, 0.37, 0.15, 0.62); });
   blanket(b, dice);
 }
 

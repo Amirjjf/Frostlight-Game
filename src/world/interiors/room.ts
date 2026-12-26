@@ -39,6 +39,8 @@ export class Room {
   readonly hearth: Flame[] = [];
   /** For a crowded room: brass lines and ribbons throw no shade, and small things share theirs more widely. */
   crowded = false;
+  /** In a crowded room, how many cells per metre small things use to share their shade; fewer is quicker. */
+  grain = 13;
   private readonly stock = new Map<string, Stock>();
   private readonly clock = { time: { value: 0 } };
 
@@ -49,8 +51,8 @@ export class Room {
   }
 
   // The room root supplies the final translation into the city.
-  spark(x: number, y: number, z: number, tint: string, radius: number): void {
-    this.sparks.add(this.b.toWorld(x, y, z), tint, radius);
+  spark(x: number, y: number, z: number, tint: string, radius: number, { gain }: { gain?: number } = {}): void {
+    this.sparks.add(this.b.toWorld(x, y, z), tint, radius, { gain });
   }
 
   /** Runs `draw` in a child coordinate system of every builder at once. */
@@ -120,7 +122,7 @@ export class Room {
   /** Makes the meshes. `shine` and `clock` are for parts that move by themselves. */
   finish(materials: MaterialLibrary): { root: Group; tick(time: number): void; shine: Material; clock: RoomClock } {
     const { shell, b, lit, embers, glass, panes, clock, half, height } = this;
-    const bake = new RoomBake([-half[0], 0, -half[1]], [half[0], height, half[1]], this.crowded ? 13 : undefined);
+    const bake = new RoomBake([-half[0], 0, -half[1]], [half[0], height, half[1]], this.crowded ? this.grain : undefined);
     for (const builder of [shell, b]) for (const [key, buffer] of builder.buffers) if (!this.crowded || (key !== 'glass' && key !== 'cloth')) bake.add(buffer);
     // Only the lamps that carry the room leave shadows worth having.
     const main = [...this.lamps].sort((p, q) => q.intensity - p.intensity).slice(0, 3);

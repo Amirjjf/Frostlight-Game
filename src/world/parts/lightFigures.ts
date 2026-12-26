@@ -1,8 +1,7 @@
 import type { Vec3 } from '../../contracts';
-import { LightWork, type Tint } from '../kit/lightwork';
+import { LightWork, type LightSite, type Tint } from '../kit/lightwork';
 import { arc, curve, type Point2 } from '../kit/shapes';
 import { PAINT, SPARK } from '../palette';
-import type { Site } from '../site';
 import { bow } from './greenery';
 
 /**
@@ -25,7 +24,7 @@ interface DeerStyle {
 }
 
 /** Reindeer, 1.1 m at the shoulder and 2.3 m with its antlers. */
-export function reindeer(site: Site, pose: DeerPose, { body = SPARK.white, nose = false, young = false }: DeerStyle = {}): void {
+export function reindeer(site: LightSite, pose: DeerPose, { body = SPARK.white, nose = false, young = false }: DeerStyle = {}): void {
   const w = new LightWork(site, 0.021), { b } = site;
   const leap = pose === 'leap';
   const trunk = () => {
@@ -80,12 +79,12 @@ export function reindeer(site: Site, pose: DeerPose, { body = SPARK.white, nose 
 }
 
 /** Iron stand that carries a leaping figure. */
-export const stand = (site: Site, x: number, y: number, height: number): void => {
+export const stand = (site: LightSite, x: number, y: number, height: number): void => {
   new LightWork(site).line([[x, 0, 0], [x * 0.6, height * 0.5, 0], [x, y, 0]], SPARK.warm, { every: 9, wire: 0.018, gain: 0 });
 };
 
 /** Box with a net in its own colour, a ribbon over both ways and a bow of light. */
-export function giftOfLight(site: Site, w: number, h: number, d: number, paper: string, ribbon: string): void {
+export function giftOfLight(site: LightSite, w: number, h: number, d: number, paper: string, ribbon: string): void {
   const f = new LightWork(site, 0.02), { b } = site, thick = 0.055;
   for (const [ry, wide, deep] of [[0, w, d], [Math.PI / 2, d, w], [Math.PI, w, d], [-Math.PI / 2, d, w]] as const) {
     b.at({ ry }, () => {
@@ -107,7 +106,7 @@ const SLEIGH: Point2[] = [
 ];
 
 /** Red sleigh with a golden rim, full of presents. */
-export function sleighOfLight(site: Site): void {
+export function sleighOfLight(site: LightSite): void {
   const f = new LightWork(site, 0.022), { b } = site;
   const rim = curve(flat(SLEIGH), 4, true), outline = rim.map(([x, y]) => [x, y] as const);
   for (const s of [-1, 1]) {
@@ -125,13 +124,13 @@ export function sleighOfLight(site: Site): void {
 }
 
 /** Two reins from the sleigh to the collars of a pair. */
-export function reins(site: Site, from: Vec3, to: Vec3, gap: number): void {
+export function reins(site: LightSite, from: Vec3, to: Vec3, gap: number): void {
   const f = new LightWork(site, 0.018);
   for (const s of [-1, 1]) f.line(smooth([[from[0], from[1], s * from[2]], [(from[0] + to[0]) / 2, Math.min(from[1], to[1]) - 0.06, s * (from[2] + gap) * 0.5], [to[0], to[1], s * gap]], 8), SPARK.gold, { every: 0.07, wire: 0.006 });
 }
 
 /** Snowman of three wound balls with a hat, a green scarf and a carrot of orange light, 2.3 m tall. */
-export function snowmanOfLight(site: Site, { hat = SPARK.ruby as string, scarf = SPARK.green as string } = {}): void {
+export function snowmanOfLight(site: LightSite, { hat = SPARK.ruby as string, scarf = SPARK.green as string } = {}): void {
   const f = new LightWork(site, 0.022), { b } = site;
   const ball = (y: number, r: number, from: number, to: number, skip?: (p: Vec3) => boolean) =>
     f.limb([[0, y - r * from, 0], [0, y, 0], [0, y + r * to, 0]], (t) => { const h = -from + (from + to) * t; return r * Math.sqrt(Math.max(0.01, 1 - h * h)); }, SPARK.white, { every: 0.064, pitch: 0.07, skip, wire: 0.006 });
@@ -162,7 +161,7 @@ export function snowmanOfLight(site: Site, { hat = SPARK.ruby as string, scarf =
 }
 
 /** Candy cane wound in red and white stripes, hooking towards +X. */
-export function caneOfLight(site: Site, h: number, r = h * 0.042, stripe: string = SPARK.ruby): void {
+export function caneOfLight(site: LightSite, h: number, r = h * 0.042, stripe: string = SPARK.ruby): void {
   const f = new LightWork(site, 0.022), hook = h * 0.15, y = h - hook - r;
   const path: Vec3[] = [[0, 0, 0], [0, y * 0.5, 0], ...arc(hook, y, hook, Math.PI, -0.22, 12).map(([x, py]): Vec3 => [x, py, 0])];
   const total = y + hook * (Math.PI + 0.22), band: Tint = (_, t, a) => ((((t * total) / (r * 5.2) + a / (Math.PI * 2)) % 1) + 1) % 1 < 0.5 ? stripe : SPARK.white;
@@ -170,7 +169,7 @@ export function caneOfLight(site: Site, h: number, r = h * 0.042, stripe: string
 }
 
 /** Angel in profile with raised wings and a golden trumpet, 2.1 m tall, looking towards +X. */
-export function angelOfLight(site: Site): void {
+export function angelOfLight(site: LightSite): void {
   const f = new LightWork(site, 0.021), { b } = site;
   // Gown with a golden hem and pleats that swing backwards.
   f.limb([[-0.09, 0.04, 0], [-0.03, 0.55, 0], [0.02, 1.1, 0], [0.03, 1.42, 0], [0.02, 1.53, 0]], (t) => 0.47 * (1 - t) ** 1.25 + 0.12 * Math.min(1, (1.02 - t) * 6), (_i, t) => (t < 0.06 ? SPARK.gold : SPARK.white), { every: 0.062, pitch: 0.075, oval: 0.8 });
@@ -198,7 +197,7 @@ export function angelOfLight(site: Site): void {
 }
 
 /** Five-pointed star of radius `r` around the origin, both faces folded to a ridge. */
-export function starOfLight(site: Site, r: number, tail = false): void {
+export function starOfLight(site: LightSite, r: number, tail = false): void {
   const f = new LightWork(site, 0.022);
   const point = (i: number, k = 1): Point2 => { const a = Math.PI / 2 + (i / 10) * Math.PI * 2, q = (i % 2 ? r * 0.42 : r) * k; return [Math.cos(a) * q, Math.sin(a) * q]; };
   const outline = Array.from({ length: 10 }, (_, i) => point(i));
