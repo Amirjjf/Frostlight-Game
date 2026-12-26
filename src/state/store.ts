@@ -3,7 +3,7 @@ import type { Phase, SaveData, Settings } from '../contracts';
 import type { QuestSummary } from './progress';
 import { newSave, parseSave } from './save';
 import { defaultSettings, parseSettings, readSettings, serializeSettings } from './settings';
-import { BROKEN_SAVE_KEY, type KeyValueStore, readKey, SAVE_KEY, SETTINGS_KEY, writeKey } from './storage';
+import { BROKEN_SAVE_KEY, type KeyValueStore, PLAYED_KEY, readKey, SAVE_KEY, SETTINGS_KEY, writeKey } from './storage';
 
 export interface PromptInfo {
   id: string;
@@ -37,6 +37,9 @@ export interface GameState {
   /** Looks for a save written by another tab. A running game keeps its own, but no longer stores it. */
   sync(): void;
   addSaveSource(source: SaveSource): () => void;
+  /** Counts time played. Stored with the next save, and no listener hears of it. */
+  addPlayTime(seconds: number): void;
+  playedSeconds(): number;
   updateSettings(patch: Partial<Settings>): Settings;
   setPrompt(prompt: PromptInfo | null): void;
   setQuestSummary(summary: QuestSummary | null): void;
@@ -48,9 +51,17 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
   if (stored !== null && !loaded) writeKey(storage, BROKEN_SAVE_KEY, stored);
   const sources = new Set<SaveSource>();
 
+  const readPlayed = () => {
+    const seconds = Number(readKey(storage, PLAYED_KEY));
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  };
+
   return createStore<GameState>((set, get, api) => {
     // The stored text this tab's save was read from or last written as. It serves as the revision.
     let known = stored;
+    let played = readPlayed();
+    /** The time as last written, so that nothing is stored over again. */
+    let kept = Math.round(played);
     /** True when another tab has written since, so writing now would undo its progress. */
     const behind = (current: string | null) => current !== null && current !== known;
     const running = () => get().phase !== 'loading' && get().phase !== 'menu';
@@ -78,7 +89,11 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
       }
       const next = JSON.stringify(save);
       const saveOk = next === current || writeKey(storage, SAVE_KEY, next);
-      if (saveOk) known = next;
+      if (saveOk) {
+        known = next;
+        const seconds = Math.round(played);
+        if (seconds !== kept && writeKey(storage, PLAYED_KEY, String(seconds))) kept = seconds;
+      }
       set({ save, hasSave: true, saveOk });
       return saveOk;
     };
@@ -105,6 +120,7 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
         const save = newSave();
         // The player chose to replace the journey, whichever tab wrote it last.
         known = readKey(storage, SAVE_KEY);
+        played = 0;
         set({ prompt: null, questSummary: null, movedOn: false });
         write(save);
         return save;
@@ -128,6 +144,8 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
           return;
         }
         known = current;
+        played = readPlayed();
+        kept = Math.round(played);
         set({ save: newer, hasSave: true, movedOn: true, prompt: null, questSummary: null });
       },
 
@@ -135,6 +153,12 @@ export function createGameStore(storage: KeyValueStore | null, reducedMotion = f
         sources.add(source);
         return () => void sources.delete(source);
       },
+
+      addPlayTime(seconds) {
+        played += seconds;
+      },
+
+      playedSeconds: () => played,
 
       updateSettings(patch) {
         const current = get().settings;
