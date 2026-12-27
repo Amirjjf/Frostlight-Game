@@ -135,6 +135,8 @@ export interface Surroundings {
   obstacles: Obstacles;
   /** True once the door stands open and nobody is in the way through. Left out, every door is. */
   ready?(door: string): boolean;
+  /** How high the ground lies under a point, so that eyes meet on a slope. Left out, it is level. */
+  floor?(x: number, z: number): number;
 }
 
 export const BODY_RADIUS = 0.3;
@@ -526,7 +528,7 @@ export class Folk {
     const speed = Math.hypot(this.position.x - fromX, this.position.z - fromZ) / dt;
     this.motion.speed = this.config.mount ? Math.min(this.ride.speed, speed * 2) : speed;
     this.motion.turn = wrapAngle(this.heading - fromHeading) / dt;
-    this.aim(dt, pip, pipDistance);
+    this.aim(dt, pip, pipDistance, around.floor);
   }
 
   /**
@@ -877,7 +879,7 @@ export class Folk {
     this.position.z += dz * step;
   }
 
-  private aim(dt: number, pip: PipState | null, pipDistance: number): void {
+  private aim(dt: number, pip: PipState | null, pipDistance: number, floor: Surroundings['floor']): void {
     this.glanceClock -= dt;
     if (this.glanceClock <= 0) {
       this.glance = !this.glance;
@@ -885,11 +887,12 @@ export class Folk {
     }
     const engaged = this.interrupt === 'talk' || this.interrupt === 'notice' || this.reaction !== null;
     if (pip && (engaged || (this.interrupt === 'none' && this.glance && pipDistance < GLANCE_RANGE))) {
-      this.lookAt(pip.x, PIP_HEAD, pip.z);
+      this.lookAt(pip.x, PIP_HEAD + (floor?.(pip.x, pip.z) ?? 0), pip.z);
       return;
     }
     if (this.partner) {
-      this.lookAt(this.partner.position.x, this.partner.config.height * 0.68, this.partner.position.z);
+      const { x, z } = this.partner.position;
+      this.lookAt(x, this.partner.config.height * 0.68 + (floor?.(x, z) ?? 0), z);
       return;
     }
     // None yet for somebody still on the way in.

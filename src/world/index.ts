@@ -13,23 +13,23 @@ import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOT
 import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
-import { raiseLake, requestLake } from './lake';
-import { raiseMarket, requestMarket } from './market';
-import { AfterSight, Sight, Upload } from './sight';
+import { orderAll, OuterDistricts } from './outer';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
 interface CityBuild extends WorldBuild {
   readonly rooms: RoomQueue;
+  readonly outer: OuterDistricts;
   loadRooms(register: (room: InteriorBuild) => void, prepare: (room: InteriorBuild) => Promise<void>): Promise<void>;
 }
 
-export async function buildWorld(input: WorldInput, detailBake?: DetailBake, deferRooms = false): Promise<CityBuild> {
+/** With `deferred` the rooms and the outer districts are left to `loadRooms` and `outer.run`, behind the title. */
+export async function buildWorld(input: WorldInput, detailBake?: DetailBake, deferred = false): Promise<CityBuild> {
   const { materials, lights, quality, random } = input;
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
-  const [market, lake] = await Promise.all([requestMarket(detail), requestLake(detail)]);
+  const orders = deferred ? undefined : await orderAll(detail);
   const site = (district: 'row' | 'square', chunk: string, stream: string) => new Site(assembly, data, district, chunk, new Dice(random(stream)), detail);
 
   data.colliders.push({ shape: 'box', position: [0, -0.5, -10], halfSize: [110, 0.5, 140] }, ...houseColliders(), ...borders());
@@ -95,25 +95,13 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
     colliders.push(...room.colliders);
     for (const lamp of room.lamps) lights.addLamp(lamp);
   };
-  if (!deferRooms) await rooms.run(register, false);
+  if (!deferred) await rooms.run(register, false);
 
-  // The market has been built beside all this. It is the same in every run, whoever finishes first.
-  const bake = await market(), east = raiseMarket(bake, { materials, lights });
-  colliders.push(...bake.colliders);
-  for (const spot of bake.spots) data.spots.set(spot.id, spot);
-  for (const [name, points] of bake.paths) data.paths.set(name, points);
-  for (const lamp of bake.lamps) lights.addLamp(lamp);
-  const north = await lake(), water = raiseLake(north, data, input);
-  colliders.push(...north.colliders);
-  const sight = new Sight(root, east.root, water.root);
-  root.add(water.root);
-  root.add(east.root, new Upload(east.root), new AfterSight(sight));
-  // First in line, because it decides about the others.
-  root.children.unshift(sight);
-  sight.parent = root;
+  const outer = new OuterDistricts(root, { materials, lights }, detail, { spots: data.spots, paths: data.paths, colliders });
+  if (!deferred) await outer.run({ solid: (surfaces) => void colliders.push(...surfaces) }, orders);
 
   return {
-    root, interiors, rooms, doors, rides: east.rides, spots: data.spots, paths: data.paths, views: data.views, districtAt, colliders,
+    root, interiors, rooms, outer, doors, rides: outer.rides, spots: data.spots, paths: data.paths, views: data.views, districtAt, colliders,
     loadRooms(addRoom, prepare) {
       return rooms.run((room) => { register(room); addRoom(room); }, true, prepare);
     },
@@ -121,8 +109,7 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
     groundKind: (x, z) => (roomAt(interiors, x, z, 1) || inHall(x, z) ? 'wood' : groundKind(x, z)),
     update(dt, time) {
       smoke.update(time);
-      east.update(time);
-      water.update(time);
+      outer.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);
     },
   };
@@ -184,4 +171,13 @@ function cameras(data: WorldData): void {
   view('market-carousel', [68.7, 1.75, 3.9], [75.2, 2.75, 0.3], 62);
   view('market-stalls', [51.5, 1.65, 2.9], [53.7, 1.42, 6.6], 58);
   view('market-wide', [43.2, 15.5, 1.5], [70.5, 0.4, -0.4], 60);
+  // Up the lane from the inner end of its arch, over a garden wall, on to the last bend, and all of it at once.
+  view('lane-entrance', [-41.6, 2.45, 0.35], [-66, 3.4, -0.6], 48);
+  view('lane-gardens', [-53.6, 2.75, -1.7], [-55.1, 2.4, 6.6], 62);
+  view('lane-up', [-72.2, 4.1, -3.2], [-94, 5.4, -4.6], 56);
+  view('lane-wide', [-42.5, 15, 10], [-75, 1.5, -6], 58);
+  view('lake-shore', [54, 14, -151], [11, 6.4, -95], 46);
+  view('lake-ice', [23, 1.15, -107], [-8, 3.2, -89], 52);
+  view('lake-boathouse', [-9, 3.8, -104.7], [-22, 3.3, -91], 38);
+  view('lake-wide', [17, 47, -51], [10, 0, -97], 62);
 }

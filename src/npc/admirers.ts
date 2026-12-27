@@ -94,14 +94,14 @@ export function admirers(board: Board): CastMember[] {
   const gran = at(3.95, 8.1), kit = at(4.5, 7.95);
   return [
     admirer(board, 'sweethearts', 16, {
-      id: 'juniper', name: 'Juniper', greeting: 'Juniper', spot: posy, to: hal,
+      id: 'marigold', name: 'Marigold', greeting: 'Marigold', spot: posy, to: hal,
       look: { height: 1.36, roundness: 0.45, hat: 'beret', hatColor: '#B3262E', wrap: 'shawl', wrapColor: '#EFE3C8', wrapAccent: '#B3262E', mittenColor: '#B3262E' },
       lines: ['We had one look at the tree. That was an hour ago.', 'Count the lights with me. I got to nine and he hugged me.'],
     }),
     admirer(board, 'sweethearts', 16, {
       id: 'rowan', name: 'Rowan', greeting: 'Rowan', spot: hal, to: posy,
       look: { height: 1.55, roundness: 0.5, hat: 'earmuffs', hatColor: '#1F5B43', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#1F5B43' },
-      lines: ['It is a very big tree. I am being very brave about it.', 'My arm is cold. That is why it is round Juniper.'],
+      lines: ['It is a very big tree. I am being very brave about it.', 'My arm is cold. That is why it is round Marigold.'],
     }),
     admirer(board, 'family', 0, {
       id: 'clover', name: 'Mrs. Clover', greeting: 'Clover', spot: mum, to: bean,

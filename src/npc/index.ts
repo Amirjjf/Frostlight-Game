@@ -1,4 +1,4 @@
-/** The snowfolk of the Row and the Square: their bodies, their days and talking with Pip. */
+/** The snowfolk of the Row, the Square and Merry Market: their bodies, their days and talking with Pip. */
 import { type BufferGeometry, type Object3D, Vector3 } from 'three';
 import { createSnowfolk } from '../character';
 import type { ColliderDesc, GameContext, InteriorBuild, Interactable, Interactions, Player, Snowfolk, System, WorldBuild } from '../contracts';
@@ -12,6 +12,7 @@ import { createConversations } from './conversations';
 import { mingle } from './crowd';
 import { type Detail, inSight, simplify } from './detail';
 import { dialogue } from './dialogue';
+import { createDoorsteps, THANKS } from './doorsteps';
 import { Folk, NOTICE_RANGE, type PipState, type Surroundings } from './folk';
 import { homecoming } from './homecoming';
 import { hut } from './neighbours';
@@ -19,12 +20,14 @@ import { SNOWPAL, SOLIDS } from './places';
 import { type Arms, findArms } from './pose';
 import { createBubbles } from './props/bubbles';
 import { createItems, type Held } from './props/items';
+import { createLaneProps, LANE_FIR, laneSolids } from './props/lane';
 import { createScenery } from './props/scenery';
 import { createPrimer, shapesIn } from './props/warm';
 import { roster, type Whereabouts } from './roster';
 import { createSnowpal } from './snowman';
 import { createObstacles } from './steering';
 import { tow } from './tow';
+import { inPicture, mayRest } from './zones';
 
 export { createDialogueStage } from './stage';
 
@@ -102,6 +105,8 @@ interface Townsperson {
   present: boolean;
   /** Stepped indoors for a moment on an errand. */
   away: boolean;
+  /** Left out altogether: the arch does not show them, and nothing of theirs is due. */
+  asleep: boolean;
   arms: Arms | null;
   held: Held | null;
   /** How far from the camera when last looked. */
@@ -123,14 +128,18 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   const snowpalY = world.groundHeight(SNOWPAL.x, SNOWPAL.z);
   snowpal.root.position.set(SNOWPAL.x, snowpalY, SNOWPAL.z);
   scene.add(snowpal.root);
-  // What stands among the errands is solid to Pip too.
-  const removeSolid = context.physics.addColliders(SOLIDS);
+  // What stands among the errands, and in the lane's garden, is solid to Pip too.
+  const solids = [...SOLIDS, ...laneSolids(world.groundHeight)];
+  const removeSolid = context.physics.addColliders(solids);
+  // Only west of the square does the ground rise.
+  const floor = (x: number, z: number) => (x < -37 ? world.groundHeight(x, z) : 0);
   const doors = shared ?? createDoors(world.doors, context.physics);
   const leaves = new Map<ColliderDesc, () => boolean>();
   for (const [name, door] of world.doors ?? []) leaves.set(door.leaf, () => doors.amount(name) > 0);
-  const obstacles = createObstacles([...world.colliders, ...SOLIDS], leaves);
+  const obstacles = createObstacles([...world.colliders, ...solids], leaves, floor);
   const board = createBoard();
   const items = createItems(materials);
+  const laneProps = createLaneProps(materials, world.groundHeight);
 
   const conversations = createConversations(events, dialogue, () => gameStore.getState().save);
   const chance = context.random('npc:mingle');
@@ -159,6 +168,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     body.setMotion(brain.motion);
     const detail = simplify(body.root);
     const arms = findArms(body.root);
+    if (arms && member.satchel) laneProps.satchel(arms.chest);
     const carried = new Set(member.routine.flatMap((task): Item[] => (task.hold ? [task.hold] : [])));
     const held = arms && carried.size ? items.give(arms, carried) : null;
     roots.add(body.root);
@@ -167,12 +177,12 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const item: Interactable = {
       id: `npc.${member.id}`,
       position: new Vector3(),
-      radius: REACH,
+      radius: member.reach ?? REACH,
       prompt: `Talk to ${member.name}`,
       enabled: () => person.present && !person.away && !person.brain.passing && talking === null && player.motion.grounded,
     };
     const person: Townsperson = {
-      member, brain, body, detail, gaze: new Vector3(), item, whereabouts, present: false, away: false, arms, held, distance: 0, owed: 0,
+      member, brain, body, detail, gaze: new Vector3(), item, whereabouts, present: false, away: false, asleep: false, arms, held, distance: 0, owed: 0,
       holding: null,
       unwatch: doors.watch(() => (person.present && !person.away ? person.brain.position : null)),
     };
@@ -192,10 +202,12 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   });
   const bubbles = createBubbles(
     folk.map((person) => person.member.greeting).filter((name): name is string => !!name),
-    folk.flatMap(({ member }) => [...member.routine.map((task) => task.say), member.comesIn].filter((say): say is string => !!say)),
+    [...folk.flatMap(({ member }) => [...member.routine.map((task) => task.say), member.comesIn].filter((say): say is string => !!say)), ...THANKS],
   );
-  scene.add(scenery.root, bubbles.root);
-  roots.add(scenery.root).add(bubbles.root);
+  const doorsteps = createDoorsteps(materials, scene, world.groundHeight, laneProps, bubbles);
+  const towing = folk.find((person) => person.member.trails);
+  scene.add(scenery.root, laneProps.root, bubbles.root);
+  roots.add(scenery.root).add(laneProps.root).add(bubbles.root);
   // Everything that will ever be drawn is loaded now, the people who are indoors or still to come included.
   const shapes = new Set<BufferGeometry>();
   for (const person of folk) {
@@ -203,6 +215,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     for (const shape of person.detail.shapes) shapes.add(shape);
   }
   shapesIn(scenery.root, shapes);
+  shapesIn(laneProps.root, shapes);
+  for (const shape of doorsteps.shapes) shapes.add(shape);
   const primer = createPrimer(shapes, bubbles.cards);
   scene.add(primer.root);
   const sledger = byId.get('hazel');
@@ -214,7 +228,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const along = alongDoor(door, pip.x, pip.z);
     return along < BEFORE_THE_DOOR && along > -door.depth - 0.3 && Math.abs(acrossDoor(door, pip.x, pip.z)) < IN_THE_WAY;
   };
-  const around: Surroundings = { pip, folk: brains, obstacles, ready: (door) => doors.amount(door) > 0.95 && !pipInDoorway(door) };
+  const around: Surroundings = { pip, folk: brains, obstacles, floor, ready: (door) => doors.amount(door) > 0.95 && !pipInDoorway(door) };
   const forward = new Vector3();
 
   /** Keeps open the door the present step needs, and lets go of any other. */
@@ -259,7 +273,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const { brain, body, item, whereabouts } = person;
     const { x, z } = brain.position;
     const { position } = body.root;
-    position.set(x, world.groundHeight(x, z) + brain.lift, z);
+    // What carries a rider says itself how high it is.
+    position.set(x, person.member.seat ? brain.lift : world.groundHeight(x, z) + brain.lift, z);
     body.root.rotation.y = brain.heading;
     item.position.copy(position);
     // Somebody indoors is out of reach of snowballs and ears.
@@ -278,7 +293,10 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const { brain, body, gaze } = person;
     // Long gaps are taken in equal steps. A sliver left over by rounding would read as standing still.
     const steps = Math.ceil(person.owed / LONGEST_STEP - 1e-6);
+    person.member.watch?.(brain);
     for (let i = 0; i < steps; i++) brain.update(person.owed / steps, surroundings);
+    // Also in a frozen picture, where nobody's day moves on.
+    person.member.seat?.(brain);
     if (brain.hidden !== person.away) indoors(person, brain.hidden);
     tendDoor(person);
     if (brain.greeted !== null) {
@@ -303,6 +321,25 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.owed = 0;
   };
 
+  /** In the scene only while out of doors and somewhere the picture or the day has a use for them. */
+  const stage = (person: Townsperson) => {
+    const { root } = person.body;
+    const wanted = person.present && !person.away && !person.asleep;
+    if (wanted === (root.parent === scene)) return;
+    if (wanted) scene.add(root);
+    else scene.remove(root);
+  };
+
+  const rest = (person: Townsperson, asleep: boolean) => {
+    person.asleep = asleep;
+    if (asleep) {
+      person.holding?.release();
+      person.holding = null;
+      person.owed = 0;
+    }
+    stage(person);
+  };
+
   /** Steps in at a door, or out again. */
   const indoors = (person: Townsperson, away: boolean) => {
     person.away = away;
@@ -313,12 +350,11 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         release();
       }
       if (at >= 0) brains.splice(at, 1);
-      scene.remove(person.body.root);
     } else {
       // A host coming in at home is not one of the street.
       if (at < 0 && inside?.host?.person !== person) brains.push(person.brain);
-      scene.add(person.body.root);
     }
+    stage(person);
   };
 
   /** Puts somebody out of doors: at home and in the middle of something, or walking in from their door. */
@@ -327,6 +363,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     if (walking && member.arrives) brain.enter(member.arrives);
     else brain.settle();
     person.present = true;
+    person.asleep = false;
     person.owed = 0;
     indoors(person, brain.hidden);
     body.root.visible = inside === null;
@@ -348,10 +385,11 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     }
     person.present = false;
     person.away = false;
+    person.asleep = false;
     tendDoor(person);
     const at = brains.indexOf(person.brain);
     if (at >= 0) brains.splice(at, 1);
-    scene.remove(person.body.root);
+    stage(person);
     person.whereabouts.x = person.whereabouts.z = AWAY;
   };
 
@@ -419,8 +457,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.brain = brain;
     if (at >= 0) brains[at] = brain;
     person.away = brain.hidden;
-    if (person.away) scene.remove(person.body.root);
-    else scene.add(person.body.root);
+    person.asleep = false;
+    stage(person);
     person.body.setMotion(brain.motion);
     person.held?.update(null, null, 0);
     person.owed = 0;
@@ -448,7 +486,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       const back: Townsperson[] = [];
       party = { gathering, guests, back, homeIn: Infinity, beat: 0 };
       // Whoever is carried or still on the way somewhere goes on as before.
-      const free = folk.filter(({ present, away, brain, member }) => present && !away && !brain.arriving && !member.mount && member.group !== 'sledge');
+      const free = folk.filter(({ present, away, brain, member }) => present && !away && !brain.arriving && !member.mount && !member.seat && member.group !== 'sledge');
       const candidates = free.map(({ member, brain }) => ({
         id: member.id,
         x: brain.position.x,
@@ -513,12 +551,13 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     const { host } = inside;
     inside = null;
     for (const person of folk) person.body.root.visible = true;
-    snowpal.root.visible = scenery.root.visible = true;
+    for (const root of doorsteps.roots) root.visible = true;
+    snowpal.root.visible = scenery.root.visible = laneProps.root.visible = true;
     bubbles.clear();
     if (host) {
       const { person, outdoors, wasOut } = host;
       person.brain = outdoors;
-      person.item.radius = REACH;
+      person.item.radius = person.member.reach ?? REACH;
       retire(person);
       if (!wasOut) return;
       // Still at home as far as the street knows: they come out by their own door presently.
@@ -546,10 +585,10 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     person.brain = brain;
     person.present = true;
     person.away = brain.hidden;
+    person.asleep = false;
     person.owed = 0;
     person.item.radius = HOST_REACH;
-    if (person.away) scene.remove(person.body.root);
-    else scene.add(person.body.root);
+    stage(person);
     person.body.root.visible = true;
     person.held?.update(null, null, 0);
     person.body.setMotion(brain.motion);
@@ -585,7 +624,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       }
     }),
   ];
-  for (const person of folk) offs.push(interactions.add(person.item));
+  for (const person of folk) if (!person.member.seat) offs.push(interactions.add(person.item));
   for (const person of folk) if (atStart(person)) appear(person, false);
 
   return {
@@ -616,7 +655,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       const person = folk.find((each) => each.member.id === room.host.npc);
       inside = { around: { pip, folk: [], obstacles: createObstacles(room.colliders) }, host: null };
       for (const each of folk) each.body.root.visible = false;
-      snowpal.root.visible = scenery.root.visible = false;
+      for (const root of doorsteps.roots) root.visible = false;
+      snowpal.root.visible = scenery.root.visible = laneProps.root.visible = false;
       bubbles.clear();
       if (person) inside.host = welcome(person, room);
     },
@@ -672,28 +712,35 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       // Frozen time, as for screenshots, changes nobody's plans.
       if (dt > 0) mingle(brains, around.pip, chance);
       board.time += dt;
+      board.clock = time;
       if (sledger?.present) tow(board, sledger.brain, around);
       camera.getWorldDirection(forward);
       frame++;
       for (let i = 0; i < folk.length; i++) {
         const person = folk[i]!;
         if (!person.present) continue;
+        // Across the arch from the camera and with nowhere to be, they cost nothing.
+        const { x, z } = person.brain.position;
+        const resting = person !== talking && mayRest(x, z, camera.position, !!person.member.roams);
+        if (resting !== person.asleep) rest(person, resting);
+        if (resting) continue;
         person.owed = Math.min(person.owed + dt, 0.4);
         const dx = person.brain.position.x - camera.position.x;
         const dz = person.brain.position.z - camera.position.z;
         const distance = Math.hypot(dx, dz);
         person.distance = distance;
         person.detail.setDistance(distance);
-        const seen = inSight(person.brain.position.x, person.brain.position.z, camera.position);
+        const seen = inPicture(x, z, camera.position) && inSight(x, z, camera.position);
         person.detail.setSeen(seen);
         // Out of sight or behind the camera, a few updates a second look the same.
         const behind = distance > 10 && dx * forward.x + dz * forward.z < 0;
         const nearPip = (person.brain.position.x - pip.x) ** 2 + (person.brain.position.z - pip.z) ** 2 < NOTICE_RANGE ** 2;
-        const every = person === talking || nearPip ? 1 : !seen || behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
+        // Whoever rides goes too fast to be seen to in turns.
+        const every = person === talking || nearPip || (seen && person.member.seat) ? 1 : !seen || behind || distance > QUARTER_RATE ? 4 : distance > HALF_RATE ? 2 : 1;
         // At the ending they look up at the tree, not at Pip.
         if ((frame + i) % every === 0) step(person, time, save.finished, party && party.gathering.cue < 2 && party.guests.has(person) ? festive : around);
         const { hold } = person.brain;
-        if (distance < STEAM_SEEN && !person.away && person.arms && (hold === 'mug' || hold === 'cone')) {
+        if (seen && distance < STEAM_SEEN && !person.away && person.arms && (hold === 'mug' || hold === 'cone' || hold === 'pouring')) {
           person.arms.right.hand.getWorldPosition(warm);
           warm.y += 0.12;
           scenery.steam(warm);
@@ -702,9 +749,13 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       scenery.update(time);
       for (let i = 0; i < scenery.stands.length; i++) {
         const stand = scenery.stands[i]!;
-        stand.visible = inSight(stand.position.x, stand.position.z, camera.position);
+        const { x, z } = stand.position;
+        stand.visible = inPicture(x, z, camera.position) && inSight(x, z, camera.position);
       }
-      snowpal.root.visible = inSight(SNOWPAL.x, SNOWPAL.z, camera.position);
+      snowpal.root.visible = inPicture(SNOWPAL.x, SNOWPAL.z, camera.position) && inSight(SNOWPAL.x, SNOWPAL.z, camera.position);
+      laneProps.root.visible = inPicture(LANE_FIR.x, LANE_FIR.z, camera.position) && inSight(LANE_FIR.x, LANE_FIR.z, camera.position);
+      if (towing?.present) laneProps.trail(towing.brain, towing.arms?.right.hand ?? null);
+      doorsteps.update(dt, time, pip);
       bubbles.update(dt);
     },
 
@@ -722,7 +773,9 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
         person.detail.dispose();
         person.body.dispose();
       }
+      doorsteps.dispose();
       items.dispose();
+      laneProps.dispose();
       scenery.dispose();
       bubbles.dispose();
       snowpal.dispose();

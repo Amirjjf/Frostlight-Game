@@ -124,19 +124,25 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
       'Since the star went, half of them only pretend to be lit.',
       ['I can tell. They will not look me in the eye.', 'think'],
     ],
-    ['This one is fine. That one is fine. That one is sulking.', ['A quick polish usually cheers it up.', 'nod']],
+    [
+      'This one is fine. That one is fine. That one is sulking.',
+      ['A quick polish usually cheers it up.', 'nod'],
+      'Past the west arch they hang paper lanterns. Lovely. Not one of them is mine.',
+    ],
     ['I have walked this street nine thousand times.', ['Still no idea where the left mittens go.', 'think']],
     ['Mind your head under the bulbs.', ['Or don’t. You are not very tall.', 'nod']],
   ],
   pim: [
     [['We are building a snowman! He is a bit short.', 'nod'], ['Not as short as me. Don’t say it.', 'nod']],
     ['Dot says he needs a nose. I say he needs a sword.', ['We are voting. You don’t get a vote. Sorry.', 'think']],
-    [['If he wakes up, he can be your cousin.', 'cheer']],
+    [['If he wakes up, he can be your cousin.', 'cheer'], ['Up the lane there is a cat on a porch. I waved. It did not.', 'think']],
+    [['Through the arch there is a horse that goes round! I asked to keep it.', 'think'], ['They said no.', 'nod']],
   ],
   dot: [
     [['Shh. He is still sleeping.', 'nod'], 'Well, his eyes are in. But they are resting.'],
     ['I am in charge of patting.', ['It is very serious work. Watch. Pat. Pat.', 'cheer']],
     [['Is your scarf warm? Mine is mostly soup.', 'think']],
+    [['The market sells gingerbread people. I bought one.', 'nod'], ['We are friends until supper.', 'think']],
   ],
   cocoa: [
     [
@@ -145,7 +151,10 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
     ],
     ['Two marshmallows for the brave. Three for the Mayor.', ['He is having a week.', 'think']],
     ['When the street is bright again, free cocoa for everyone.', ['Stone cold for snowfolk. I am not a monster.', 'cheer']],
-    [['Careful on the step. I have tripped on it twice today.', 'nod']],
+    [
+      ['Careful on the step. I have tripped on it twice today.', 'nod'],
+      ['Postmistress Clove, up Lantern Lane, never stops for cocoa. I do worry.', 'think'],
+    ],
   ],
   stroller: [
     [
@@ -153,7 +162,11 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
       'Thimble is the name. Windows are my hobby.',
     ],
     ['The toyshop has a wooden horse I have visited for eleven Christmases.', ['We are very close. Neither of us has said so.', 'think']],
-    ['Lovely night for a stroll. So was yesterday.', ['I am hoping to make a habit of it.', 'nod']],
+    [
+      'Lovely night for a stroll. So was yesterday.',
+      ['I am hoping to make a habit of it.', 'nod'],
+      'Lantern Lane goes uphill. I strolled up it. I rolled a little on the way down.',
+    ],
     [['Have you seen the bakery window? Gerald is leaning again.', 'think']],
   ],
 

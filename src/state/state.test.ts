@@ -74,7 +74,7 @@ describe('settings', () => {
   const fallback = defaultSettings();
 
   test('round trip', () => {
-    const chosen = { quality: 'low', mouseSensitivity: 2, invertY: true, reducedMotion: true, volume: 0.42, muted: true } as const;
+    const chosen = { quality: 'low', mouseSensitivity: 2, invertY: true, reducedMotion: true, volume: 0.42, muted: true, music: 0.3 } as const;
     expect(parseSettings(serializeSettings(chosen), fallback)).toEqual(chosen);
   });
 

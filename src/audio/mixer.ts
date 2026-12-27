@@ -1,4 +1,4 @@
-import { DEFAULT_VOLUME } from '../state/settings';
+import { DEFAULT_MUSIC, DEFAULT_VOLUME } from '../state/settings';
 import type { Settings } from '../contracts';
 import { clamp } from './dsp';
 import { buildBank, sounds, type Bus, type SoundId } from './sounds';
@@ -11,7 +11,7 @@ const REFLECTIONS = [
   [0.064, -0.011, 0.016], [0.095, 0.007, 0.011], [0.136, 0.004, -0.005],
 ] as const;
 
-export type AudioSettings = Pick<Settings, 'volume' | 'muted'>;
+export type AudioSettings = Pick<Settings, 'volume' | 'muted' | 'music'>;
 
 function setSoft(param: AudioParam, value: number, when: number, seconds: number) {
   if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(when);
@@ -23,6 +23,8 @@ function level(settings: AudioSettings) {
   const volume = settings.volume ?? DEFAULT_VOLUME;
   return MASTER_TRIM * (settings.muted ? 0 : clamp(Number.isFinite(volume) ? volume : DEFAULT_VOLUME) ** 2);
 }
+
+const musicLevel = ({ music = DEFAULT_MUSIC }: AudioSettings) => clamp(Number.isFinite(music) ? music : DEFAULT_MUSIC) ** 2;
 
 class Voice {
   readonly pan: StereoPannerNode;
@@ -70,7 +72,10 @@ export class Mixer {
   private readonly voices: Record<Bus, Voice[]>;
   private readonly loops = new Map<SoundId, Voice>();
   private readonly bank: ReturnType<typeof buildBank>;
+  /** Where the music box plays. */
+  readonly music: GainNode;
   private masterGain: number;
+  private musicGain: number;
   private disposed = false;
 
   constructor(
@@ -104,6 +109,10 @@ export class Mixer {
       bus.connect(this.room);
     }
     this.buses.interface.connect(this.master);
+    this.music = context.createGain();
+    this.musicGain = this.music.gain.value = musicLevel(settings);
+    this.music.connect(this.world);
+    this.music.connect(this.room);
     this.voices = {
       effects: Array.from({ length: LIMIT.effects }, () => new Voice(context, this.buses.effects)),
       ambience: Array.from({ length: LIMIT.ambience }, () => new Voice(context, this.buses.ambience)),
@@ -118,6 +127,11 @@ export class Mixer {
   }
 
   settings(settings: AudioSettings) {
+    const music = musicLevel(settings);
+    if (music !== this.musicGain) {
+      this.musicGain = music;
+      setSoft(this.music.gain, music, this.context.currentTime, 0.025);
+    }
     const next = level(settings);
     if (next === this.masterGain) return;
     this.masterGain = next;
@@ -181,6 +195,7 @@ export class Mixer {
     }
     this.loops.clear();
     for (const bus of Object.values(this.buses)) bus.disconnect();
+    this.music.disconnect();
     this.room.buffer = null;
     this.room.disconnect();
     this.world.disconnect();

@@ -3,6 +3,7 @@ import { PAINT, PLASTER, ROOF, TIMBER } from './palette';
 import { HALL, hallSide } from './parts/hallway';
 import { anchorsOf, DOOR_WIDTH, PASSAGE, raiseOf, type HouseSpec } from './parts/house';
 import { FIELD, HOMES } from './marketPlan';
+import { LANE_FIELD, LANE_HOMES } from './lanePlan';
 import { ROW_LAMPS, STREET, streetX } from './street';
 
 /** Where everything stands. Pure data and functions, shared by building, gameplay data and tests. */
@@ -215,8 +216,11 @@ const squareLots: Lot[] = [
   square('square-tea', -11.5, 30.6, 127, Math.PI, { width: 12, plaster: PLASTER.mint, roofColor: ROOF.red, roof: 'stepped', pitch: 1.2, windows: 4, openSides: [-1], chimneys: [{ x: 3.4, z: -5, h: 2 }] }),
 ];
 
-/** The market comes last. `wallDistance` counts on it. */
-export const LOTS: readonly Lot[] = [...rowLots, gate, ...squareLots, ...HOMES.map((home): Lot => ({ ...home, district: 'market' }))];
+/** The market and then the lane come last. `wallDistance` counts on it. */
+export const LOTS: readonly Lot[] = [
+  ...rowLots, gate, ...squareLots, ...HOMES.map((home): Lot => ({ ...home, district: 'market' })),
+  ...LANE_HOMES.map(({ x, z, ry, chunk, spec }): Lot => ({ x, z, ry, chunk, spec, district: 'lane' })),
+];
 
 /** The fir in the Row that two helpers decorate. The errands in `src/npc` hang their baubles on its boughs. */
 export const TRIMMED_FIR = { x: -3.27, z: 65.45, tub: 1.2, height: 2.25, turn: 0.7 } as const;
@@ -231,8 +235,8 @@ export const inCourt = (x: number, z: number) =>
   (x > COURT.x0 && x < COURT.x1 && z > COURT.z0 && z < COURT.z1) || (x > ALLEY.x0 && x <= COURT.x0 && Math.abs(z - ALLEY.z) < ALLEY.half);
 
 const WALL_REACH_SQ = 520;
-/** Walls that can be near a place west of the market. */
-const CITY = LOTS.length - HOMES.length;
+/** Where the houses of the lane begin, and before them those of the market. */
+const LANE_LOTS = LOTS.length - LANE_HOMES.length, CITY = LANE_LOTS - HOMES.length;
 const walls = LOTS.map(({ x, z, ry, spec }) => {
   // Shop windows stand out from the wall, and snow lies against them and not behind them.
   const front = spec.base.startsWith('shop') ? 0.3 : 0.12;
@@ -243,8 +247,10 @@ const walls = LOTS.map(({ x, z, ry, spec }) => {
 /** Distance to the nearest house wall; negative inside. */
 export function wallDistance(x: number, z: number): number {
   let best = Infinity;
-  const count = x > 20 ? walls.length : CITY;
+  const count = x > 20 ? LANE_LOTS : x < -28 ? walls.length : CITY;
   for (let i = 0; i < count; i++) {
+    // In the west the market is far away.
+    if (i === CITY && x < 0) i = LANE_LOTS;
     const { x: wx, z: wz, c, s, front, halfWidth, halfDepth, passage } = walls[i];
     const dx = x - wx, dz = z - wz;
     if (dx * dx + dz * dz > WALL_REACH_SQ) continue;
@@ -273,7 +279,9 @@ const cleared = (lot: Lot): { x: number; z: number; r: number; core: number }[] 
 };
 export const CLEARED = LOTS.slice(0, CITY).flatMap(cleared);
 /** The same for the houses of the market. */
-export const MARKET_CLEARED = LOTS.slice(CITY).flatMap(cleared);
+export const MARKET_CLEARED = LOTS.slice(CITY, LANE_LOTS).flatMap(cleared);
+/** And for those of the lane. */
+export const LANE_CLEARED = LOTS.slice(LANE_LOTS).flatMap(cleared);
 
 export const inRow = (z: number) => z > STREET.north - 1 && z < STREET.south + 2;
 
@@ -302,7 +310,8 @@ export const MARKET: readonly { x: number; z: number; ry: number; goods: StallGo
 /** Distance from the detailed ground patches, zero inside them. */
 export function streetDistance(x: number, z: number): number {
   const box = (x0: number, x1: number, z0: number, z1: number) => Math.hypot(Math.max(0, x0 - x, x - x1), Math.max(0, z0 - z, z - z1));
-  return Math.min(Math.max(0, Math.hypot(x, z) - 34), box(-12, 12, STREET.north, STREET.south + 2), box(COURT.x0 - 4, COURT.x1, COURT.z0, COURT.z1), box(FIELD.x0 + 1, FIELD.x1, FIELD.z0, FIELD.z1));
+  return Math.min(Math.max(0, Math.hypot(x, z) - 34), box(-12, 12, STREET.north, STREET.south + 2), box(COURT.x0 - 4, COURT.x1, COURT.z0, COURT.z1), box(FIELD.x0 + 1, FIELD.x1, FIELD.z0, FIELD.z1),
+    box(LANE_FIELD.x0, LANE_FIELD.x1 - 1, LANE_FIELD.z0, LANE_FIELD.z1));
 }
 
 export function districtAt(x: number, z: number): DistrictId {

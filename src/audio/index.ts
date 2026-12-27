@@ -9,6 +9,7 @@ import { bindSnowballCues, bindStoryCues, DialogueCues, PipCues, type Play, type
 import { IndoorCues, type IndoorState } from './indoors';
 import { bindInterface } from './interface';
 import { Mixer, type AudioSettings } from './mixer';
+import { MusicBox } from './music';
 import { soundIds, sounds, type SoundId } from './sounds';
 
 export interface AudioSystem extends System {
@@ -30,6 +31,7 @@ export function createAudio(
   for (const id of soundIds) variants[id] = Math.floor(chance() * sounds[id].variants);
   let context: AudioContext | null = null;
   let mixer: Mixer | null = null;
+  let music: MusicBox | null = null;
   let settings: AudioSettings = gameStore.getState().settings;
   let hidden = document.hidden;
   let paused = gameStore.getState().phase === 'paused';
@@ -72,6 +74,7 @@ export function createAudio(
       if (state.phase === 'menu' && before.phase !== 'menu') {
         city.reset();
         room.reset();
+        music?.reset();
       }
     }),
   ];
@@ -108,6 +111,7 @@ export function createAudio(
       const resumed = context.resume();
       void resumed.catch(() => undefined).finally(() => { resuming = false; });
       mixer ??= new Mixer(context, settings, hidden, paused);
+      music ??= new MusicBox(context, mixer.music);
     } catch {
       resuming = false;
       if (context) void context.close().catch(() => undefined);
@@ -128,6 +132,7 @@ export function createAudio(
     city.reset();
     mixer?.dispose();
     mixer = null;
+    music = null;
     if (context) void context.close().catch(() => undefined);
     context = null;
   }
@@ -140,7 +145,9 @@ export function createAudio(
 
   return {
     update(dt) {
-      if (disposed || paused || dt <= 0) return;
+      if (disposed) return;
+      music?.update(active() && !hidden);
+      if (paused || dt <= 0) return;
       const inGame = active();
       city.update(dt, mixer, player.position, player.motion, inGame, indoors.room !== null);
       room.update(dt, indoors, player.position, mixer);

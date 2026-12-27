@@ -5,6 +5,7 @@ import { createRandom } from '../core/random';
 import { lampPower, lampSeed } from '../render/restoration';
 import { buildWorld } from './index';
 import { displayWakesAt, lightPlace, turnOf, wakesAt } from './kit/address';
+import { laneRise } from './lanePlan';
 import { STREET, streetX } from './layout';
 
 const material = new MeshBasicMaterial();
@@ -21,8 +22,9 @@ function build(target: LampDesc[] = []): Promise<WorldBuild> {
 
 let world: WorldBuild;
 beforeAll(async () => {
+  // Without workers the districts are built one after the other here.
   world = await build(lamps);
-}, 40_000);
+}, 120_000);
 
 /** Horizontal distance from a point to a collider that reaches above step height; negative inside. */
 function clearance(collider: ColliderDesc, x: number, z: number): number {
@@ -52,8 +54,11 @@ test('every spot is on open, walkable ground', () => {
   expect(blocked.map((s) => `${s.id} ${nearest(s.position[0], s.position[2]).toFixed(2)}`)).toEqual([]);
   for (const spot of world.spots.values()) {
     const [x, y, z] = spot.position;
+    // This parcel lies on a roof.
+    if (spot.id === 'parcel.cat') continue;
     expect(y, spot.id).toBeCloseTo(world.groundHeight(x, z), 5);
-    expect(Math.abs(y), spot.id).toBeLessThan(0.3);
+    // Lantern Lane climbs four metres, everything else is level.
+    expect(Math.abs(y - (spot.district === 'lane' ? laneRise(x, z) : 0)), spot.id).toBeLessThan(0.3);
   }
 });
 
@@ -276,4 +281,4 @@ test('geometry is finite and repeatable, and distant chunks switch to their coar
   expect(drawn(world, [0, 2, 400]).triangles).toBeLessThan(gate.triangles * 0.8);
   const again = await build();
   expect(drawn(again, again.views.get('menu')!.position)).toEqual(gate);
-}, 60_000);
+}, 120_000);

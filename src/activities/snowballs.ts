@@ -36,6 +36,9 @@ export interface SnowballOptions extends Partial<Pick<WorldBuild, 'groundHeight'
   canvas: HTMLCanvasElement;
   camera: Camera;
   player: Pick<Player, 'position' | 'heading'> & {
+    readonly riding?: object | null;
+    readonly isHeld?: boolean;
+    setSnowballRangeThrower?(thrower: SnowballThrowing | null): void;
     poseSnowball?(heading: number, weight: number, stroke: number, dt: number): void;
     snowballHand?(out: Vector3, predictRelease?: boolean): boolean;
     snowballContact?: SnowballCast;
@@ -106,7 +109,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
     options.onHit?.(hit);
   }
 
-  function permitted() { return enabled && !paused && (context.canPlay?.() ?? true); }
+  function permitted() { return enabled && !paused && !player.riding && !player.isHeld && (context.canPlay?.() ?? true); }
 
   function cancel() {
     pointer = null;
@@ -265,7 +268,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
     clear();
   }
 
-  return {
+  const throwing: SnowballThrowing = {
     start, stop, clear,
     replay() { stop(); start(); },
     addTarget(target) {
@@ -311,6 +314,7 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
     dispose() {
       if (disposed) return;
       disposed = true;
+      player.setSnowballRangeThrower?.(null);
       stop();
       offPause();
       offDialogue();
@@ -326,4 +330,6 @@ export function createSnowballThrowing(context: ActivityContext, options: Snowba
       props.dispose();
     },
   };
+  player.setSnowballRangeThrower?.(throwing);
+  return throwing;
 }

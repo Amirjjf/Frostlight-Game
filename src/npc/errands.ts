@@ -106,7 +106,7 @@ function cocoaGuests(board: Board): CastMember[] {
       name: 'Mr. Pudding',
       greeting: 'Pudding',
       look: { height: 1.58, roundness: 1, hat: 'earmuffs', hatColor: '#B3262E', wrap: 'scarf', wrapColor: '#5E7391', wrapAccent: '#E2B04A', mittenColor: '#1F5B43' },
-      lines: lines('I queue, I sip, I queue again. It is a full life.', 'Cocoa makes me warm. Warm makes me nervous.'),
+      lines: lines('I queue, I sip, I queue again. It is a full life.', 'Cocoa makes me warm. Warm makes me nervous.', 'Mr. Simmer at the market pours from very high. I queue there too, to watch.'),
     }, first, first, second, 5),
     cocoaGuest(board, {
       id: 'tilly',
@@ -292,7 +292,7 @@ function sledgers(board: Board): CastMember[] {
       name: 'Hazel Quince',
       greeting: 'Hazel',
       look: { height: 1.52, roundness: 0.3, hat: 'postal', hatColor: '#695485', wrap: 'scarf', wrapColor: '#6B3A4A', wrapAccent: '#EFE3C8', mittenColor: '#E2B04A' },
-      lines: lines('Faster, says Button. I am a snowman, says I.', 'We are going nowhere in particular, and we are nearly there.'),
+      lines: lines('Faster, says Button. I am a snowman, says I.', 'We are going nowhere in particular, and we are nearly there.', 'Button wants the carousel. It goes round all by itself. I am jealous.'),
     },
     {
       speed: 0.95,

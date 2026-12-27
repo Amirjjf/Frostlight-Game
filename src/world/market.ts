@@ -1,21 +1,19 @@
 import { Box3, Group, InstancedMesh, LOD, Matrix4, Quaternion, Sphere, Vector3, type Camera } from 'three';
-import type { LightDirector, MaterialLibrary, Ride, Vec3 } from '../contracts';
+import type { LightDirector, MaterialLibrary, Ride, WorldBuild } from '../contracts';
 import { buildMarket, type MarketBake } from './districts/market';
 import { flameMaterial, flames, type Flame } from './interiors/light';
 import { steam } from './interiors/steam';
 import { MeshBuffer } from './kit/builder';
 import { resolveMaterial } from './kit/instances';
 import { Dice, seeded } from './kit/math';
-import { raise } from './kit/scene';
+import { raising } from './kit/scene';
 import { CAROUSEL } from './marketPlan';
 import { DECK, SADDLE, SEATS, type Mount } from './parts/carousel';
 import { createSmoke } from './parts/smoke';
+import { workshop } from './workshop';
 
-import { districtWorker } from './districtWorker';
-
-export const requestMarket = districtWorker(
-  () => new Worker(new URL('./market.worker.ts', import.meta.url), { type: 'module' }), buildMarket,
-);
+/** Merry Market in the running game. */
+export const requestMarket = workshop('market', () => new Worker(new URL('./market.worker.ts', import.meta.url), { type: 'module' }), buildMarket);
 
 /** Radians per second: once round in about forty seconds. */
 const TURN = 0.155;
@@ -73,17 +71,32 @@ class Herd extends LOD {
   }
 }
 
+const turned = (time: number) => (time * TURN) % (Math.PI * 2);
+
+/** The seat follows from the time alone, so the ride is known before the carousel stands. */
+export function marketRides(spots: WorldBuild['spots'], clock: { readonly time: number }): ReadonlyMap<string, Ride> {
+  const pip = SEATS[0], up = new Vector3(0, 1, 0);
+  return new Map([['market-carousel', {
+    entry: spots.get('market-carousel-entry')!.position,
+    seat(position, rotation) {
+      const angle = pip.angle + turned(clock.time), x = Math.sin(angle) * pip.radius, z = Math.cos(angle) * pip.radius;
+      position.set(CAROUSEL.x + x, lift(0, clock.time) + SADDLE[pip.kind] * pip.scale, CAROUSEL.z + z);
+      rotation.setFromAxisAngle(up, angle + Math.PI / 2);
+    },
+  } satisfies Ride]]);
+}
+
 export interface Market {
   root: Group;
-  rides: ReadonlyMap<string, Ride>;
   update(time: number): void;
 }
 
-export function raiseMarket(bake: MarketBake, { materials, lights }: { materials: MaterialLibrary; lights: Pick<LightDirector, 'getRestoration'> }): Market {
-  const root = raise(materials, bake.town);
+export function* raiseMarket(bake: MarketBake, { materials, lights }: { materials: MaterialLibrary; lights: Pick<LightDirector, 'getRestoration'> }): Generator<void, Market> {
+  const root = yield* raising(materials, bake.town);
   root.name = 'market';
   const centre = new Vector3(CAROUSEL.x, 0, CAROUSEL.z);
-  const carousel = raise(materials, bake.body, centre), herd = new Herd(materials, bake.mounts);
+  const carousel = yield* raising(materials, bake.body, centre), herd = new Herd(materials, bake.mounts);
+  yield;
   carousel.name = 'carousel';
   carousel.position.copy(centre);
   carousel.add(herd);
@@ -107,28 +120,13 @@ export function raiseMarket(bake: MarketBake, { materials, lights }: { materials
     mesh.matrixAutoUpdate = false;
   }
 
-  const pip = SEATS[0], up = new Vector3(0, 1, 0);
-  let now = 0, turned = 0;
   const update = (time: number) => {
-    now = time;
     clock.time.value = time;
     smoke.update(time);
-    turned = (time * TURN) % (Math.PI * 2);
-    carousel.rotation.y = turned;
+    carousel.rotation.y = turned(time);
     carousel.updateMatrix();
     herd.gallop(time);
   };
   update(0);
-  const entry = bake.spots.find(({ id }) => id === 'market-carousel-entry')!.position as Vec3;
-  return {
-    root, update,
-    rides: new Map([['market-carousel', {
-      entry,
-      seat(position, rotation) {
-        const angle = pip.angle + turned, x = Math.sin(angle) * pip.radius, z = Math.cos(angle) * pip.radius;
-        position.set(CAROUSEL.x + x, lift(0, now) + SADDLE[pip.kind] * pip.scale, CAROUSEL.z + z);
-        rotation.setFromAxisAngle(up, angle + Math.PI / 2);
-      },
-    } satisfies Ride]]),
-  };
+  return { root, update };
 }

@@ -9,7 +9,7 @@ import { bow, garland, ivy, swags } from './greenery';
 import { hallSide, hallway } from './hallway';
 import { archStones, doorUnit, heart, holeFor, lanternBody, wallLantern, windowUnit, type WindowStyle } from './openings';
 import { houseLights, moodOf, pierLights, showOf, windowGlow, windowLights } from './houseLights';
-import { chimney, coneRoof, dormer, gableSteps, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
+import { chimney, coneRoof, dormer, GABLET, gableSteps, roof, RoofShape, steppedParapet, type RoofKind } from './roof';
 import { shopWindow, type ShopKind } from './shop';
 import { clockFace, hangingSign, type Pictogram } from './signs';
 import { stud, timberGable, timberStorey, type TimberPattern } from './timber';
@@ -51,6 +51,14 @@ export interface HouseSpec {
   /** Storey (1-based) that carries a bay window. */
   bay?: number;
   dormers?: number;
+  /** Lights along the gables of the dormers of an eaves front. */
+  gablets?: boolean;
+  /** Thick snow down to the eaves, none of it has slid off yet. */
+  snowed?: boolean;
+  /** Leaves out the plain canopy of a home, because a porch of its own stands there. */
+  porch?: boolean;
+  /** Ground floor of bare stone under timbered storeys. */
+  stone?: boolean;
   chimneys?: readonly { x: number; z: number; h: number; pots?: number }[];
   turret?: { side: -1 | 1; radius: number; top: number };
   garlands?: boolean;
@@ -149,7 +157,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
 
   // ---- ground floor
   const base = s.grand ? 0.55 : 0.38;
-  const masonry = s.grand || s.base === 'gate' || s.base === 'passage';
+  const masonry = s.grand || s.stone || s.base === 'gate' || s.base === 'passage';
   const raise = raiseOf(s);
   const holes: Hole[] = [];
   const later: (() => void)[] = [];
@@ -176,7 +184,7 @@ function draw(site: Site, s: HouseSpec, a: HouseAnchors, wash: Wash): void {
     addShop(half - w / 2 - 0.42, w);
     addDoor(0, DOOR_WIDTH[s.base]!, doorH, { glazed: true, variant: 2, wreath: s.wreath });
   } else if (s.base === 'home') {
-    addDoor(a.doorX, 1.06, doorH, { canopy: true, wreath: s.wreath ?? true, lantern: true, arched: s.arched });
+    addDoor(a.doorX, 1.06, doorH, { canopy: !s.porch, wreath: s.wreath ?? true, lantern: true, arched: s.arched });
     const free = W / 2 + Math.abs(a.doorX) - 0.9;
     const count = free > 3.6 ? 2 : 1;
     const dir = -Math.sign(a.doorX);
@@ -463,7 +471,7 @@ function sideWalls(site: Site, s: HouseSpec, a: HouseAnchors): void {
           }
         }
         if (open && s.grand && i > 0) b.at({ x: (x0 + x1) / 2 }, () => cornice(site, x1 - x0, y, 0.14));
-        const stone = !i && (s.grand || s.base === 'passage' || s.base === 'gate');
+        const stone = !i && (s.grand || s.stone || s.base === 'passage' || s.base === 'gate');
         b.use(stone ? 'stone' : 'plaster', stone ? STONE.warm : s.plaster, 0.96);
         if (!i) {
           // Even a narrow gap between two houses is somebody's wall.
@@ -554,7 +562,9 @@ function roofSpec(s: HouseSpec, a: HouseAnchors) {
     detail: s.grand ? 0.9 : 1,
     seed: s.seed,
     icicleSides: gable ? [] : [-1],
-    skylights: s.roof === 'mansard' ? 0 : s.grand ? 1 : 2,
+    skylights: s.roof === 'mansard' || s.snowed ? 0 : s.grand ? 1 : 2,
+    whole: s.snowed,
+    snow: s.snowed ? 0.36 : undefined,
   } as const;
 }
 
@@ -623,13 +633,21 @@ function eavesRoof(site: Site, s: HouseSpec, a: HouseAnchors): RoofShape {
   const mid = (a.front - s.depth) / 2;
   const { half } = spec;
   const mansard = s.roof === 'mansard';
-  const q = mansard ? half * 0.05 : half * 0.24, back = mansard ? 1.7 : 2.0 / s.pitch;
+  const q = s.gablets ? -GABLET.out : mansard ? half * 0.05 : half * 0.24, back = s.gablets ? GABLET.out + 2.6 / s.pitch : mansard ? 1.7 : 2.0 / s.pitch;
   const count = s.dormers ?? 0;
   const dormers = Array.from({ length: count }, (_, i) => -s.width / 2 + (s.width * (i + 0.5)) / count).filter((x) => !(s.blank?.dormers && Math.abs(x) < s.blank.half));
   // The ridge runs along X here: the front slope is the roof's own -X side.
   const shape = new RoofShape({ ...spec, obstacles: [...stacks(s, a), ...(mansard ? [] : dormers.map((x) => ({ x: -(half - q - back * 0.6), z: x, r: 0.9, h: 0.16 })))] });
   b.at({ y: a.eaves, z: mid, ry: Math.PI / 2 }, () => roof(site, shape));
-  dormers.forEach((x, i) => {
+  if (s.gablets) dormers.forEach((x, i) => {
+    b.at({ x, y: a.eaves + GABLET.y, z: a.front + GABLET.out }, () => {
+      dormer(site, GABLET.w, GABLET.h, back, { wall: s.plaster, frame: s.frame, roof: s.roofColor, trim: s.trim, variant: i + 1, detail: 1, seed: s.seed + i * 3, sill: GABLET.sill });
+      b.use('timber', s.trim);
+      box(b, 0, -GABLET.sill, -0.16, GABLET.w + 0.42, 0.12, 0.42, 0.02);
+      for (const side of [-1, 1]) beam(b, [side * 0.7, -GABLET.sill - 0.52, -GABLET.out + 0.04], [side * 0.7, -GABLET.sill - 0.04, -0.06], 0.11, 0.11);
+    });
+  });
+  else dormers.forEach((x, i) => {
     // Raised so that the sill rests on the snow instead of drowning in it.
     b.at({ x, y: a.eaves + shape.at(q) + 0.27, z: mid + half - q }, () =>
       dormer(site, mansard ? 1.1 : 1.05, mansard ? 1.35 : 1.2, back, { wall: s.plaster, frame: s.frame, roof: s.roofColor, trim: s.trim, variant: i + 1, detail: 1, seed: s.seed + i * 3 }));
