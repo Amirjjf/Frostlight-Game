@@ -1,6 +1,7 @@
 import { clamp, fbm2, lerp, noise2, smoothstep, steps } from './kit/math';
 import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, MARKET_CLEARED, streetX, WALKS, wallDistance } from './layout';
 import { BRANCHES, CAROUSEL, FIELD, inField, levelled, marketWalk, SWEPT, WAY } from './marketPlan';
+import { lakeFloor, lakeKind } from './lakePlan';
 import { Traces } from './traces';
 
 /**
@@ -244,7 +245,7 @@ function market(x: number, z: number, wall: number, out: Ground): Ground {
   loose *= (0.12 + 0.88 * clearing) * (1 - 0.94 * swept) * (1 - 0.85 * flat);
   // It rises at the rim of the market, where the quiet snow outside begins.
   const rim = Math.min(FIELD.x1 - x, z - FIELD.z0, FIELD.z1 - z);
-  if (rim < 3) loose = Math.max(loose, (0.16 + 0.3 * fbm2(x * 0.4, z * 0.4, 171)) * smoothstep(3, 0.5, rim));
+  if (rim < 3 && (z > -18 || Math.abs(x - 85) > 2.4)) loose = Math.max(loose, (0.16 + 0.3 * fbm2(x * 0.4, z * 0.4, 171)) * smoothstep(3, 0.5, rim));
   return layers(x, z, packed, loose, bare, out);
 }
 
@@ -319,11 +320,13 @@ const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || inField(x, 
 const here = ground();
 
 export function groundHeight(x: number, z: number): number {
+  if (z <= FIELD.z0 && (x > 60 || z < -50)) return lakeFloor(x, z);
   if (!onStreets(x, z)) return field(x, z);
   survey(x, z, here);
   return Math.max(here.packed, here.loose, SETT_TOP);
 }
 
-export function groundKind(x: number, z: number): 'snow' | 'cobble' {
+export function groundKind(x: number, z: number): 'snow' | 'cobble' | 'ice' | 'wood' {
+  if (z <= FIELD.z0 && (x > 60 || z < -50)) return lakeKind(x, z);
   return onStreets(x, z) && survey(x, z, here).bare > 0.5 ? 'cobble' : 'snow';
 }

@@ -431,7 +431,7 @@ function strings(site: Site): void {
   for (const [x, z] of [[84.6, -1.6], [84.4, 2.6], [76.6, -9.2], [75.0, 9.5]] as const) festoon(site, [x, 3.4, z], [CAROUSEL.x, 8.3, CAROUSEL.z], 0.7, PARTY_MIX, party);
 }
 
-/** Walls, firs and deep snow close the gaps. In the north-east a drift lies over the way to the lake. */
+/** Walls, firs and deep snow close the gaps. Leave the gap between the two north walls for the path to the lake. */
 function borders(site: Site): void {
   const south = site.chunk('market-south'), east = site.chunk('market-east');
   const wall = (s: Site, x0: number, z0: number, x1: number, z1: number) => {
@@ -449,31 +449,24 @@ function borders(site: Site): void {
   wall(east, 93.4, 19.5, 96.4, 16.2);
   const firs: [Site, number, number, number][] = [
     [site, 42.6, -9.0, 4.6], [south, 41.6, 10.0, 4.8], [site, 80.4, -19.4, 5.6], [site, 82.2, -21.0, 7.0], [site, 88.8, -20.9, 6.6], [site, 91.6, -20.0, 5.2], [site, 95.8, -18.6, 6.8],
-    [south, 84.0, 21.8, 6.4], [south, 88.4, 22.6, 7.4], [south, 91.8, 22.2, 5.8], [east, 97.2, 20.0, 6.6], [site, 85.2, -21.4, 7.6],
+    [south, 84.0, 21.8, 6.4], [south, 88.4, 22.6, 7.4], [south, 91.8, 22.2, 5.8], [east, 97.2, 20.0, 6.6],
   ];
   for (const [s, x, z, h] of firs) {
     gardenFir(s, x, z, h, [LIGHT.white, LIGHT.classic, LIGHT.party, LIGHT.gold][Math.round(x) % 4]);
     post(s, x, z, 0.8, 1.5);
   }
-  // The drift, small firs that bend under their load, and a sledge that did not get any further.
-  const { b } = site;
-  b.part('drift', () => {
-    for (const [x, z, rx, rz, h] of [[85.2, -18.4, 3.0, 1.9, 1.35], [83.6, -17.8, 1.6, 1.2, 0.85], [86.9, -17.7, 1.7, 1.3, 1.0], [85.4, -20.4, 3.2, 1.8, 1.9]] as const) b.at({ x, z }, () => snowMound(b, rx, rz, h, x, 9, 28));
-    b.at({ x: 84.3, y: 0.42, z: -16.5, ry: 0.5, rx: -0.3 }, () => sledge(site, PAINT.blue));
-  });
-  for (const [x, z, h] of [[83.4, -18.6, 2.6], [87.2, -18.8, 3.0], [85.6, -18.9, 2.2]] as const) gardenFir(site, x, z, h, LIGHT.gold);
-  block(site, 85.2, -18.0, 3.0, 1.3, 2.4);
 }
 
 /** Simple houses and the dark wood behind the first row. */
 function beyond(site: Site): void {
   for (const [x, z, ry, row] of [
-    [52, -30, 0.1, 1], [63, -32, -0.1, 0], [74, -33, 0.15, 1], [84, -36, -0.1, 0], [96, -33, -0.6, 1], [108, -21, -1.2, 0], [113, -6, -1.6, 1], [113, 8, -1.5, 0], [108, 22, -1.9, 1],
+    [52, -30, 0.1, 1], [59, -32, -0.1, 0], [88, -36, -0.1, 0], [96, -33, -0.6, 1], [108, -21, -1.2, 0], [113, -6, -1.6, 1], [113, 8, -1.5, 0], [108, 22, -1.9, 1],
     [96, 32, -2.6, 0], [84, 32, 3.0, 1], [73, 33, 3.2, 0], [62, 31.5, 3.1, 1], [51, 31, 3.3, 0],
   ] as const) townhouse(site, x, z, ry, row);
   const firs = firSet(site, true), dice = new Dice(seeded(771).next);
   for (let i = 0; i < 46; i++) {
     const a = -0.35 + (i / 45) * (Math.PI + 0.7), r = dice.range(40, 52);
+    if (Math.cos(a) > 0.8 && Math.abs(64 + Math.sin(a) * r * 1.05 - 70) < 9) continue;
     firs.add([64 + Math.sin(a) * r * 1.05, 0, -Math.cos(a) * r], dice.range(6, 11), i);
   }
 }

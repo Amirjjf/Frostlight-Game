@@ -267,7 +267,7 @@ function lay(site: Site, goods: Goods, counter: Counter): void {
 }
 
 /** Earthen mug with cocoa and a cap of cream. */
-function mug({ b }: Pick<Site, 'b'>, color: string, s = 1): void {
+export function mug({ b }: Pick<Site, 'b'>, color: string, s = 1): void {
   b.at({ s }, () => {
     b.use('paint', color, 1.1);
     lathe(b, [[0, 0], [0.042, 0], [0.047, 0.012], [0.045, 0.1], [0.049, 0.106], [0.04, 0.104], [0.04, 0.09]], { segments: 14, crease: 0.9 });

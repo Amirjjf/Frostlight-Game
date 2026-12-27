@@ -267,11 +267,52 @@ function fir(level: keyof typeof FIR_STYLES): Builder {
   });
 }
 
+/** Wind off the ice has filled the spaces between the twigs. A continuous folded blanket over
+ * each whorl keeps the weight and the rounded tips of the snow legible from the opposite shore. */
+function lakesideFir(near: boolean): Builder {
+  const tips = limbs();
+  return template((b) => {
+    b.use('pine', BARK);
+    lathe(b, [[0.032, -0.07], [0.02, 0.21], [0.008, 0.95]], { segments: 9, grainUp: true });
+    for (const { id, place } of tips) {
+      b.at(place, () => {
+        b.use('pine', id % 3 ? FIR.mid : FIR.deep, 0.86);
+        spray(b, 1, 0.25, near ? 9 : 4);
+        if (near) for (const side of [-1, 1]) for (let k = 0; k < 4; k++) {
+          b.at({ z: 0.24 + k * 0.16, y: droopAt(0.24 + k * 0.16), ry: side * 0.85, rx: 0.35 }, () => spray(b, 0.42 - k * 0.042, 0.082, 6));
+        }
+      });
+    }
+    for (let k = 0; k < 9; k++) {
+      const f = k / 8.6, y = 0.107 + 0.84 * f, radius = 0.29 * (1 - f) ** 0.8 + 0.015;
+      const n = 9 - Math.round(f * 4), count = n * (near ? 10 : 6);
+      const turn = k * 4.8;
+      for (const snow of [false, true]) {
+        const profile = snow ? [[0.25, 0.03], [0.88, 0], [1, 0.022], [0.97, 0.05], [0.75, 0.09], [0.4, 0.146], [0, 0.19]]
+          : [[0.08, 0.016], [1.06, -0.016], [1.03, 0.008], [0.52, 0.089], [0, 0.14]];
+        b.use(snow ? 'snow' : 'pine', snow ? SNOW : FIR.deep, snow ? 1.17 : 0.8);
+        surface(b, count + 1, profile.length, (i, j, p) => {
+          const a = i / count * Math.PI * 2, [u, v] = profile[j];
+          const tuft = Math.cos(a * n), wave = Math.sin(a * 3 + turn) + Math.cos(a * 5 + k);
+          const r = u * radius * (0.82 + tuft * 0.135 + wave * 0.062 + (snow ? 0 : 0.06 * (i % 2)));
+          p[0] = r * Math.sin(a + turn);
+          p[2] = r * Math.cos(a + turn);
+          p[1] = y + v * (1 - f * 0.26) - r * (0.07 + 0.08 * tuft + 0.04 * wave);
+        }, { wrap: true, shade: (_, j) => j < 2 ? 0.62 : 1 });
+      }
+    }
+  });
+}
+
 /** Firs of one district. Distances are in tree heights, so small potted firs refine as late as they should. */
 export function firSet({ assembly, district }: Site, backdrop = false): InstanceSet {
   const name = backdrop ? 'fir-skyline' : `fir-${district}`;
   return assembly.set(name, () => {
     const model = (level: keyof typeof FIR_STYLES) => assembly.model(`fir-${level}`, () => fir(level));
+    if (district === 'lake') {
+      const covered = (near: boolean) => assembly.model('lake-fir-' + near, () => lakesideFir(near));
+      return new InstanceSet(name, district, [{ until: 1.8, model: covered(true) }, { until: Infinity, model: covered(false) }], { relative: true, shadow: !backdrop });
+    }
     const levels: Level[] = backdrop
       ? [{ until: 5, model: model('far') }, { until: Infinity, model: model('skyline') }]
       : [{ until: 2, model: model('near') }, { until: 8, model: model('mid') }, { until: 13, model: model('far') }, { until: Infinity, model: model('distant') }];

@@ -375,7 +375,7 @@ export function outerGround(site: Site): void {
     const x = xs[i], z = zs[j];
     const away = streetDistance(x, z);
     out[0] = x;
-    out[1] = away <= 0 ? -0.12 : -0.12 + (groundHeight(x, z) + 0.12) * smoothstep(3, 11, away);
+    out[1] = (z < -20 && (x > 57 || z < -46)) || away <= 0 ? -0.12 : -0.12 + (groundHeight(x, z) + 0.12) * smoothstep(3, 11, away);
     out[2] = z;
   }, { uv: (i, j) => [xs[i], zs[j]] });
 }

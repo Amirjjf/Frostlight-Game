@@ -13,6 +13,7 @@ import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOT
 import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
+import { raiseLake, requestLake } from './lake';
 import { raiseMarket, requestMarket } from './market';
 import { AfterSight, Sight, Upload } from './sight';
 import { DETAIL, Site, WorldData } from './site';
@@ -28,10 +29,10 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
-  const market = await requestMarket(detail);
+  const [market, lake] = await Promise.all([requestMarket(detail), requestLake(detail)]);
   const site = (district: 'row' | 'square', chunk: string, stream: string) => new Site(assembly, data, district, chunk, new Dice(random(stream)), detail);
 
-  data.colliders.push({ shape: 'box', position: [0, -0.5, 15], halfSize: [110, 0.5, 115] }, ...houseColliders(), ...borders());
+  data.colliders.push({ shape: 'box', position: [0, -0.5, -10], halfSize: [110, 0.5, 140] }, ...houseColliders(), ...borders());
   data.spot('start', 0, 88, Math.PI, 'row');
 
   outerGround(site('row', 'outer', 'world:outer'));
@@ -102,7 +103,10 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
   for (const spot of bake.spots) data.spots.set(spot.id, spot);
   for (const [name, points] of bake.paths) data.paths.set(name, points);
   for (const lamp of bake.lamps) lights.addLamp(lamp);
-  const sight = new Sight(root, east.root);
+  const north = await lake(), water = raiseLake(north, data, input);
+  colliders.push(...north.colliders);
+  const sight = new Sight(root, east.root, water.root);
+  root.add(water.root);
   root.add(east.root, new Upload(east.root), new AfterSight(sight));
   // First in line, because it decides about the others.
   root.children.unshift(sight);
@@ -118,6 +122,7 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
     update(dt, time) {
       smoke.update(time);
       east.update(time);
+      water.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);
     },
   };

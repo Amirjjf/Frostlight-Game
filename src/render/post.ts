@@ -61,6 +61,9 @@ function mist(scene: Scene, camera: PerspectiveCamera, feet: Vector3, indoors: U
       float low = exp2(-max(0.0, endPoint.y) * 0.45);
       float distant = smoothstep(48.0, 142.0, metres);
       float density = 0.006 + 0.005 * distant + low * (0.002 + 0.015 * lake);
+      // The player can see the clock across the lake. Keep the low blue haze,
+      // but let light pass through the clear air above it.
+      density *= 1.0 - 0.62 * smoothstep(48.0, 76.0, -eyeToWorld[3].z);
       float optical = max(0.0, metres - 3.0) * density;
       float veil = 1.0 - exp2(-optical * (0.55 + optical));
       float distanceFade = 1.0 - smoothstep(85.0, 170.0, metres);

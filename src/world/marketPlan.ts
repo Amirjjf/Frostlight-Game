@@ -17,7 +17,7 @@ export const WAY: readonly (readonly [number, number])[] = [
 
 /** Smaller ways: to Bram and on towards the lake, and to the snowball range. */
 export const BRANCHES: readonly (readonly (readonly [number, number])[])[] = [
-  [[79.6, -5.0], [81.6, -7.6], [82.6, -10.6], [83.8, -13.6], [85.0, -16.4]],
+  [[79.6, -5.0], [81.6, -7.6], [82.6, -10.6], [83.8, -13.6], [85.0, -16.4], [85.2, -19.0], [85, -22]],
   [[79.8, 5.4], [81.6, 8.0], [83.4, 11.2], [84.2, 13.6]],
 ];
 
@@ -97,7 +97,7 @@ export const SWEPT: readonly { x: number; z: number; r: number; core: number }[]
   { x: 78.9, z: -8.8, r: 1.1, core: 0.7 }, { x: 71.0, z: 7.95, r: 1.1, core: 0.7 },
 ];
 
-function along(points: readonly (readonly [number, number])[], x: number, z: number): number {
+export function along(points: readonly (readonly [number, number])[], x: number, z: number): number {
   let best = Infinity;
   for (let i = 1; i < points.length; i++) {
     const px = points[i - 1][0], pz = points[i - 1][1], ax = points[i][0] - px, az = points[i][1] - pz;

@@ -309,6 +309,7 @@ export function districtAt(x: number, z: number): DistrictId {
   if (Math.hypot(x, z) < 31) return 'square';
   if (z >= 28 && Math.abs(x) < 34) return 'row';
   if (Math.hypot(x - 10, z + 95) < 44) return 'lake';
+  if (x > 38 && z < -27) return 'lake';
   if (x > 38) return 'market';
   if (z < -52) return x < -28 ? 'hill' : 'lake';
   if (x < -38) return 'lane';

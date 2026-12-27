@@ -10,6 +10,7 @@ import { groundLight } from './groundLight';
 import { streetInstances } from './instances';
 import { finaleStudy, mountLookdev } from './lookdev';
 import { WinterMaterials } from './materials';
+import { mirrorLake } from './mirrorLake';
 import { createMoon } from './moon';
 import { createPost } from './post';
 import { pipStudy } from './pipStudy';
@@ -68,6 +69,8 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   }
   const moon = createMoon(scene, library?.environment);
   const sky = createSky(scene, context.random('night-sky'));
+  const lake = world.root.getObjectByName('lake');
+  const ice = lake && !study ? mirrorLake(lake, sky.skyUniforms, lights, context.random('skate-marks')) : null;
   const snow = createSnowfall(scene, context.random('snowfall'));
   const starlight = finaleLight(scene);
   const preview = params.get('lookdev') === 'finale' ? finaleStudy(context, params) : null;
@@ -206,6 +209,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       moon.follow(study?.centre ?? focus);
       sky.draw(renderer);
       ground?.draw(renderer, camera, focus, current === presets.high || current === presets.ultra);
+      ice?.draw(renderer, camera);
       street?.select(camera, moon.updatingShadow);
       try {
         post.render(dt);
@@ -235,6 +239,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       post.dispose();
       renderer.autoClear = previousAutoClear;
       snow.dispose();
+      ice?.dispose();
       sky.dispose();
       moon.dispose();
       ground?.dispose();

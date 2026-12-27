@@ -34,6 +34,8 @@ interface Item {
 }
 
 const eye = new Vector3(), matrix = new Matrix4(), frustum = new Frustum();
+const mouth = new Box3(new Vector3(80, 0, -26), new Vector3(91, 13, -17));
+const lakeSkyline = /^(outer|square-tree|bough-|sparks-great-tree)/;
 const gate = new Box3(new Vector3(WEST, 0, LEFT), new Vector3(EAST, CROWN, RIGHT));
 const near = new Box3(new Vector3(EAST - 0.1, 0, LEFT), new Vector3(EAST, CROWN, RIGHT));
 const back = new Box3(new Vector3(WEST, 0, LEFT), new Vector3(WEST + 0.1, CROWN, RIGHT));
@@ -76,7 +78,7 @@ export class Sight extends LOD {
   private readonly city: Item[];
   private readonly market: Item[];
 
-  constructor(city: Object3D, private readonly marketRoot: Object3D) {
+  constructor(city: Object3D, private readonly marketRoot: Object3D, private readonly lakeRoot: Object3D) {
     super();
     this.name = 'sight';
     city.updateMatrixWorld(true);
@@ -92,6 +94,16 @@ export class Sight extends LOD {
   override update(camera: Camera): void {
     eye.setFromMatrixPosition(camera.matrixWorld);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // The snowy bend behind Bram hides the rink, and the roofs hide the road from the square.
+    this.lakeRoot.visible = eye.z < -32 || (eye.x > 62 && eye.z < -5 && frustum.intersectsBox(mouth));
+    if (eye.z < -27) {
+      this.marketRoot.visible = eye.z > -46;
+      for (let i = 0; i < this.city.length; i++) {
+        const { object } = this.city[i];
+        object.visible = lakeSkyline.test(object.name);
+      }
+      return;
+    }
     const inside = eye.x >= WEST && eye.x <= EAST && eye.y < CROWN + 1 && eye.z > LEFT - 1 && eye.z < RIGHT + 1;
     if (inside) {
       // Under the vault every end is a window of its own.
@@ -124,6 +136,7 @@ export class Sight extends LOD {
 
   /** Everything again, for whoever is not bound to the eye of the camera. */
   reveal(): void {
+    this.lakeRoot.visible = true;
     this.marketRoot.visible = true;
     for (let i = 0; i < this.city.length; i++) this.city[i].object.visible = true;
     for (let i = 0; i < this.market.length; i++) this.market[i].object.visible = true;
