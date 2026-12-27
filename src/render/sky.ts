@@ -35,6 +35,15 @@ function cloudTexture(random: () => number) {
   return map;
 }
 
+/** The far curtain curls round the southern horizon over the lake. Shared with the ice. */
+export const lakeCurtain = /* glsl */ `
+  vec3 curtain(vec3 ray) {
+    float south = smoothstep(0.06, 0.6, ray.z) * smoothstep(43.0, 76.0, -cameraPosition.z);
+    vec3 fold = normalize(vec3(ray.x * 1.26 + 0.46, ray.y * 2.45, -abs(ray.z)));
+    return auroraAt(ray) + south * auroraAt(fold);
+  }
+`;
+
 const domeFragment = /* glsl */ `
   uniform float seconds;
   uniform float restored;
@@ -42,6 +51,7 @@ const domeFragment = /* glsl */ `
   varying vec3 direction;
   ${skyGradient}
   ${auroraLookup}
+  ${lakeCurtain}
   void main() {
     vec3 ray = normalize(direction);
     vec3 colour = nightSky(ray);
@@ -56,7 +66,7 @@ const domeFragment = /* glsl */ `
     colour = mix(colour, vec3(0.73, 0.83, 1.0) * surface, moon);
 
     vec2 p = ray.xz / (0.22 + max(0.0, ray.y));
-    colour += auroraAt(ray) * (AURORA_DORMANT + (1.0 - AURORA_DORMANT) * restored) * (1.0 - moon)
+    colour += curtain(ray) * (AURORA_DORMANT + (1.0 - AURORA_DORMANT) * restored) * (1.0 - moon)
       * (1.0 - 0.72 * exp2(-d * 7.0));
 
     vec2 drift = p * vec2(0.19, 0.48) + vec2(seconds * 0.002, 0.0);
@@ -141,6 +151,7 @@ export function createSky(scene: Scene, random: () => number) {
   stars.renderOrder = -900;
   scene.add(dome, stars);
   return {
+    skyUniforms: dome.material.uniforms,
     setVisible(value: boolean) { dome.visible = stars.visible = value; },
     resize(height: number) { size.value = Math.max(0.65, height / 1080); },
     update(time: number, total: number) { seconds.value = time; restored.value = total; },

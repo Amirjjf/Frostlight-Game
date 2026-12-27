@@ -32,7 +32,7 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
   const orders = deferred ? undefined : await orderAll(detail);
   const site = (district: 'row' | 'square', chunk: string, stream: string) => new Site(assembly, data, district, chunk, new Dice(random(stream)), detail);
 
-  data.colliders.push({ shape: 'box', position: [0, -0.5, 15], halfSize: [110, 0.5, 115] }, ...houseColliders(), ...borders());
+  data.colliders.push({ shape: 'box', position: [0, -0.5, -10], halfSize: [110, 0.5, 140] }, ...houseColliders(), ...borders());
   data.spot('start', 0, 88, Math.PI, 'row');
 
   outerGround(site('row', 'outer', 'world:outer'));
@@ -176,4 +176,8 @@ function cameras(data: WorldData): void {
   view('lane-gardens', [-53.6, 2.75, -1.7], [-55.1, 2.4, 6.6], 62);
   view('lane-up', [-72.2, 4.1, -3.2], [-94, 5.4, -4.6], 56);
   view('lane-wide', [-42.5, 15, 10], [-75, 1.5, -6], 58);
+  view('lake-shore', [47, 11.6, -137], [14, 5.2, -95], 49);
+  view('lake-ice', [23, 1.15, -107], [-8, 3.2, -89], 52);
+  view('lake-boathouse', [-9, 3.8, -104.7], [-22, 3.3, -91], 38);
+  view('lake-wide', [14, 58, -75], [11, 0, -89], 68);
 }

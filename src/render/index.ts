@@ -10,6 +10,7 @@ import { groundLight } from './groundLight';
 import { streetInstances } from './instances';
 import { finaleStudy, mountLookdev } from './lookdev';
 import { WinterMaterials } from './materials';
+import { mirrorLake } from './mirrorLake';
 import { createMoon } from './moon';
 import { createPost } from './post';
 import { pipStudy } from './pipStudy';
@@ -68,6 +69,21 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
   }
   const moon = createMoon(scene, library?.environment);
   const sky = createSky(scene, context.random('night-sky'));
+  const lake = world.root.getObjectByName('lake');
+  let ice: ReturnType<typeof mirrorLake> | undefined;
+  // In play the district joins after the title. Let the whole group arrive before
+  // reading its fir matrices, but catch them before the first LOD selection.
+  function prepareLake() {
+    lake!.removeEventListener('childadded', prepareLake);
+    queueMicrotask(() => {
+      if (!released) ice = mirrorLake(lake!, sky.skyUniforms, lights, context.random('skate-marks'));
+    });
+  }
+  let released = false;
+  if (lake && !study) {
+    if (lake.getObjectByName('lake-ground')) prepareLake();
+    else lake.addEventListener('childadded', prepareLake);
+  }
   const snow = createSnowfall(scene, context.random('snowfall'));
   const starlight = finaleLight(scene);
   const preview = params.get('lookdev') === 'finale' ? finaleStudy(context, params) : null;
@@ -206,6 +222,7 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       moon.follow(study?.centre ?? focus);
       sky.draw(renderer);
       ground?.draw(renderer, camera, focus, current === presets.high || current === presets.ultra);
+      ice?.draw(renderer, camera);
       street?.select(camera, moon.updatingShadow);
       try {
         post.render(dt);
@@ -235,6 +252,9 @@ export function createView(context: GameContext, world: WorldBuild, player: Play
       post.dispose();
       renderer.autoClear = previousAutoClear;
       snow.dispose();
+      released = true;
+      lake?.removeEventListener('childadded', prepareLake);
+      ice?.dispose();
       sky.dispose();
       moon.dispose();
       ground?.dispose();

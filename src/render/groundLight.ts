@@ -97,7 +97,7 @@ export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights,
       shade(x + u * c + v * s, z + v * c - u * s, sign ? 0.48 : 0.31, 1.36);
     }
   }
-  const fixed = count;
+  const fixed = rect.array.slice(0, count * 4), density = ink.array.slice(0, count * 4);
   // Find the light at the object, which can differ from the camera key.
   // Crossfade the two strongest projections through a tie.
   function project(x: number, z: number, radius: number, height: number, lift = 0) {
@@ -138,7 +138,14 @@ export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights,
     centre, texture: target.texture, reflections: bulbs?.texture ?? null,
     prepare() { props = propContacts(scene); },
     draw(renderer: WebGLRenderer, eye: Camera, focus: Vector3, shadows: boolean) {
-      count = fixed;
+      // Move by whole texels so the small contact shadows never swim.
+      centre.value.set(Math.round(focus.x / 0.75) * 0.75, Math.round(focus.z / 0.75) * 0.75);
+      count = 0;
+      for (let k = 0; k < fixed.length; k += 4) {
+        const x = fixed[k], z = fixed[k + 1], radius = fixed[k + 2];
+        if (Math.abs(x - centre.value.x) <= 48 + radius && Math.abs(z - centre.value.y) <= 48 + radius)
+          shade(x, z, radius, density[k + 3]);
+      }
       if (shadows) for (let i = 0; i < blockers.length; i++) {
         const { x, z, radius, height } = blockers[i];
         project(x, z, radius, height);
@@ -156,8 +163,6 @@ export function groundLight(scene: Scene, world: WorldBuild, lights: CityLights,
           shade(x + u * c + v * s, z + v * c - u * s, 0.29, 1.35);
         }
       }
-      // Move by whole texels so the small contact shadows never swim.
-      centre.value.set(Math.round(focus.x / 0.75) * 0.75, Math.round(focus.z / 0.75) * 0.75);
       for (let i = 0; i < scene.children.length && count + 4 <= capacity; i++) {
         const actor = scene.children[i];
         if (!actor.visible || (actor.name !== 'Snowfolk' && actor.name !== 'snowpal' && actor.name !== 'Pip')) continue;

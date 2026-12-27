@@ -16,6 +16,24 @@ const plump = (r: number, from: number, to: number) => (t: number) => (r + (from
 
 export type DeerPose = 'stand' | 'leap' | 'graze';
 
+/** Two raised wings, curled neck and a little amber bill, facing +X. */
+export function swan(site: LightSite): void {
+  const w = new LightWork(site, 0.021);
+  w.limb(smooth([[-1.03, 0.62, 0], [-0.62, 0.38, 0], [0, 0.31, 0], [0.47, 0.36, 0], [0.68, 0.5, 0]]),
+    t => 0.29 * Math.sin(Math.PI * t) ** 0.65 + 0.022, SPARK.white, { oval: 1.18, pitch: 0.095 });
+  w.limb(smooth([[0.38, 0.32, 0], [0.68, 0.55, 0], [0.54, 1, 0], [0.46, 1.35, 0], [0.65, 1.61, 0], [0.88, 1.56, 0]]),
+    t => 0.069 + 0.14 * (1 - t) ** 5 + 0.05 * t ** 7, SPARK.white, { pitch: 0.055 });
+  w.limb([[0.87, 1.56, 0], [0.97, 1.5, 0], [1.08, 1.39, 0]], t => 0.075 - t * 0.053, SPARK.gold, { pitch: 0.042 });
+  for (const side of [-1, 1]) {
+    w.dot([0.805, 1.62, side * 0.11], SPARK.blue, 0.028);
+    for (let k = 0; k < 3; k++) {
+      const z = side * (0.32 + k * 0.027);
+      w.line(smooth([[0.39, 0.41, z], [0.18, 0.68, z], [-0.35, 0.81 - k * 0.09, z], [-0.91 + k * 0.17, 0.94 - k * 0.18, z],
+        [-0.54 + k * 0.14, 0.48 - k * 0.06, z], [-0.04, 0.32, z], [0.39, 0.41, z]]), k === 1 ? SPARK.gold : SPARK.white, { every: 0.052 });
+    }
+  }
+}
+
 interface DeerStyle {
   body?: string;
   /** The first one of a team has a red nose. */

@@ -21,6 +21,8 @@ export function reflections(root: Object3D, lights: CityLights) {
   const levels = new Float64Array(districts.length);
   let version = -1;
   for (const id of districts) {
+    // Mirror Lake has its own reflection pass and no paving.
+    if (id === 'lake') continue;
     const bulbs: number[] = [], colours: number[] = [];
     root.traverse(object => {
       // Before the first LOD update each level holds the full set in world

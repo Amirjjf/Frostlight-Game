@@ -226,7 +226,7 @@ function shovelled(site: Site): void {
 }
 
 /** Clock tower rising from the town hall: square shaft, belfry with open arches and a snowy spire. */
-function clockTower(site: Site): void {
+export function clockTower(site: Site): void {
   const { b } = site;
   const hall = LOTS.find((l) => l.spec.id === 'town-hall')!;
   // The shaft grows out of the cornice below the top storey.
