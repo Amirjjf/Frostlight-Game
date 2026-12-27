@@ -165,8 +165,8 @@ test('the lamplighter visits lamps on both sides of the street', () => {
 
 test('twenty minutes of errands: all of them go round, and nobody ends up inside anything', () => {
   const board = createBoard();
-  // Merry Market has a test of its own, in merry.test.ts; with its people too this one outlasts its limit.
-  const own = street(board).filter((member) => Math.abs(member.home.x) < 37 && !member.roams);
+  // Merry Market and Mirror Lake have tests of their own, in merry.test.ts and lake.test.ts; with their people too this one outlasts its limit.
+  const own = street(board).filter((member) => Math.abs(member.home.x) < 37 && member.home.z > -50 && !member.roams);
   const chance = createRandom(1224);
   const folk = own.map((member) => new Folk(member, chance(`npc:${member.id}`)));
   const around: Surroundings = { pip: null, folk: [], obstacles };

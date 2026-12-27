@@ -296,19 +296,6 @@ describe('fixed-step snowman controller', () => {
     expect(player.motion.skating).toBe(false);
   });
 
-  it('meets the closed west shore before it can enter the future hill route', async () => {
-    const { player, input, advance } = await course([
-      box([0, -0.5, -10], [110, 0.5, 140]), ...lake.colliders,
-    ], groundKind, [-17, 0, -101], [], groundHeight);
-    player.movementHeading = -Math.PI / 2;
-    input.moveZ = 1;
-    advance(480);
-    expect(player.feet.x).toBeLessThan(-26);
-    expect(player.feet.x).toBeGreaterThan(-32);
-    expect(player.motion.grounded).toBe(true);
-    expect(Math.hypot(player.feet.x - 10, player.feet.z + 95)).toBeLessThan(41.5);
-  });
-
   it('recovers at the start without interpolating from below the world', async () => {
     const { player, advance } = await course([box([2, -0.5, 3], [3, 0.5, 3])], () => 'snow', [2, 0, 3]);
     player.teleport([12, 0, 0], Math.PI);

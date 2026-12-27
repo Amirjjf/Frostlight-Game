@@ -39,6 +39,7 @@ The title never waits for a district outside the city. `OUTER` in `src/world/out
 - **request**: `workshop(...)` with the district's worker, as in `lane.ts`. The bake holds at least `town`, `colliders`, `spots`, `paths` and `lamps` (`DistrictBake`).
 - **raise**: a generator that makes the scene from the bake. Use `yield* raising(...)` and `yield` between other long steps, so that no step takes more than a few milliseconds.
 - **entrance**: a game that starts within 60 m of it, or inside the district, waits behind the loading screen. **passage**, optional: the arch through which the district and the square see each other. It is shut until the district stands. Without one the district is always drawn. **rides**, optional: known from the start, so a seat may only depend on the clock.
+- **Observatory Hill** sees everything at once. From up there `HillWing` in `sight.ts` replaces the houses of the city by light copies (`farTown` in `districts/hill.ts`); the Great Tree, the strings of light and the figures stay real. Change a house of the square, and its copy changes with the bake.
 
 After the title at most two workers build at a time. Once the detail of the city is done, each district is raised, compiled (`prepareDistrict` in `src/core/game.ts`) and sent to the graphics card between the frames, and appears in one go. Everybody who loads in the background takes turns through `betweenFrames` in `src/interiors/loading.ts`. With `?view=` everything is built before the first picture.
 
