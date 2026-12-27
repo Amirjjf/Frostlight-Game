@@ -126,6 +126,8 @@ class Fade {
   private readonly copies = new Map<Material, Material>();
   private readonly originals = new Map<Mesh, Material>();
   private opacity = 1;
+  /** While the driver draws its first see-through picture, nobody takes the copies off. */
+  private warming = false;
 
   constructor(private readonly root: Object3D) {}
 
@@ -140,8 +142,24 @@ class Fade {
     this.root.traverse(this.wear);
   }
 
+  /** Compiles the shaders, then draws Pip once with them: the driver only finishes them for a real picture. */
+  async prepare(compile: (body: Object3D) => Promise<unknown>, drawn: () => Promise<unknown>): Promise<void> {
+    this.set(0.99);
+    const compiled = compile(this.root);
+    this.clear();
+    await compiled;
+    this.warming = true;
+    this.set(0.99);
+    try {
+      await drawn();
+    } finally {
+      this.warming = false;
+      this.clear();
+    }
+  }
+
   clear(): void {
-    if (this.opacity === 1) return;
+    if (this.warming || this.opacity === 1) return;
     this.opacity = 1;
     this.root.visible = true;
     for (const [mesh, material] of this.originals) mesh.material = material;
@@ -463,6 +481,11 @@ export class FollowCamera implements CameraRig {
     if (dt === 0) this.opacity.snap(wanted);
     else this.opacity.update(wanted, 10, dt);
     this.fade.set(this.opacity.value);
+  }
+
+  /** Lets `compile` get the see-through Pip ready. Otherwise the game stops for a moment when the camera first comes close. */
+  async prepareFade(compile: (body: Object3D) => Promise<unknown>, drawn: () => Promise<unknown>): Promise<void> {
+    await this.fade?.prepare(compile, drawn);
   }
 
   dispose(): void {
