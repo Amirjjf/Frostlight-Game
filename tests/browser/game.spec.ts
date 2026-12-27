@@ -95,6 +95,103 @@ test('loads, walks, runs, jumps and continues at the saved position after reload
   expect((await position(page))[1]).toBeCloseTo(saved[1], 1);
 });
 
+test('walking collects a cane and a present and Continue keeps both gone', async ({ page }) => {
+  test.setTimeout(110_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await watchAudio(page);
+  await newGame(page, false);
+  const targets = [
+    { list: 'candy', id: 'candy.01', x: 1.9, z: 86.8, approach: -1, middle: 0.68 },
+    { list: 'presents', id: 'present.02', x: -3.4, z: 77.9, approach: 1, middle: 0.47 },
+  ] as const;
+  const save = () => page.evaluate(() => window.__frost!.save());
+  const capture = async ({ x, z, approach, middle }: typeof targets[number]) => {
+    const height = groundHeight(x, z);
+    await page.evaluate(async ({ x, z, approach, y }) => {
+      const debug = window.__frost!;
+      debug.teleport([0, 0, 88], Math.PI);
+      debug.freeze(2);
+      debug.setCamera([x + 2.8 * approach, y + 0.68, z + 0.52], [x, y, z], 42);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, { x, z, approach, y: height + middle });
+    const { width, height: viewHeight } = page.viewportSize()!;
+    return (await page.screenshot({ clip: { x: width / 2 - 32, y: viewHeight / 2 - 36, width: 64, height: 72 } })).toString('base64');
+  };
+  const difference = (first: string, second: string) => page.evaluate(async ([a, b]) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 72;
+    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+    const pixels = async (value: string) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${value}`;
+      await img.decode();
+      context.drawImage(img, 0, 0);
+      return context.getImageData(0, 0, canvas.width, canvas.height).data;
+    };
+    const one = await pixels(a), two = await pixels(b);
+    let changed = 0;
+    for (let i = 0; i < one.length; i += 4) {
+      if (Math.abs(one[i] - two[i]) + Math.abs(one[i + 1] - two[i + 1]) + Math.abs(one[i + 2] - two[i + 2]) > 48) changed++;
+    }
+    return changed / (one.length / 4);
+  }, [first, second]);
+
+  const original: string[] = [];
+  for (const target of targets) {
+    original.push(await capture(target));
+    const x = target.x + 2 * target.approach;
+    await page.evaluate(({ x, y, z, heading }) => {
+      window.__frost!.freeze(null);
+      window.__frost!.teleport([x, y, z], heading);
+    }, { x, y: groundHeight(x, target.z), z: target.z, heading: -target.approach * Math.PI / 2 });
+    expect((await save())[target.list]).toEqual([]);
+    await page.keyboard.down('w');
+    try {
+      await expect.poll(async () => (await save())[target.list]).toEqual([target.id]);
+    } finally {
+      await page.keyboard.up('w');
+    }
+    await expect(page.locator(`[data-counter="${target.list}"] b`)).toHaveText('1');
+    await expect.poll(() => heard(page, target.list === 'candy' ? 'candy' : 'present')).toBeGreaterThan(0);
+  }
+  const picked = [await capture(targets[0]), await capture(targets[1])];
+  for (let i = 0; i < targets.length; i++) expect(await difference(original[i], picked[i]), targets[i].id).toBeGreaterThan(0.1);
+
+  await page.reload();
+  await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 32_000 });
+  await expect(menu(page)).toBeHidden();
+  const checkSave = async () => {
+    const current = await save();
+    for (const target of targets) expect(current[target.list]).toEqual([target.id]);
+  };
+  await checkSave();
+  for (let i = 0; i < targets.length; i++) {
+    expect(await difference(picked[i], await capture(targets[i])), targets[i].id).toBeLessThan(0.09);
+  }
+
+  await page.keyboard.press('Escape');
+  const tally = page.getByRole('dialog', { name: 'Paused' }).getByRole('listitem');
+  await expect(tally.filter({ hasText: /Presents\s*1 of 12/ })).toBeVisible();
+  await expect(tally.filter({ hasText: /Candy canes\s*1 of 30/ })).toBeVisible();
+  await pause(page).getByRole('button', { name: 'Return to main menu' }).click();
+  await menu(page).getByRole('button', { name: 'Continue' }).click();
+  await expect(menu(page)).toBeHidden();
+  await checkSave();
+  for (let i = 0; i < targets.length; i++) {
+    expect(await difference(picked[i], await capture(targets[i])), targets[i].id).toBeLessThan(0.09);
+  }
+  await page.keyboard.press('Escape');
+  await pause(page).getByRole('button', { name: 'Return to main menu' }).click();
+  await menu(page).getByRole('button', { name: 'New game' }).click();
+  await page.getByRole('button', { name: 'Start anew' }).click();
+  await expect.poll(async () => (await save()).candy).toEqual([]);
+  expect((await save()).presents).toEqual([]);
+  for (let i = 0; i < targets.length; i++) {
+    expect(await difference(original[i], await capture(targets[i])), targets[i].id).toBeLessThan(0.09);
+  }
+});
+
 test('Esc pauses and resumes with or without capture, and settings apply in place', async ({ page }) => {
   await watchAudio(page);
   await newGame(page);
