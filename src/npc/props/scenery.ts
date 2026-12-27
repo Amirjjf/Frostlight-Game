@@ -6,7 +6,7 @@
 import {
   AdditiveBlending, type BufferAttribute, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, DataTexture,
   DynamicDrawUsage, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LinearFilter, type Material,
-  Matrix4, Mesh, MeshBasicMaterial, type Object3D, Points, PointsMaterial, BufferGeometry as Geometry, Quaternion,
+  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Points, PointsMaterial, BufferGeometry as Geometry, Quaternion,
   TorusGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -16,6 +16,7 @@ import { TRIMMED_FIR } from '../../world/layout';
 import { firTips } from '../../world/parts/fir';
 import { BAUBLES, type Board, LOAVES, PATH_STEPS } from '../board';
 import type { Folk } from '../folk';
+import { DRIFT } from '../lake';
 import { BAUBLE_BOX, BREAD_STAND, FIR, HEAP, PATH, SNOWMAN, WALL_TURN, WALLS } from '../places';
 import type { Arms } from '../pose';
 import { createShape, type Shape } from './build';
@@ -119,6 +120,19 @@ export function createScenery(
     stands.push(group);
     return group;
   };
+
+  // ---------------------------------------------------------------- the drift on Mirror Lake
+  // Swept off the ice into a soft heap, where the one who is still learning keeps ending up. Out on the dark ice no
+  // lamp reaches it, so it keeps a little of the sky's light of its own, as the banks have theirs baked in.
+  const bright = new MeshStandardMaterial({ color: SNOW, vertexColors: true, roughness: 0.95, emissive: '#3b4763' });
+  owned.push(bright);
+  model((s) => {
+    lump(s, 0.6, 0, 0.04, 0, 0.7, 1);
+    lump(s, 0.42, 0.55, 0.02, -0.15, 0.6, 3);
+    lump(s, 0.45, -0.52, 0.02, 0.12, 0.55, 5);
+    lump(s, 0.3, 0.12, 0.02, -0.52, 0.55, 2);
+    lump(s, 0.24, -0.3, 0.02, 0.56, 0.5, 4);
+  }, bright, stand(DRIFT.x, DRIFT.z));
 
   // ---------------------------------------------------------------- the baker's stand
   const table = stand(BREAD_STAND.x, BREAD_STAND.z);

@@ -11,6 +11,7 @@ import { comeOut, type Doorway, doorway, goIn } from './doorways';
 import { errands } from './errands';
 import type { Folk, FolkConfig, Task } from './folk';
 import { hosts } from './hosts';
+import { lakePeople } from './lake';
 import { lanePeople } from './lane';
 import { market, stalls } from './market';
 import { merry } from './merry';
@@ -45,6 +46,10 @@ export interface CastMember extends FolkConfig {
    * not there to be talked to.
    */
   seat?: (brain: Folk) => void;
+  /** How far forward the body is bent over just now, in radians, as after a tumble. Asked after `seat`. */
+  tip?: () => number;
+  /** Only passes by: waves, but is not there to be talked to. */
+  quiet?: boolean;
   /** A look round of their own, every time they are updated. */
   watch?: (brain: Folk) => void;
   /** Wears a post bag. */
@@ -324,6 +329,7 @@ export function cast(places: Places, colliders: WorldBuild['colliders'], obstacl
     ...admirers(board),
     ...merry(places.spots, board),
     ...lanePeople(places.spots),
+    ...lakePeople(places.spots, board),
     ...hosts(places.interiors),
   ];
 }
