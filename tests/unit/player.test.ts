@@ -531,6 +531,7 @@ describe('the camera with Pip close to a wall', () => {
   });
 
   test('keeps Pip in view beside the bakery door, and takes the corners gently as it turns', async () => {
+    // This builds the whole city, which takes most of the time.
     const world = await buildStreet();
     const { physics } = await createContext(world);
     cleanup.push(() => physics.dispose());
@@ -560,5 +561,5 @@ describe('the camera with Pip close to a wall', () => {
     // One house corner still has to be stepped round at once.
     expect(worst).toBeLessThan(1);
     expect(closest).toBeGreaterThan(0.1);
-  }, 30_000);
+  }, 90_000);
 });
