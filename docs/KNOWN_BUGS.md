@@ -9,3 +9,4 @@
 | B5 | Low | activities | Snowball targets of the two snowfolk on the bench are probably about 0.5 m too low, because the seat height is ignored | claude2 | fixed in P3 |
 | B6 | Medium | render | Close up, snow under a street lamp looked tan like sand | codex1 | fixed in M1 |
 | B7 | Low | world | Bakery room: the view through the windows is crude, the door side is dark and a little empty | codex1 | with H3b |
+| B8 | Low | ui | Closing screen in a very small window (800 x 450): the button "Title screen" lies under the key hints | claude3 | open |
