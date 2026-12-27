@@ -6,10 +6,17 @@ import { createPhysics } from '../../src/physics';
 import { FIXED_STEP } from '../../src/physics/world';
 import { CameraOrbit, FollowCamera } from '../../src/player/camera';
 import { SnowmanController } from '../../src/player/controller';
+import lakeFacts from '../../src/world/facts/lake.json' with { type: 'json' };
+import marketFacts from '../../src/world/facts/market.json' with { type: 'json' };
+import { pier, shore } from '../../src/world/lakePlan';
+import type { Facts } from '../../src/world/outerFacts';
+import { groundHeight, groundKind } from '../../src/world/terrain';
 
 const box = (position: Vec3, halfSize: Vec3): ColliderDesc => ({ shape: 'box', position, halfSize });
 const floor = box([0, -0.5, 0], [30, 0.5, 30]);
 const cleanup: Array<() => void> = [];
+const lake = lakeFacts as unknown as Pick<Facts, 'paths' | 'colliders'>;
+const market = marketFacts as unknown as Pick<Facts, 'colliders'>;
 
 afterEach(() => {
   for (const dispose of cleanup.splice(0).reverse()) dispose();
@@ -20,6 +27,7 @@ async function course(
   groundKind: WorldBuild['groundKind'] = () => 'snow',
   start: Vec3 = [0, 0, 0],
   extraSpots: readonly Spot[] = [],
+  height?: WorldBuild['groundHeight'],
 ) {
   const physics = await createPhysics();
   cleanup.push(() => physics.dispose());
@@ -40,7 +48,7 @@ async function course(
   };
   const spots = new Map<string, Spot>([['start', { id: 'start', position: start, facing: 0, district: 'row' }]]);
   for (const spot of extraSpots) spots.set(spot.id, spot);
-  const player = new SnowmanController(physics, { groundKind, spots }, model, input);
+  const player = new SnowmanController(physics, { groundKind, spots, groundHeight: height }, model, input);
   cleanup.push(() => player.dispose());
   const advance = (frames: number, dt = FIXED_STEP) => {
     for (let frame = 0; frame < frames; frame++) {
@@ -231,6 +239,74 @@ describe('fixed-step snowman controller', () => {
     expect(snow.player.motion.skating).toBe(false);
     expect(ice.player.motion.speed).toBeGreaterThan(1.5);
     expect(snow.player.motion.speed).toBeLessThan(0.01);
+    ice.advance(210);
+    expect(ice.player.motion.speed).toBeLessThan(0.05);
+  });
+
+  it('carries forward momentum into a turn and can push back to brake', async () => {
+    const { player, input, advance } = await course([floor], () => 'ice');
+    input.moveZ = 1;
+    advance(80);
+    const before = player.position.clone();
+    player.movementHeading = Math.PI / 2;
+    advance(18);
+    expect(player.position.x - before.x).toBeGreaterThan(0.2);
+    expect(player.position.z - before.z).toBeGreaterThan(0.4);
+    advance(62);
+    input.moveZ = -1;
+    advance(7);
+    expect(player.motion.speed).toBeLessThan(0.4);
+    advance(22);
+    expect(Math.sin(player.heading)).toBeLessThan(-0.65);
+  });
+
+  it('walks from the market to the lake, follows the shore and returns via the ice and the jetty', async () => {
+    const paths = new Map(lake.paths);
+    const road = paths.get('market-to-lake')!;
+    const ground = box([0, -0.5, -10], [110, 0.5, 140]);
+    const { player, input, advance } = await course([
+      ground, ...lake.colliders, ...market.colliders,
+    ], groundKind, road[0], [], groundHeight);
+    const go = (x: number, z: number) => {
+      input.moveZ = 1;
+      for (let frames = 0; frames < 720; frames++) {
+        const dx = x - player.feet.x, dz = z - player.feet.z;
+        if (Math.hypot(dx, dz) < 0.43) return;
+        player.movementHeading = Math.atan2(dx, dz);
+        advance(1);
+      }
+      expect.fail(`Blocked en route to ${x},${z} at ${player.feet.toArray()}`);
+    };
+    for (const [x, , z] of road.slice(1, -3)) go(x, z);
+    // The snowy lane outside the railing leads to the first swan on the southern bank.
+    for (let a = 100; a >= 60; a -= 5) go(...shore(a, 37));
+    for (let a = 65; a <= 100; a += 5) go(...shore(a, 37));
+    for (const [x, , z] of road.slice(-3)) go(x, z);
+    expect(player.motion.skating).toBe(true);
+    const ring = paths.get('lake-ring')!;
+    for (const [x, , z] of [...ring.slice(12), ...ring.slice(1, 13)]) go(x, z);
+    expect(player.motion.skating).toBe(true);
+    const jetty = paths.get('lake-jetty')!;
+    for (const [x, , z] of jetty.slice(1)) go(x, z);
+    expect(player.motion.skating).toBe(false);
+    expect(player.feet.y).toBeCloseTo(0.16, 1);
+    go(...pier(0, 13));
+    expect(player.motion.skating).toBe(true);
+    for (const [x, , z] of [jetty[1], ...road.slice().reverse()]) go(x, z);
+    expect(player.motion.skating).toBe(false);
+  });
+
+  it('meets the closed west shore before it can enter the future hill route', async () => {
+    const { player, input, advance } = await course([
+      box([0, -0.5, -10], [110, 0.5, 140]), ...lake.colliders,
+    ], groundKind, [-17, 0, -101], [], groundHeight);
+    player.movementHeading = -Math.PI / 2;
+    input.moveZ = 1;
+    advance(480);
+    expect(player.feet.x).toBeLessThan(-26);
+    expect(player.feet.x).toBeGreaterThan(-32);
+    expect(player.motion.grounded).toBe(true);
+    expect(Math.hypot(player.feet.x - 10, player.feet.z + 95)).toBeLessThan(41.5);
   });
 
   it('recovers at the start without interpolating from below the world', async () => {

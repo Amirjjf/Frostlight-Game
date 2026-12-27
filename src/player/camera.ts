@@ -105,7 +105,7 @@ export class CameraOrbit {
       const room = pitchDelta > 0 ? MAX_PITCH - this.targetPitch : this.targetPitch - MIN_PITCH;
       this.targetPitch = clamp(this.targetPitch + pitchDelta * Math.min(1, room / PITCH_FEATHER), MIN_PITCH, MAX_PITCH);
     } else {
-      this.quietTime += dt;
+      this.quietTime = player.motion.skating ? 0 : this.quietTime + dt;
       // Avoid steering the player's movement while they strafe or back up.
       if (!riding && !this.resting && this.quietTime > AUTO_ALIGN_DELAY && input.moveX === 0 && input.moveZ >= 0) {
         this.targetYaw += angleDifference(player.heading, this.targetYaw) * (1 - Math.exp(-1.3 * dt));
@@ -371,7 +371,7 @@ export class FollowCamera implements CameraRig {
 
     const fov = this.reducedMotion || dt === 0
       ? this.defaultFov
-      : this.fov.update(this.defaultFov + 3.5 * Math.min(1, motion.speed / 5.4), 5, dt);
+      : this.fov.update(this.defaultFov + (motion.skating ? 1.3 : 3.5) * Math.min(1, motion.speed / 5.4), 5, dt);
     if (this.reducedMotion) this.fov.snap(fov);
     if (Math.abs(fov - this.camera.fov) > 0.001) {
       this.camera.fov = fov;

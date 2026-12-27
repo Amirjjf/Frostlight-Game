@@ -336,6 +336,31 @@ describe('ice trail', () => {
     game.dispose();
     env.clean();
   });
+
+  it('resumes at the saved checkpoint without crediting a jump across the trail', () => {
+    const env = harness();
+    const motion: Motion = { speed: 3, grounded: true, verticalSpeed: 0, skating: true, turn: 0 };
+    const player = { motion, position: new Vector3() };
+    const points = new IceTrace(pattern, 0.1).checkpoints;
+    let teleportCount = 0;
+    const game = createIceTrail(env.context, { player, pattern, tolerance: 0.1, teleportCount: () => teleportCount });
+    const middle = points[2];
+    player.position.fromArray(middle).add(new Vector3(-0.3, 0, 0));
+    game.startAt(2);
+    expect(env.progress.map(({ done }) => done)).toEqual([2]);
+    advance(game, 1);
+    teleportCount++;
+    player.position.x += 0.6;
+    advance(game, 1);
+    expect(game.done).toBe(2);
+    for (const point of points.slice(2)) {
+      player.position.fromArray(point);
+      advance(game, 1);
+    }
+    expect(env.complete.at(-1)?.score).toBe(points.length);
+    game.dispose();
+    env.clean();
+  });
 });
 
 describe('beacons', () => {

@@ -6,8 +6,10 @@ import type { StoryEvent } from '../../src/quests/types';
 import { newSave } from '../../src/state/save';
 import { createRandom } from '../../src/core/random';
 import { generateLightPuzzle } from '../../src/activities/light-graph';
+import { lakeTrailPattern } from '../../src/activities/ice-rules';
 import { CAROUSEL } from '../../src/world/marketPlan';
 import laneFacts from '../../src/world/facts/lane.json' with { type: 'json' };
+import { HUT, pier } from '../../src/world/lakePlan';
 import { doorX, homePoint, LANE_HOMES } from '../../src/world/lanePlan';
 import { groundHeight } from '../../src/world/terrain';
 import { audioTargets, heard, watchAudio } from './audio';
@@ -512,8 +514,51 @@ async function runMarketLeg(page: Page, x: number, z: number) {
   }
 }
 
-const marketQuest = (page: Page, id: 'market' | 'snowballs') =>
+const marketQuest = (page: Page, id: 'market' | 'snowballs' | 'ice') =>
   page.evaluate((id) => window.__frost!.save().quests[id], id);
+
+test('skates Nettle’s trail, resumes the saved trace and lifts the Mirror Lake fragment', async ({ page }) => {
+  test.setTimeout(110_000);
+  await watchAudio(page);
+  const [deckX, deckZ] = pier(1, 2.2);
+  const [startX, startZ] = pier(0, 13);
+  const pattern = lakeTrailPattern([startX, 0, startZ], HUT.ry);
+  await enterPreparedGame(page, [deckX, 0.16, deckZ]);
+  // The deck stays walkable while Nettle tells Pip about the glow.
+  expect((await motion(page)).skating).toBe(false);
+  await marketTalk(page, 'Nettle');
+  await expect.poll(async () => (await marketQuest(page, 'ice')).step).toBe(1);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const [pierX, pierZ] = pier(0, 2.8);
+  await runMarketLeg(page, pierX, pierZ);
+  await runMarketLeg(page, startX, startZ);
+  expect((await motion(page)).skating).toBe(true);
+  const released = await position(page);
+  await expect.poll(async () => horizontalDistance(await position(page), released)).toBeGreaterThan(0.35);
+  await expect.poll(() => heard(page, 'ice')).toBeGreaterThan(0);
+
+  const follow = async (from: number, to: number) => {
+    for (const [x, , z] of pattern.slice(from, to)) await runMarketLeg(page, x, z);
+  };
+  await follow(2, 5);
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  const saved = await marketQuest(page, 'ice');
+  const count = Object.keys(saved.flags).find((key) => key.startsWith('lk3.trace.'));
+  expect(Number(count?.split('.').at(-1))).toBeGreaterThan(3);
+  const before = await position(page);
+  await page.reload({ waitUntil: 'commit' });
+  await continuePreparedGame(page);
+  expect(horizontalDistance(await position(page), before)).toBeLessThan(0.3);
+  expect((await marketQuest(page, 'ice')).flags[count!]).toBe(true);
+  await follow(5, pattern.length);
+  await expect.poll(async () => (await marketQuest(page, 'ice')).step).toBe(2);
+  await useMarketPrompt(page, 'Lift the fragment');
+  await expect.poll(async () => (await marketQuest(page, 'ice')).status).toBe('done');
+  await expect(page.locator('[data-counter=fragments] b')).toHaveText('1');
+  await expect.poll(() => heard(page, 'fragment')).toBeGreaterThan(0);
+  await expect.poll(() => heard(page, 'restoration')).toBeGreaterThan(0);
+});
 
 test('finds and delivers Clove’s missing parcels across a save and reload', async ({ page }) => {
   test.setTimeout(110_000);

@@ -94,12 +94,6 @@ export function createMarketPlay(
   const off = [
     clearProps,
     marketWalls(context, world),
-    gameStore.getState().addSaveSource(() => {
-      const { save } = gameStore.getState();
-      const lit = saveCheckpoint(save, 'market', puzzle.running ? puzzle.checkpoint() : undefined);
-      const next = saveCheckpoint(lit, 'snowballs', range?.running ? range.checkpoint() : undefined);
-      return next === save ? {} : { quests: next.quests };
-    }),
     events.on('prompt', (prompt) => {
       if (sending) return;
       nativePrompt = prompt;
@@ -167,6 +161,10 @@ export function createMarketPlay(
   }
 
   return {
+    saveCheckpoint(save: SaveData): SaveData {
+      const lit = saveCheckpoint(save, 'market', puzzle.running ? puzzle.checkpoint() : undefined);
+      return saveCheckpoint(lit, 'snowballs', range?.running ? range.checkpoint() : undefined);
+    },
     interact(pressed: boolean): boolean {
       const next = offer();
       if (next !== current || (next && promptChanged)) {

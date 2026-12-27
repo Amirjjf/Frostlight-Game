@@ -23,7 +23,7 @@ const CAT_CLIMB_RADIUS = 6;
 const CAT_CLIMB_TAKEOFF = 0.15;
 const CAT_CLIMB_FALL_SPEED = 6;
 
-type Terrain = Pick<WorldBuild, 'groundKind' | 'spots'>;
+type Terrain = Pick<WorldBuild, 'groundKind' | 'spots'> & Partial<Pick<WorldBuild, 'groundHeight'>>;
 export type PlayerModel = Snowfolk & Partial<Pick<ReturnType<typeof createSnowfolk>, 'poseSnowball' | 'snowballHand'>>;
 
 export class SnowmanController implements Player, PhysicsPlayer {
@@ -142,6 +142,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.motion.speed = 0;
     this.motion.turn = 0;
     this.motion.verticalSpeed = 0;
+    this.motion.skating = false;
     this.interpolate(1);
   }
 
@@ -200,6 +201,12 @@ export class SnowmanController implements Player, PhysicsPlayer {
   // Physics owns fixed-step timing. The canvas subclass samples look input at display rate.
   update(_dt: number, _time?: number): void {}
 
+  private onIce(): boolean {
+    const { x, y, z } = this.feet;
+    return this.terrain.groundKind(x, z) === 'ice'
+      && Math.abs(y - (this.terrain.groundHeight?.(x, z) ?? y)) < 0.12;
+  }
+
   step(dt: number): void {
     if (!this.enabled) return;
     if (this.passenger) {
@@ -212,17 +219,25 @@ export class SnowmanController implements Player, PhysicsPlayer {
     const moveX = this.held ? 0 : this.input.moveX;
     const moveZ = this.held ? 0 : this.input.moveZ;
     const inputLength = Math.hypot(moveX, moveZ);
-    const ice = this.motion.grounded && this.terrain.groundKind(this.feet.x, this.feet.z) === 'ice';
+    const ice = this.motion.grounded && this.onIce();
     const speed = this.input.running ? RUN_SPEED : WALK_SPEED;
     const scale = speed / Math.max(1, inputLength);
     const sin = Math.sin(this.movementHeading);
     const cos = Math.cos(this.movementHeading);
     const targetX = (sin * moveZ - cos * moveX) * scale;
     const targetZ = (cos * moveZ + sin * moveX) * scale;
-    const rate = inputLength > 0 ? (ice ? 3.2 : 12) : (ice ? 0.95 : 16);
+    let rate = inputLength > 0 ? 12 : 16;
+    if (ice) {
+      // Steering carries speed through a turn. An opposite push is also a reliable brake.
+      if (inputLength > 0) rate = targetX * this.velocityX + targetZ * this.velocityZ < 0 ? 6.4 : 3.2;
+      else rate = Math.hypot(this.velocityX, this.velocityZ) > 1.2 ? 0.95 : 2.8;
+    }
     const blend = 1 - Math.exp(-rate * dt);
     this.velocityX += (targetX - this.velocityX) * blend;
     this.velocityZ += (targetZ - this.velocityZ) * blend;
+    if (ice && inputLength === 0 && Math.hypot(this.velocityX, this.velocityZ) < 0.045) {
+      this.velocityX = this.velocityZ = 0;
+    }
 
     // Taken even while held, so a press made then does not make Pip hop later.
     const atCatClimb = this.catClimb !== undefined
@@ -260,9 +275,8 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.verticalVelocity = grounded || hitCeiling ? 0 : nextVerticalVelocity;
     this.motion.grounded = grounded;
     this.motion.verticalSpeed = grounded ? 0 : this.displacement.y / dt;
-    this.motion.skating = grounded && this.terrain.groundKind(this.feet.x, this.feet.z) === 'ice';
+    this.motion.skating = grounded && this.onIce();
     this.motion.speed = Math.hypot(this.displacement.x, this.displacement.z) / dt;
-
     if (!this.aiming && this.motion.speed > 0.08 && (inputLength > 0 || ice)) {
       const desiredHeading = Math.atan2(this.displacement.x, this.displacement.z);
       this.facing += angleDifference(desiredHeading, this.facing) * (1 - Math.exp(-13 * dt));
