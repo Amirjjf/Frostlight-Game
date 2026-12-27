@@ -41,7 +41,7 @@ After the finale the whole city stays open in full celebration.
 - Cosmetics (hats, scarves, mittens, buttons) unlock from presents, candy canes and side goals.
 
 ## Homes Pip can enter
-Asked for by the user on 2026-12-25. First Crumble's bakery, then the cocoa house and one family home.
+Added on 2026-12-25. First Crumble's bakery, then the cocoa house and one family home.
 - E at the door, a short fade with the shop bell, and Pip stands inside. The host is there and greets them.
 - Inside everything is golden: honey-coloured wood, candle and lamp light, bread, a big stone fireplace with a living fire, blue night in the windows.
 - Pip melts a little if they stay: nothing for the first 20 seconds, then slowly over about 90 seconds, up to three times faster close to the fire.

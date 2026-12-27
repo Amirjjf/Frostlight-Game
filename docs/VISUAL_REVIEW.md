@@ -34,4 +34,4 @@ owns it, and the likely frame cost. Say what already works and must not be lost.
 - Every named view holds 60 FPS (95th percentile at or under 16.6 ms) at 1080p "high" on the GTX 1660 Ti.
 - Where the two conflict, find a cheaper way to get the same look before removing it.
 - When reviewers disagree by 2 or more, the lead inspects that area and records the decision in `docs/DECISIONS.md`.
-- Fix, capture again and repeat until the gate is met. Then the user reviews.
+- Fix, capture again and repeat until the gate is met. Then the author reviews.

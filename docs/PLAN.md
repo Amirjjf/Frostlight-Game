@@ -21,7 +21,7 @@ Scaffold, pinned dependencies, core loop, debug hook, empty modules that satisfy
 | V1, V2 independent visual reviews, see `VISUAL_REVIEW.md` | claude2, codex1 | all above |
 | F1 fixes from the reviews | by owner | V1, V2 |
 
-**Gate:** the slice passes `VISUAL_REVIEW.md`, including measured 60 FPS on the GTX 1660 Ti, and then the user approves the look.
+**Gate:** the slice passes `VISUAL_REVIEW.md`, including measured 60 FPS on the GTX 1660 Ti, and then the author approves the look.
 The city does not grow before this gate.
 
 ## Phase 3: the city
@@ -41,14 +41,14 @@ Cross reviews (Claude reviews Codex, Codex reviews Claude), performance pass, at
 **Gate:** no known serious bugs, no console errors, measured 60 FPS target or a stated shortfall, all review questions in the art bible answered well.
 
 ## Road to the finished game (26 December)
-The user: "after all of these planned things are done, let's focus on finishing the whole game and not unnecessary stuff". This list replaces the order of phases 3 to 6. Whatever is not on it waits until the game is finished: no more rooms, no extra figures, props or effects, no polishing of places that already look good.
+The whole game comes first, and nothing unnecessary. This list replaces the order of phases 3 to 6. Whatever is not on it waits until the game is finished: no more rooms, no extra figures, props or effects, no polishing of places that already look good.
 
 1. Faster start (L3), smoother frames (F3): **done.**
 2. **Merry Market** (MM1 to MM3) with "Light the Market" and "Snowball Champion".
 3. **Mirror Lake** with skating and "Whispers Under the Ice", and the path from the market.
 4. **Lantern Lane** with "The Missing Parcels", and the way from the square.
 5. **Observatory Hill** with "The Last Fragment", the stairs from the lane and the path from the lake.
-6. **The ending** (END1 done, the real star END2 in work): the star on the Great Tree, the celebration of the whole city, the closing screen, free play afterwards.
-7. **One full check:** play the story from a new game and from a save in the middle, one visual review of all places, frame time in all places, fix what is broken. Then the game is finished.
+6. **The ending** (END1, END2): the star on the Great Tree, the celebration of the whole city, the closing screen, free play afterwards.
+7. **One full check:** play the story from a new game and from a save in the middle, one visual review of all places, frame time in all places, fix what is broken. It follows after the release of version 1.0.0; steps 1 to 6 are done.
 
 For each district: one task for the place, then one for its people and one for its quest, at the same time. Only what the story or the approved concept picture needs.

@@ -12,9 +12,9 @@ A cozy 3D browser game: a small snowman restores the Christmas magic of a snowy 
 - `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/KNOWN_BUGS.md`: phases, settled choices, open bugs.
 
 ## Find code cheaply
-A local code map of `main` (Graphify) saves reading whole files. Look up the place, then read only those lines.
+A local code map of `main` (Graphify) saves reading whole files. Look up the place, then read only those lines. From a worktree:
 ```
-graphify def NAME --graph "F:/Aalto/Snowman Game/graphify-out/graph.json"
+graphify def NAME --graph ../../graphify-out/graph.json
 ```
 Also: `callers NAME`, `callees NAME`, `importers FILE`, `outline FILE`. Skip the broad `query`: its answers are long.
 The map does not know changes in your worktree, so check line numbers there. If the command is missing or refused, use search as usual.

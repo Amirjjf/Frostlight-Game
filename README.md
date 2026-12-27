@@ -6,7 +6,7 @@
 
 A cozy 3D game about Pip, a small snowman who brings the Christmas magic back to a snowy European city at night.
 
-The game is still growing. You can explore Gingerbread Row and Star Square, warm up in the golden bakery (Pip melts a little), visit the Christmas market, meet the townsfolk and throw snowballs.
+Five quests lead through the whole city: find the missing parcels in Lantern Lane, mend the lights of Merry Market, win at the snowball range, skate on Mirror Lake and carry a flame up Observatory Hill. In the end the star returns to the Great Tree. The story takes about a quarter of an hour. On the way you can ride the carousel, warm up in the golden bakery (Pip melts a little), meet the townsfolk and look for hidden presents and candy canes. The game saves by itself in your browser.
 
 | Gingerbread Row | The bakery |
 |---|---|
@@ -22,7 +22,7 @@ The game is still growing. You can explore Gingerbread Row and Star Square, warm
 | Mouse | Look around |
 | Mouse wheel | Zoom |
 | Left mouse button | Aim and throw a snowball |
-| E | Talk, open doors |
+| E | Talk, open doors, pick things up |
 | J | Journal |
 | Esc | Pause and settings |
 
