@@ -62,12 +62,12 @@ const bulbModel = (color: string, level: 0 | 1 | 2 | 3) =>
       lathe(b, [[0, -1.2], [0.92, -0.62], [0.98, 0.34], [0, 0.86]], { segments: 6, crease: 9 });
       return;
     }
-    const rows = level ? 3 : 7;
+    const rows = level ? 4 : 7;
     const profile = Array.from({ length: rows + 1 }, (_, i) => {
       const t = i / rows, a = -Math.PI / 2 + t * Math.PI * 0.86;
       return [Math.max(0, Math.cos(a)) * (1 - 0.1 * t), Math.sin(a) * 1.12 - 0.06] as const;
     });
-    lathe(b, profile, { segments: level ? 8 : 12, crease: 9 });
+    lathe(b, profile, { segments: level ? 11 : 12, crease: 9 });
     if (level) return;
     b.use('metal', IRON);
     lathe(b, [[0.44, 0.84], [0.5, 0.92], [0.5, 1.2], [0.4, 1.34], [0.14, 1.42], [0, 1.44]], { segments: 8, crease: 0.9 });

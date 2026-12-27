@@ -2,6 +2,7 @@ import { DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, LOD, Matrix4
 import type { DistrictId, MaterialLibrary, SurfaceId, Vec3 } from '../../contracts';
 import { castCoarseShadow, isLit, linearRgb, type Builder, type MatKey } from './builder';
 import type { ContactMap } from './contact';
+import { BEHIND, BLEND, levelEye, levelMaterial } from './fade';
 
 const GLOW: Record<string, { intensity: number; twinkle?: number }> = {
   '#ffb65c': { intensity: 3 },
@@ -36,6 +37,8 @@ export interface InstanceOptions {
   grounded?: boolean;
   /** Centre of a tall core. Parts behind it, seen from the camera, take the last level. */
   around?: Vec3;
+  /** Share of the distance to a border over which two levels fade. Short for small things that lie close together. */
+  blend?: number;
 }
 
 interface LevelMeshes {
@@ -47,6 +50,8 @@ interface LevelMeshes {
 
 const eye = new Vector3();
 let sets = 0;
+/** A set is sorted again before the eye has moved this far. Until then its instances may be this much nearer or farther. */
+const STALE = 0.62;
 
 /** Only the part in use goes to the graphics card. */
 function send(attribute: InstancedBufferAttribute, count: number): void {
@@ -58,7 +63,8 @@ function send(attribute: InstancedBufferAttribute, count: number): void {
 
 /**
  * Sorts instances into detail levels one by one, so that only the bulbs, twigs and firs next to the camera
- * cost triangles. It is an LOD, because the renderer hands those the camera before drawing.
+ * cost triangles. Near a border an instance is in both levels, and `fade.ts` shares the pixels between them.
+ * It is an LOD, because the renderer hands those the camera before drawing.
  */
 class ScatterLevels extends LOD {
   private readonly last = new Vector3(Infinity, Infinity, Infinity);
@@ -72,6 +78,7 @@ class ScatterLevels extends LOD {
     private readonly groups: readonly LevelMeshes[],
     private readonly around: Vec3 | null,
     private readonly relative: boolean,
+    private readonly blend: number,
   ) {
     super();
     this.counts = new Uint32Array(groups.length);
@@ -80,6 +87,7 @@ class ScatterLevels extends LOD {
 
   override update(camera: Camera): void {
     eye.setFromMatrixPosition(camera.matrixWorld);
+    levelEye.value.copy(eye);
     if (eye.distanceToSquared(this.last) < this.stride) return;
     this.last.copy(eye);
     const { source, tints, groups, counts, around } = this;
@@ -101,17 +109,21 @@ class ScatterLevels extends LOD {
         dy += zy * t;
         dz += zz * t;
       }
-      let d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (this.relative) d /= Math.hypot(source[o + 4], source[o + 5], source[o + 6]);
-      let level = 0;
-      while (level <= top && d > groups[level].until) level++;
-      if (level > top) continue;
-      // The local Z axis of such a part points away from the core.
-      if (around && source[o + 8] * ax + source[o + 10] * az < -0.3 * Math.hypot(source[o + 8], source[o + 10])) level = top;
-      const group = groups[level], at = counts[level]++;
-      const to = group.matrices.array;
-      for (let k = 0; k < 16; k++) to[at * 16 + k] = source[o + k];
-      if (tints && group.colors) for (let k = 0; k < 3; k++) group.colors.array[at * 3 + k] = tints[(o / 16) * 3 + k];
+      let d = Math.sqrt(dx * dx + dy * dy + dz * dz), slack = STALE;
+      if (this.relative) {
+        const size = Math.hypot(source[o + 4], source[o + 5], source[o + 6]);
+        d /= size;
+        slack /= size;
+      }
+      // The local Z axis of such a part points away from the core. Both limits lie a little beyond those in `fade.ts`, for the way until the next sorting.
+      const facing = around ? (source[o + 8] * ax + source[o + 10] * az) / Math.hypot(source[o + 8], source[o + 10]) : 1;
+      for (let level = 0; level <= top; level++) {
+        const own = facing > BEHIND.to - 0.1 && d <= groups[level].until + slack && (level === 0 || d >= groups[level - 1].until * (1 - this.blend) - slack);
+        if (!own && !(level === top && facing < BEHIND.from + 0.1)) continue;
+        const group = groups[level], at = counts[level]++, to = group.matrices.array;
+        for (let k = 0; k < 16; k++) to[at * 16 + k] = source[o + k];
+        if (tints && group.colors) for (let k = 0; k < 3; k++) group.colors.array[at * 3 + k] = tints[(o / 16) * 3 + k];
+      }
     }
     for (let i = 0; i <= top; i++) {
       const group = groups[i];
@@ -181,7 +193,9 @@ export interface FlatSet {
 export function scatter(materials: MaterialLibrary, { name, district, levels, options, source, tints }: FlatSet): Object3D {
   const n = source.length / 16;
   const spheres = new Map<string, Sphere>();
-  const groups = levels.map(({ until, model, coarse }: Level): LevelMeshes => {
+  // Without a border there is nothing to fade.
+  const { around, relative = false, blend = BLEND } = options, fades = levels.length > 1 || levels[0]?.until < Infinity;
+  const groups = levels.map(({ until, model, coarse }: Level, level): LevelMeshes => {
     // All materials of a level share one set of matrices.
     const matrices = new InstancedBufferAttribute(source.slice(), 16);
     const colors = tints ? new InstancedBufferAttribute(tints.slice(), 3) : null;
@@ -195,7 +209,9 @@ export function scatter(materials: MaterialLibrary, { name, district, levels, op
       const casts = !lit && (options.shadow ?? false) && (key === 'pine' || !model.buffers.has('pine'));
       const layered = casts && !coarse && buffer.farIndices > 0;
       const full = buffer.toGeometry(!lit, layered);
-      const mesh = new InstancedMesh(coarse ? buffer.toFarGeometry(full) : full, resolveMaterial(materials, key, district), 0);
+      const plain = resolveMaterial(materials, key, district);
+      const span = { from: level ? levels[level - 1].until : 0, until, relative, blend, around: around ? { x: around[0], z: around[2], last: level === levels.length - 1 } : null };
+      const mesh = new InstancedMesh(coarse ? buffer.toFarGeometry(full) : full, fades ? levelMaterial(plain, span, key === 'pine') : plain, 0);
       mesh.name = `${name}:${key}`;
       mesh.instanceMatrix = matrices;
       mesh.count = n;
@@ -217,7 +233,7 @@ export function scatter(materials: MaterialLibrary, { name, district, levels, op
     }
     return { until, matrices, colors, meshes };
   });
-  const set = new ScatterLevels(source, tints, groups, options.around ?? null, options.relative ?? false);
+  const set = new ScatterLevels(source, tints, groups, around ?? null, relative, blend);
   set.name = name;
   return set;
 }

@@ -405,7 +405,7 @@ function forest(site: Site): void {
     set.add([x, y + 0.05, z], h, x * 3);
     assembly.shade(x, z, h * 0.3, 0.75);
     if (!mix) return;
-    site.b.at({ y: y + 0.05 }, () => lightsOnSnow(site, x, z, h, mix));
+    site.b.at({ y: y + 0.05 }, () => lightsOnSnow(site, x, z, h, mix, x * 3));
     data.shines.push({ at: [x, y + 0.6, z], colors: [SPARK.white, SPARK.warm], strength: 6 });
   };
   // Trees full of light at the bends, so that the way up is a string of them.

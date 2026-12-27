@@ -44,6 +44,10 @@ export class Assembly {
     return found;
   }
 
+  has(model: string): boolean {
+    return this.models.has(model);
+  }
+
   /** `reach` is the distance from the box of a part within which it is drawn finely. */
   chunk(name: string, district: DistrictId, reach = FINE_UNTIL): Builder {
     let found = this.chunks.get(name);
