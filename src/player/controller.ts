@@ -19,6 +19,9 @@ const JUMP_SPEED = Math.sqrt(2 * GRAVITY * 1.1);
 const COYOTE_TIME = 0.12;
 const JUMP_BUFFER = 0.13;
 const FALL_LIMIT = -25;
+const CAT_CLIMB_RADIUS = 6;
+const CAT_CLIMB_TAKEOFF = 0.15;
+const CAT_CLIMB_FALL_SPEED = 6;
 
 type Terrain = Pick<WorldBuild, 'groundKind' | 'spots'>;
 export type PlayerModel = Snowfolk & Partial<Pick<ReturnType<typeof createSnowfolk>, 'poseSnowball' | 'snowballHand'>>;
@@ -35,6 +38,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
 
   private readonly origin: Vec3;
   private readonly originHeading: number;
+  private readonly catClimb: Vec3 | undefined;
   private readonly body: RigidBody;
   private readonly collider: Collider;
   private readonly controller: KinematicCharacterController;
@@ -50,6 +54,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
   private verticalVelocity = 0;
   private coyote = 0;
   private jumpBuffer = 0;
+  private takeoff = 0;
   private enabled = true;
   private held = false;
   private passenger: CarouselPassenger | null = null;
@@ -64,6 +69,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
     const spawn = terrain.spots.get('start');
     this.origin = spawn?.position ?? [0, 0, 0];
     this.originHeading = spawn?.facing ?? 0;
+    this.catClimb = terrain.spots.get('parcel.cat')?.position;
     physics.attachPlayer(this);
     this.body = physics.rapier.createRigidBody(RigidBodyDesc.kinematicPositionBased());
     this.collider = physics.rapier.createCollider(ColliderDesc.capsule(HALF_HEIGHT - CAPSULE_RADIUS, CAPSULE_RADIUS), this.body);
@@ -177,6 +183,7 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.verticalVelocity = 0;
     this.coyote = 0;
     this.jumpBuffer = 0;
+    this.takeoff = 0;
     this.motion.speed = 0;
     this.motion.turn = 0;
     this.motion.grounded = false;
@@ -218,18 +225,26 @@ export class SnowmanController implements Player, PhysicsPlayer {
     this.velocityZ += (targetZ - this.velocityZ) * blend;
 
     // Taken even while held, so a press made then does not make Pip hop later.
+    const atCatClimb = this.catClimb !== undefined
+      && (this.feet.x - this.catClimb[0]) ** 2 + (this.feet.z - this.catClimb[2]) ** 2 <= CAT_CLIMB_RADIUS ** 2;
     if (this.input.takeJump() && !this.held) this.jumpBuffer = JUMP_BUFFER;
     if (this.motion.grounded) this.coyote = COYOTE_TIME;
     if (this.jumpBuffer > 0 && this.coyote > 0) {
       this.verticalVelocity = JUMP_SPEED;
+      this.takeoff = atCatClimb ? CAT_CLIMB_TAKEOFF : 0;
       this.jumpBuffer = 0;
       this.coyote = 0;
     }
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     this.coyote = Math.max(0, this.coyote - dt);
 
-    const gravity = this.verticalVelocity > 0 && !this.input.jumpHeld ? GRAVITY * 2.8 : GRAVITY;
-    const nextVerticalVelocity = this.verticalVelocity - gravity * dt;
+    // A quick tap still clears the crate lips, and a fall into the snowy
+    // yard is gentle enough to jump straight back onto the crates.
+    const rising = this.input.jumpHeld || this.takeoff > 0;
+    const gravity = this.verticalVelocity > 0 && !rising ? GRAVITY * 2.8 : GRAVITY;
+    const falling = this.verticalVelocity - gravity * dt;
+    const nextVerticalVelocity = atCatClimb ? Math.max(falling, -CAT_CLIMB_FALL_SPEED) : falling;
+    this.takeoff = Math.max(0, this.takeoff - dt);
     const dy = (this.verticalVelocity + nextVerticalVelocity) * 0.5 * dt;
     this.desired.set(this.velocityX * dt, dy, this.velocityZ * dt);
     this.controller.computeColliderMovement(this.collider, this.desired, STATIC_SOLIDS);

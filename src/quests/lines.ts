@@ -210,7 +210,7 @@ export const LINES: Readonly<Record<string, readonly Speech[]>> = {
   'parcels.ask': [
     [
       'Three parcels, gone. I counted twice, then counted my mittens, which were also wrong.',
-      'There are sled tracks, a humming box, and a very smug cat.',
+      'There are sled tracks, a humming box, and a very smug cat. Try the crates beside its porch.',
       ['Would you? Each one has a door waiting for it.', 'nod'],
     ],
   ],

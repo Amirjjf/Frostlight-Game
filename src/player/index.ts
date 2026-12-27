@@ -1,4 +1,5 @@
 import type { GameContext, Player, WorldBuild } from '../contracts';
+import { laneWall } from '../activities/lane-wall';
 import { createMarketPlay } from '../activities/market';
 import type { SnowballThrowing } from '../activities/snowballs';
 import { RapierWorld } from '../physics/world';
@@ -10,12 +11,14 @@ class CanvasPlayer extends SnowmanController {
   readonly orbit = new CameraOrbit();
   private readonly canvasInput: CanvasInput;
   private readonly market: ReturnType<typeof createMarketPlay>;
+  private readonly removeLaneWall: () => void;
 
   constructor(context: GameContext, physics: RapierWorld, world: WorldBuild, model: PlayerModel, freeAim: boolean) {
     const input = new CanvasInput(context.renderer.domElement, freeAim);
     super(physics, world, model, input);
     this.canvasInput = input;
     super.setEnabled(false);
+    this.removeLaneWall = laneWall(context, world);
     this.market = createMarketPlay(context, world, this, (heading, pitch) => this.orbit.snap(heading, true, pitch),
       (look) => model.setLook(look));
   }
@@ -46,6 +49,7 @@ class CanvasPlayer extends SnowmanController {
 
   override dispose(): void {
     this.market?.dispose();
+    this.removeLaneWall();
     this.canvasInput.dispose();
     super.dispose();
   }

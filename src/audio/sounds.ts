@@ -244,6 +244,15 @@ export const sounds = {
     brush(c, r, 0, 0.27, 470, 1520, 0.91, 2);
     brush(c, r, 0.15, 0.22, 110, 1150, 0.48, 3);
   }),
+  parcelHum: ambient(1.84, 0.030, (c, r) => {
+    // A spring turns in short bursts, with the dry chatter of its gears.
+    const grain = noiseBand(r, 170, 920);
+    c.add(0, 1.08, (t) => {
+      const flutter = 0.76 + 0.24 * sine(23 * t);
+      return envelope(t, 1.08, 0.1, 0.28) * flutter *
+        (0.32 * sine(137 * t) + 0.34 * sine(276 * t) + 0.93 * grain());
+    });
+  }, true),
 } as const;
 
 export type SoundId = keyof typeof sounds;

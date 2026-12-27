@@ -3,7 +3,7 @@ import type { Settings } from '../contracts';
 import { clamp } from './dsp';
 import { buildBank, sounds, type Bus, type SoundId } from './sounds';
 
-const LIMIT = { effects: 8, ambience: 9, interface: 2 } as const;
+const LIMIT = { effects: 8, ambience: 10, interface: 2 } as const;
 const MASTER_TRIM = 0.95;
 const WORLD_PAUSED = 0.16;
 const REFLECTIONS = [
@@ -76,6 +76,7 @@ export class Mixer {
   readonly music: GainNode;
   private masterGain: number;
   private musicGain: number;
+  private musicDuck = 0;
   private disposed = false;
 
   constructor(
@@ -119,7 +120,7 @@ export class Mixer {
       interface: Array.from({ length: LIMIT.interface }, () => new Voice(context, this.buses.interface)),
     };
     this.bank = bank;
-    for (const id of ['wind', 'hush', 'lampHum', 'windowHum', 'steam', 'hearth'] as const) {
+    for (const id of ['wind', 'hush', 'lampHum', 'windowHum', 'steam', 'hearth', 'parcelHum'] as const) {
       const voice = this.voices.ambience[this.loops.size]!;
       this.loops.set(id, voice);
       this.start(voice, id, 0, 0, 1, 0, context.currentTime);
@@ -130,7 +131,7 @@ export class Mixer {
     const music = musicLevel(settings);
     if (music !== this.musicGain) {
       this.musicGain = music;
-      setSoft(this.music.gain, music, this.context.currentTime, 0.025);
+      setSoft(this.music.gain, music * (1 - this.musicDuck), this.context.currentTime, 0.025);
     }
     const next = level(settings);
     if (next === this.masterGain) return;
@@ -144,6 +145,13 @@ export class Mixer {
 
   pause(paused: boolean) {
     setSoft(this.world.gain, paused ? WORLD_PAUSED : 1, this.context.currentTime, 0.093);
+  }
+
+  duckMusic(amount: number) {
+    if (Math.abs(amount - this.musicDuck) < 0.002 && amount !== 0) return;
+    if (amount === this.musicDuck) return;
+    this.musicDuck = amount;
+    setSoft(this.music.gain, this.musicGain * (1 - amount), this.context.currentTime, 0.24);
   }
 
   loop(id: SoundId, gain: number, pan = 0, when = this.context.currentTime) {

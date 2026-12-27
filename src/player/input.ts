@@ -39,8 +39,8 @@ export class CanvasInput implements MovementInput {
     this.document.addEventListener('mousemove', this.lockedMove);
     canvas.addEventListener('pointerdown', this.dragStart);
     canvas.addEventListener('pointermove', this.dragMove);
-    canvas.addEventListener('pointerup', this.dragEnd);
-    canvas.addEventListener('pointercancel', this.dragEnd);
+    this.window.addEventListener('pointerup', this.dragEnd);
+    this.window.addEventListener('pointercancel', this.dragEnd);
     canvas.addEventListener('lostpointercapture', this.dragEnd);
     canvas.addEventListener('click', this.click);
     canvas.addEventListener('wheel', this.scroll, { passive: false });
@@ -91,8 +91,8 @@ export class CanvasInput implements MovementInput {
     this.document.removeEventListener('mousemove', this.lockedMove);
     this.canvas.removeEventListener('pointerdown', this.dragStart);
     this.canvas.removeEventListener('pointermove', this.dragMove);
-    this.canvas.removeEventListener('pointerup', this.dragEnd);
-    this.canvas.removeEventListener('pointercancel', this.dragEnd);
+    this.window.removeEventListener('pointerup', this.dragEnd);
+    this.window.removeEventListener('pointercancel', this.dragEnd);
     this.canvas.removeEventListener('lostpointercapture', this.dragEnd);
     this.canvas.removeEventListener('click', this.click);
     this.canvas.removeEventListener('wheel', this.scroll);
@@ -169,7 +169,13 @@ export class CanvasInput implements MovementInput {
     this.pressedAt = this.window.performance.now();
     this.lastX = event.clientX;
     this.lastY = event.clientY;
-    this.canvas.setPointerCapture(event.pointerId);
+    try {
+      this.canvas.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // Chrome can retire this pointer as it grants pointer lock. Keep the aim
+      // state for the throw listener and let the window handle pointerup.
+      if (!(error instanceof DOMException) || (error.name !== 'InvalidStateError' && error.name !== 'NotFoundError')) throw error;
+    }
   };
 
   private readonly dragMove = (event: PointerEvent): void => {
