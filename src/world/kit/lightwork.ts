@@ -1,7 +1,6 @@
 import type { Vec3 } from '../../contracts';
 import type { Site } from '../site';
-import { CLOSE, NEAR } from './builder';
-import { tube, type Point2 } from './shapes';
+import { lastingWire, type Point2 } from './shapes';
 
 /**
  * Figures made of light: a curve or an outline goes in, thin white wire and evenly spaced sparks come out. Every length
@@ -70,11 +69,15 @@ export class LightWork {
     return typeof color === 'string' ? color : color(this.n, t, angle);
   }
 
-  private wire(path: readonly Vec3[], radius: number, closed = false, levels = CLOSE): void {
-    if (!radius || path.length < 2) return;
+  /**
+   * The wire hides the halos of the lights behind it. That is what draws a figure out of points instead of one soft glow,
+   * so it stays in every level: without it a figure would change its whole look on the way to it.
+   */
+  private wire(path: readonly Vec3[], radius: number, closed = false): void {
+    if (!radius) return;
     const { b } = this.site;
     b.use('paint', WIRE);
-    b.only(levels, () => tube(b, path, radius, 3, closed));
+    lastingWire(b, path, radius, closed);
   }
 
   /** Lights in a row along a path. */
@@ -133,9 +136,9 @@ export class LightWork {
     if (!wire) return;
     const winding: Vec3[] = [];
     for (let s = 0, a = first; s <= total; a += 0.7, s += 0.7 * climb) winding.push(at(s, a));
-    this.wire(winding, wire, false, NEAR);
+    this.wire(winding, wire);
     // Ribs along the limb hold the string.
-    for (let i = 0; i < 4; i++) this.wire(Array.from({ length: 9 }, (_, j) => at((total * j) / 8, i * Math.PI / 2 + 0.4)), wire * 1.25);
+    for (let i = 0; i < 4; i++) this.wire(Array.from({ length: 7 }, (_, j) => at((total * j) / 6,i * Math.PI / 2 + 0.4)), wire * 1.25);
   }
 
   /** A net of lights over a flat shape in the XY plane at depth `z`. */

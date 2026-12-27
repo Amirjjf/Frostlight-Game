@@ -20,17 +20,28 @@ export interface Passage {
   /** Seen from high up the passage shows little more than snow, and these. */
   low: RegExp;
   highUp: number;
+  /** Openings between the houses of the square that show the district as well, from one corner to the other, a little wide. */
+  gaps: readonly Gap[];
+  /** The things that show in them. All others are too low, too small or behind these. */
+  beside: RegExp;
 }
+
+/** Corners as x and z. An opening has no roof. */
+type Gap = readonly [readonly [number, number], readonly [number, number]];
 
 export const EAST_ARCH: Passage = {
   city: 33.7, far: 40.3, z0: -2.75, z1: 1.95, crown: 4.25, highUp: 6,
-  tall: /^(outer|skyline|fir-skyline|square-(east|north|4\d-ground)|sparks-(plaza|great-tree|square-east|square-north))/, low: /^sparks-market-(left|lights)/,
+  tall: /^(outer|skyline|fir-skyline|smoke|square-(east|north|4\d-ground)|sparks-(plaza|great-tree|square-east|square-north))/, low: /^sparks-market-(left|lights)/,
+  gaps: [[[26.4, -21], [29.4, -16.9]], [[33.2, -7.2], [33.8, -5.6]], [[33.8, 4.8], [33.8, 6.2]], [[30.6, 17.4], [27.9, 21.1]]],
+  beside: /^(market-(north|beyond|east|gate|[0-3][02]-ground)|fir-skyline|sparks-market-(north|lights|east))$/,
 };
 
 /** The lane climbs four metres, so from its upper end more of the city shows over the roofs. */
 export const WEST_ARCH: Passage = {
   city: -33.5, far: -40.3, z0: -2.35, z1: 2.35, crown: 4.25, highUp: 9,
-  tall: /^(outer|skyline|fir-|tree-|square-(west|north|mouth|tree|0\d-ground|1\d-ground)|sparks-(plaza|great-tree|square-west|square-north))/, low: /^$/,
+  tall: /^(outer|skyline|fir-|tree-|bough-|ornament|smoke|square-(west|north|mouth|tree|0\d-ground|1\d-ground)|sparks-(plaza|great-tree|square-west|square-north))/, low: /^$/,
+  gaps: [[[-22.9, -25], [-20.9, -25.6]], [[-32, -12.4], [-30.4, -13.7]], [[-33.8, -6.6], [-33.6, -4.8]], [[-33.8, 4.8], [-33.8, 6.2]], [[-30.6, 17.4], [-27.9, 21.1]]],
+  beside: /^(lane-(right|left|beyond|30-ground)|fir-skyline|sparks-lane-(right|left|beyond))$/,
 };
 
 /** Firs stand all over the place. Their common box reaches into the passage, but none of them does. */
@@ -38,6 +49,9 @@ const STREWN = /^fir-/;
 
 /** From farther away the floor of the passage is no more than a line. */
 const FLOOR_SEEN = 45;
+
+/** South of this the houses of the Row stand before the gaps around the square. */
+const ROW_END = 38;
 
 /** Halls behind the doors of the Row, which the doors show and hide, and the helpers in this file. */
 const OWN = /^(hall-|upload$|after-sight$)/;
@@ -47,6 +61,7 @@ interface Item {
   box: Box3;
   tall: boolean;
   low: boolean;
+  beside: boolean;
   /** Reaches into the passage, so whoever stands in it sees it. */
   here: boolean;
 }
@@ -83,6 +98,21 @@ function inSlot({ min, max }: Box3): boolean {
   return left && right && below;
 }
 
+/** Whether part of a box lies behind an opening, seen from the eye in plan. */
+function behind({ min, max }: Box3, [[ax, az], [bx, bz]]: Gap): boolean {
+  const ux = ax - eye.x, uz = az - eye.z, vx = bx - eye.x, vz = bz - eye.z;
+  // The side of the first line on which the second lies.
+  const turn = Math.sign(ux * vz - uz * vx), wall = Math.sign((bx - ax) * (eye.z - az) - (bz - az) * (eye.x - ax));
+  let first = false, second = false, beyond = false;
+  for (let i = 0; i < 4; i++) {
+    const x = i & 1 ? max.x : min.x, z = i & 2 ? max.z : min.z, px = x - eye.x, pz = z - eye.z;
+    if ((ux * pz - uz * px) * turn > 0) first = true;
+    if ((px * vz - pz * vx) * turn > 0) second = true;
+    if (((bx - ax) * (z - az) - (bz - az) * (x - ax)) * wall < 0) beyond = true;
+  }
+  return first && second && beyond;
+}
+
 /** For things without a box of their own. */
 const EVERYWHERE = new Box3(new Vector3(-1e4, -1e4, -1e4), new Vector3(1e4, 1e4, 1e4));
 
@@ -97,6 +127,9 @@ class Wing {
   private readonly back: Box3;
   /** Towards the district. */
   private readonly out: number;
+  /** The openings beside the arch, and which of them the camera has in its picture. */
+  private readonly gaps: readonly Box3[];
+  private readonly seen: boolean[];
 
   constructor(private readonly way: Passage, readonly root: Object3D, city: readonly Object3D[], pieces: readonly Object3D[], private readonly boxOf: (object: Object3D) => Box3) {
     const { z0, z1, crown, city: inner, far } = way, slab = (a: number, b: number) => new Box3(new Vector3(Math.min(a, b), 0, z0), new Vector3(Math.max(a, b), crown, z1));
@@ -104,6 +137,8 @@ class Wing {
     this.gate = slab(inner, far);
     this.near = slab(far - 0.1 * this.out, far);
     this.back = slab(inner, inner + 0.1 * this.out);
+    this.gaps = way.gaps.map(([[ax, az], [bx, bz]]) => new Box3(new Vector3(Math.min(ax, bx), 0, Math.min(az, bz)), new Vector3(Math.max(ax, bx), 16, Math.max(az, bz))));
+    this.seen = this.gaps.map(() => false);
     this.city = this.itemsOf(city, true);
     // Nothing of a district rises over the roofs around the square.
     this.items = this.itemsOf(pieces, false);
@@ -118,7 +153,7 @@ class Wing {
   private itemsOf(objects: readonly Object3D[], tall: boolean): Item[] {
     return objects.filter(({ name }) => !OWN.test(name)).map((object) => {
       const box = this.boxOf(object), here = !STREWN.test(object.name) && box.intersectsBox(this.gate);
-      return { object, box: box.isEmpty() ? EVERYWHERE : box, here, tall: tall && this.way.tall.test(object.name), low: this.way.low.test(object.name) };
+      return { object, box: box.isEmpty() ? EVERYWHERE : box, here, tall: tall && this.way.tall.test(object.name), low: this.way.low.test(object.name), beside: !tall && this.way.beside.test(object.name) };
     });
   }
 
@@ -127,8 +162,10 @@ class Wing {
     const deep = (eye.x - city) * out, length = (far - city) * out;
     if (deep >= 0 && deep <= length && eye.y < crown + 1 && eye.z > z0 - 1 && eye.z < z1 + 1) {
       // Under the vault every end is a window of its own.
-      this.show(this.city, deep < 0.3 || frustum.intersectsBox(this.back), false);
-      this.show(this.items, deep > length - 0.3 || frustum.intersectsBox(this.near), false);
+      const out = deep > length - 0.3 || frustum.intersectsBox(this.near);
+      // What rises over the roofs, or stands between the two like the firs, also shows from the far end.
+      this.show(this.city, deep < 0.3 || frustum.intersectsBox(this.back), false, true, out);
+      this.show(this.items, out, false);
       return;
     }
     const beyond = deep > length / 2;
@@ -137,17 +174,24 @@ class Wing {
     const ahead = frustum.intersectsBox(gate), open = ahead && (beyond ? through(way, far, city) : through(way, city, far));
     // Even where no line runs through, the floor of the passage may show.
     const floor = ahead && gate.distanceToPoint(eye) < FLOOR_SEEN;
+    let beside = false;
+    for (let i = 0; i < this.gaps.length; i++) beside = (this.seen[i] = !beyond && eye.z < ROW_END && frustum.intersectsBox(this.gaps[i])) || beside;
     this.show(this.city, !beyond || open, beyond, floor);
     this.show(this.items, beyond || open, !beyond, floor);
-    this.root.visible &&= beyond || open || floor;
+    this.root.visible &&= beyond || open || floor || beside;
   }
 
-  /** With `slotted` only what the slot shows, what lies in the passage `ahead`, and what rises over the roofs. */
-  private show(items: readonly Item[], open: boolean, slotted: boolean, ahead = true): void {
+  /** With `slotted` only what the slot or a gap shows, what lies in the passage `ahead`, and what rises over the roofs. */
+  private show(items: readonly Item[], open: boolean, slotted: boolean, ahead = true, over = false): void {
     for (let i = 0; i < items.length; i++) {
-      const { object, box, tall, low, here } = items[i];
-      object.visible &&= slotted ? tall || ((low || eye.y < this.way.highUp) && ((ahead && here) || (open && inSlot(box)))) : open || here;
+      const { object, box, tall, low, beside, here } = items[i];
+      object.visible &&= slotted ? tall || ((low || eye.y < this.way.highUp) && ((ahead && here) || (open && inSlot(box)) || (beside && this.inGap(box)))) : open || here || (over && tall);
     }
+  }
+
+  private inGap(box: Box3): boolean {
+    for (let i = 0; i < this.gaps.length; i++) if (this.seen[i] && behind(box, this.way.gaps[i])) return true;
+    return false;
   }
 
   /** Without the row of huts on the left of the market. */
@@ -178,16 +222,18 @@ class LakeWing {
   }
 
   narrow(wings: readonly Wing[]): boolean {
-    const beyond = (eye.z < -28 && eye.x > 54) || (eye.z < -48 && eye.x > -42);
-    this.root.visible = beyond || (eye.x > 61 && (eye.z < -17 || (eye.z < -5 && frustum.intersectsBox(this.mouth))));
-    if (eye.z > -43) for (let i = 0; i < this.rink.length; i++) this.rink[i].visible = false;
+    const beyond = (eye.z < -36 && eye.x > 54) || (eye.z < -48 && eye.x > -42);
+    // The stairs of the hill climb over the firs on its shore.
+    const above = eye.x < -60 && eye.z < -28;
+    this.root.visible = beyond || above || (eye.x > 61 && (eye.z < -17 || frustum.intersectsBox(this.mouth)));
+    if (eye.z > -17) for (let i = 0; i < this.rink.length; i++) this.rink[i].visible = false;
     if (eye.z < -21 && eye.x > 61 && eye.y < 8) {
       for (let i = 0; i < this.south.length; i++) this.south[i].visible = false;
       for (let i = 0; i < wings.length; i++) wings[i].leaveHuts();
     }
     if (!beyond) return false;
     for (let i = 0; i < this.hidden.length; i++) this.hidden[i].visible = false;
-    for (let i = 0; i < wings.length; i++) wings[i].root.visible = eye.z > -46 && wings[i].root.name === 'market';
+    for (let i = 0; i < wings.length; i++) wings[i].root.visible = eye.x > 20 && wings[i].root.name === 'market';
     return true;
   }
 
@@ -230,13 +276,14 @@ class HillWing {
 
   /** Whether the eye is on the hill, so that no other wing has a say. */
   narrow(wings: readonly Wing[]): boolean {
-    const up = eye.x < -40 && eye.z < -44, near = eye.x < -40 && eye.z < -12;
+    // The whole lane sees its firs over the walls. From the way along the lake its lamps are close long before the hill begins.
+    const up = eye.x < -40 && eye.z < -44, near = eye.x < -38;
     this.root.visible = up || near || eye.z < -48;
     for (let i = 0; i < this.far.length; i++) this.far[i].visible = up;
-    for (let i = 0; i < this.tiny.length; i++) this.tiny[i].visible = up || near;
+    for (let i = 0; i < this.tiny.length; i++) this.tiny[i].visible = up || near || (eye.z < -48 && eye.x < 0);
     if (this.top) this.top.visible = up || near || eye.y > 13;
     for (let i = 0; i < this.fine.length; i++) this.fine[i].layers.mask = eye.x > -12 ? 0 : 1;
-    for (let i = 0; i < this.posts.length; i++) this.posts[i].layers.mask = eye.x > 40 ? 0 : 1;
+    for (let i = 0; i < this.posts.length; i++) this.posts[i].layers.mask = eye.x > 60 ? 0 : 1;
     if (!up) return false;
     if (this.lake) this.lake.visible = true;
     for (let i = 0; i < this.streets.length; i++) this.streets[i].visible = false;

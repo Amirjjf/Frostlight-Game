@@ -244,7 +244,7 @@ function layStone(site: Site, x: number, z: number, w: number, d: number, turn: 
   const kind = district === 'lake' ? 0 : Math.floor(v * 977) % 3;
   const model = (corners: number, rings: number) => assembly.model(`sett-${kind}-${corners}`, () => settModel(kind, corners, rings));
   const name = `sett-${district}-${kind}`;
-  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: /^(market|lane|lake)$/.test(district) ? 19 : 36, model: model(6, 1) }], { grounded: true }));
+  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: /^(market|lane|lake)$/.test(district) ? 19 : 36, model: model(6, 1) }], { grounded: true, blend: 0.08 }));
   const tilt = (n: number) => (noise2(x * 21, z * 21, 98 + n) - 0.5) * 0.09;
   lean.setFromEuler(euler.set(tilt(0), turn + (v > 0.5 ? Math.PI : 0), tilt(1), 'YXZ'));
   set.addMatrix(new Matrix4().compose(place.set(x, top - drop, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);

@@ -243,7 +243,15 @@ export function tube(b: Builder, path: readonly Vec3[], radius: number | ((t: nu
   b.sized(Math.max(radiusAt(0), radiusAt(0.5), radiusAt(1)), 0.022, () => tubeShape(b, path, radiusAt, sides, closed));
 }
 
-function tubeShape(b: Builder, path: readonly Vec3[], radiusAt: (t: number) => number, sides: number, closed: boolean): void {
+/**
+ * Three-sided wire that stays in every level, however thin it is. The coarse one, less than a pixel thick, takes every
+ * second point of the path and two of the three sides: a third of the triangles on the same way.
+ */
+export function lastingWire(b: Builder, path: readonly Vec3[], radius: number, closed = false): void {
+  if (path.length > 1) tubeShape(b, path, () => radius, 3, closed, true);
+}
+
+function tubeShape(b: Builder, path: readonly Vec3[], radiusAt: (t: number) => number, sides: number, closed: boolean, leanFar = false): void {
   const n = path.length;
   let normal: Vec3 | null = null;
   let along = 0;
@@ -279,7 +287,15 @@ function tubeShape(b: Builder, path: readonly Vec3[], radiusAt: (t: number) => n
       }
     }
   };
-  if (sides < 5) skin(1);
+  if (leanFar) {
+    b.only(CLOSE, () => skin(1));
+    b.only(FAR, () => {
+      for (let i = 0; i < rings.length - 1; i += 2) {
+        const next = rings[Math.min(rings.length - 1, i + 2)];
+        for (let k = 0; k < 2; k++) b.quad(rings[i][k], rings[i][k + 1], next[k + 1], next[k]);
+      }
+    });
+  } else if (sides < 5) skin(1);
   else {
     const thick = Math.max(radiusAt(0), radiusAt(0.5), radiusAt(1)) * b.scale, coarse = thick * (1 - Math.cos((Math.PI * 2) / sides));
     b.only(coarse > MID_ERROR ? CLOSE : NEAR, () => skin(1));

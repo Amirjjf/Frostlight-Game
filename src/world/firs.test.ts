@@ -105,6 +105,19 @@ test('every trunk begins below the snow', () => {
   expect(firs.filter(({ height }) => height > POTTED).flatMap((fir) => (fir.foot > fir.snow - 0.02 ? [`${place(fir)}: foot ${fir.foot.toFixed(2)}, snow ${fir.snow.toFixed(2)}`] : []))).toEqual([]);
 });
 
+test('firs and shrubs cast the same shadow at every level', () => {
+  const sets = [...bakes.values()].flatMap(({ town }) => town.sets).filter(({ name, options }) => /^(fir|shrub)-/.test(name) && options.shadow);
+  expect(sets.length).toBeGreaterThan(4);
+  for (const { name, levels } of sets) {
+    const shadows = levels.map(({ model }) => {
+      const { pos, far, farIndices } = model.buffers.get('pine')!;
+      return Array.from({ length: farIndices }, (_, i) => [0, 1, 2].map((k) => pos[far[i] * 3 + k].toFixed(4)).join()).join(' ');
+    });
+    expect(shadows[0].length, name).toBeGreaterThan(100);
+    expect(new Set(shadows).size, name).toBe(1);
+  }
+});
+
 describe('the way from the market to the lake', () => {
   /** Whether something solid between the knees and the hat of Pip covers this place. */
   const covered = (c: ColliderDesc, x: number, z: number): boolean => {

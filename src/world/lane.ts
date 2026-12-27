@@ -3,6 +3,7 @@ import type { LightDirector, MaterialLibrary } from '../contracts';
 import { gameStore } from '../state';
 import { buildLane, PARCELS, type LaneBake } from './districts/lane';
 import { isLit, MeshBuffer } from './kit/builder';
+import { BLEND, levelMaterial } from './kit/fade';
 import { resolveMaterial } from './kit/instances';
 import { seeded } from './kit/math';
 import { raising } from './kit/scene';
@@ -25,7 +26,7 @@ interface Batch {
   colors: InstancedBufferAttribute;
 }
 
-/** All paper lanterns. They swing on their cords; each picture sorts them into a fine and a plain version by distance. */
+/** All paper lanterns. They swing on their cords; each picture sorts them into a fine and a plain version by distance. Near the border they are in both, and the materials fade. */
 class Lanterns extends LOD {
   private readonly shapes: { near: Batch; far: Batch; own: number[] }[] = [];
   private readonly eye = new Vector3();
@@ -42,10 +43,11 @@ class Lanterns extends LOD {
     for (const shape of LANTERN_SHAPES) {
       const own = lanterns.flatMap((lantern, i) => (lantern.shape === shape ? [i] : []));
       const batch = (fine: boolean): Batch => {
+        const span = { from: fine ? 0 : CLOSE_UP, until: fine ? CLOSE_UP : Infinity, relative: false };
         const matrices = new InstancedBufferAttribute(new Float32Array(own.length * 16), 16).setUsage(DynamicDrawUsage);
         const colors = new InstancedBufferAttribute(new Float32Array(own.length * 3), 3).setUsage(DynamicDrawUsage);
         const meshes = [paperModel(shape, fine), frameModel(shape, fine)].flatMap((model) => [...model.buffers].map(([key, buffer]) => {
-          const lit = isLit(key), mesh = new InstancedMesh(MeshBuffer.revive(buffer).toGeometry(!lit), lit ? paper : resolveMaterial(materials, key, 'lane'), own.length);
+          const lit = isLit(key), mesh = new InstancedMesh(MeshBuffer.revive(buffer).toGeometry(!lit), levelMaterial(lit ? paper : resolveMaterial(materials, key, 'lane'), span, false), own.length);
           mesh.name = `lantern-${shape}-${key}`;
           mesh.instanceMatrix = matrices;
           if (lit) mesh.instanceColor = colors;
@@ -69,15 +71,18 @@ class Lanterns extends LOD {
       let a = 0, b = 0;
       for (let k = 0; k < own.length; k++) {
         const i = own[k], { at, size } = this.lanterns[i];
-        const close = (at[0] - this.eye.x) ** 2 + (at[1] - this.eye.y) ** 2 + (at[2] - this.eye.z) ** 2 < CLOSE_UP * CLOSE_UP;
-        const batch = close ? near : far, slot = close ? a++ : b++;
-        this.swing(batch.matrices.array as Float32Array, slot * 16, i, at, size);
-        const colors = batch.colors.array as Float32Array;
-        for (let c = 0; c < 3; c++) colors[slot * 3 + c] = this.tints[i * 3 + c];
+        const d = Math.hypot(at[0] - this.eye.x, at[1] - this.eye.y, at[2] - this.eye.z);
+        if (d <= CLOSE_UP) this.put(near, a++, i, at, size);
+        if (d >= CLOSE_UP * (1 - BLEND)) this.put(far, b++, i, at, size);
       }
       this.show(near, a);
       this.show(far, b);
     }
+  }
+
+  private put({ matrices, colors }: Batch, slot: number, i: number, at: readonly number[], size: number): void {
+    this.swing(matrices.array as Float32Array, slot * 16, i, at, size);
+    for (let c = 0; c < 3; c++) colors.array[slot * 3 + c] = this.tints[i * 3 + c];
   }
 
   private show(batch: Batch, count: number): void {

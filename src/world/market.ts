@@ -4,6 +4,7 @@ import { buildMarket, type MarketBake } from './districts/market';
 import { flameMaterial, flames, type Flame } from './interiors/light';
 import { steam } from './interiors/steam';
 import { MeshBuffer } from './kit/builder';
+import { BLEND, levelMaterial } from './kit/fade';
 import { resolveMaterial } from './kit/instances';
 import { Dice, seeded } from './kit/math';
 import { raising } from './kit/scene';
@@ -38,7 +39,9 @@ class Herd extends LOD {
       const seats = SEATS.flatMap((seat, i) => (seat.kind === kind ? [i] : []));
       const [near, far] = (['near', 'far'] as const).map((level) => {
         const buffer = MeshBuffer.revive(mounts[kind][level].buffers.get('paint')!);
-        const mesh = new InstancedMesh(buffer.toGeometry(true), resolveMaterial(materials, 'paint', 'market'), seats.length);
+        const mesh = new InstancedMesh(buffer.toGeometry(true), levelMaterial(resolveMaterial(materials, 'paint', 'market'), {
+          from: level === 'far' ? CLOSE_UP : 0, until: level === 'near' ? CLOSE_UP : Infinity, relative: false, pivot: CAROUSEL,
+        }, false), seats.length);
         mesh.name = `carousel-${kind}-${level}`;
         mesh.receiveShadow = true;
         seats.forEach((seat, i) => {
@@ -55,10 +58,10 @@ class Herd extends LOD {
 
   override update(camera: Camera): void {
     this.eye.setFromMatrixPosition(camera.matrixWorld);
-    const close = Math.hypot(this.eye.x - CAROUSEL.x, this.eye.z - CAROUSEL.z) < CLOSE_UP;
+    const d = Math.hypot(this.eye.x - CAROUSEL.x, this.eye.z - CAROUSEL.z);
     for (let i = 0; i < this.herds.length; i++) {
-      this.herds[i].near.visible = close;
-      this.herds[i].far.visible = !close;
+      this.herds[i].near.visible = d <= CLOSE_UP;
+      this.herds[i].far.visible = d >= CLOSE_UP * (1 - BLEND);
     }
   }
 
