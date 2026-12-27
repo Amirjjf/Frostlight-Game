@@ -20,6 +20,7 @@ export interface LightPuzzle extends Activity {
   checkpoint(): string;
   showCompleted(): void;
   showIdle(): void;
+  setInView(visible: boolean): void;
 }
 
 export function createLightPuzzle(
@@ -29,6 +30,9 @@ export function createLightPuzzle(
   const graph = new LightGraph(layout);
   const props = new ActivityProps(context.scene);
   props.root.name = 'Bram’s lantern circuit';
+  // The parent can be culled without changing the state or scenery of the puzzle.
+  const circuit = new Group();
+  props.root.add(circuit);
   const run = activityRun(context, 'lightPuzzle', graph.stallCount);
   const { materials } = context;
   const removers: (() => void)[] = [];
@@ -97,7 +101,7 @@ export function createLightPuzzle(
         enabled: () => run.playable,
       }));
     }
-    props.root.add(root);
+    circuit.add(root);
     return { dial, lamp, output };
   });
 
@@ -122,14 +126,14 @@ export function createLightPuzzle(
     middle.y -= 0.38;
     const line = new QuadraticBezierCurve3(start, middle, end);
     const cable = new Mesh(props.geometry(new TubeGeometry(line, 16, 0.025, 6, false)), copper);
-    props.root.add(cable);
+    circuit.add(cable);
     for (let i = 0; i < BEADS; i++) {
       const point = line.getPoint((i + 1) / (BEADS + 1));
       beads.setMatrixAt(index * BEADS + i, matrix.makeTranslation(point.x, point.y, point.z));
     }
     return { edge, colors: new Int8Array(BEADS).fill(-1) };
   });
-  props.root.add(beads);
+  circuit.add(beads);
 
   function draw(dt: number, snap = false) {
     const reduced = context.reducedMotion?.() ?? false;
@@ -181,6 +185,7 @@ export function createLightPuzzle(
   const start = () => run.begin(() => reset());
   return {
     get running() { return run.running; },
+    setInView(visible) { circuit.visible = visible; },
     start, replay: start,
     startAt(turns) { run.begin(() => reset(turns)); },
     checkpoint: () => graph.turns.join(''),

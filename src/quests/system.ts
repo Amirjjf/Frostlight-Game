@@ -73,12 +73,14 @@ export function createQuests(
 
     const lit = restored(before);
     for (const [district, restore] of restored(story)) if (!lit.has(district)) light(restore);
-    for (const { id } of QUESTS) {
-      if (JSON.stringify(story[id]) === JSON.stringify(before[id])) continue;
-      events.emit('quest:changed', { quest: id, step: story[id].step });
-      if (story[id].status !== 'done' || before[id].status === 'done') continue;
-      events.emit('fragment:collected', { quest: id });
-      if (id === 'star') events.emit('finale:start', {});
+    for (const { id, steps } of QUESTS) {
+      const previous = before[id], next = story[id];
+      if (JSON.stringify(next) === JSON.stringify(previous)) continue;
+      events.emit('quest:changed', { quest: id, step: next.step });
+      const completed = next.status === 'done' && previous.status !== 'done';
+      const found = next.step > previous.step && steps[previous.step]?.findsFragment;
+      if (found || (completed && id !== 'star')) events.emit('fragment:collected', { quest: id });
+      if (completed && id === 'star') events.emit('finale:start', {});
     }
   };
 

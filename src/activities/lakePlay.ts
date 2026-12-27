@@ -1,4 +1,3 @@
-import { ExtrudeGeometry, Mesh, MeshStandardMaterial, Shape } from 'three';
 import type { GameContext, QuestProgress, SaveData, Vec3, WorldBuild } from '../contracts';
 import { dialogue } from '../npc/dialogue';
 import type { SnowmanController } from '../player/controller';
@@ -6,6 +5,7 @@ import { gameStore } from '../state';
 import { lakeTrailPattern } from './ice-rules';
 import { createIceTrail } from './iceTrail';
 import { ActivityProps } from './props';
+import { makeStarFragment } from './starFragment';
 
 const FLAG = 'lk3.trace.';
 const FRAGMENT = 'ice.fragment';
@@ -20,29 +20,6 @@ function savedCount(quest: QuestProgress): number {
     }
   }
   return 0;
-}
-
-function makeFragment(props: ActivityProps, at: Vec3) {
-  const shape = new Shape();
-  shape.moveTo(-0.15, -0.15);
-  shape.lineTo(-0.10, 0.06);
-  shape.lineTo(0.04, 0.24);
-  shape.lineTo(0.10, 0.05);
-  shape.lineTo(0.22, -0.015);
-  shape.lineTo(0.02, -0.062);
-  shape.closePath();
-  const geometry = props.geometry(new ExtrudeGeometry(shape, {
-    depth: 0.06, bevelThickness: 0.03, bevelSize: 0.032, bevelSegments: 2, steps: 1,
-  }));
-  geometry.translate(0, 0, -0.03);
-  const material = props.material(new MeshStandardMaterial({
-    color: '#ffc577', emissive: '#ff9c4c', emissiveIntensity: 1.4, metalness: 0.36, roughness: 0.29,
-  }));
-  const piece = new Mesh(geometry, material);
-  piece.position.fromArray(at);
-  piece.name = 'Mirror Lake star fragment';
-  props.root.add(piece);
-  return piece;
 }
 
 export function createLakePlay(context: GameContext, world: WorldBuild, player: SnowmanController, enabled: () => boolean) {
@@ -62,7 +39,8 @@ export function createLakePlay(context: GameContext, world: WorldBuild, player: 
     player, pattern, tolerance: 1.05, teleportCount: () => player.teleportCount,
   });
   const props = new ActivityProps(context.scene);
-  const piece = makeFragment(props, at);
+  const piece = makeStarFragment(props, at);
+  piece.name = 'Mirror Lake star fragment';
   let rise = 0;
   let stage = -1;
   let checkpoint = savedCount(gameStore.getState().save.quests.ice);

@@ -4,6 +4,8 @@ import { dialogue } from '../npc/dialogue';
 import { CarouselPassenger } from '../player/carousel';
 import type { SnowmanController } from '../player/controller';
 import { gameStore } from '../state';
+import { FIELD } from '../world/marketPlan';
+import { EAST_ARCH } from '../world/sight';
 import type { ActivityContext, ActivityInteractions } from './activity';
 import { createLightPuzzle, generateLightPuzzle } from './lightPuzzle';
 import { marketRounds } from './market-layout';
@@ -37,7 +39,7 @@ function saveCheckpoint(save: SaveData, id: QuestId, checkpoint?: string): SaveD
 
 export function createMarketPlay(
   context: GameContext, world: WorldBuild, player: SnowmanController, aim: (heading: number, pitch?: number) => void,
-  awardMittens: (look: SaveData['look']) => void,
+  awardMittens: (look: SaveData['look']) => void, interactions: ActivityInteractions,
 ) {
   const ride = world.rides?.get(RIDE);
   const lightSpot = world.spots.get(LIGHT);
@@ -47,16 +49,6 @@ export function createMarketPlay(
   const passenger = new CarouselPassenger(ride);
   const entry = new Vector3(...ride.entry);
   const line = new Vector3(...rangeSpot.position);
-  const items: Interactable[] = [];
-  const interactions: ActivityInteractions = {
-    add(item) {
-      items.push(item);
-      return () => {
-        const index = items.indexOf(item);
-        if (index >= 0) items.splice(index, 1);
-      };
-    },
-  };
   const canPlay = () => gameStore.getState().phase === 'playing'
     && !player.isHeld && !player.riding && dialogue.store.getState().talk === null;
   const reducedMotion = () => gameStore.getState().settings.reducedMotion;
@@ -72,34 +64,24 @@ export function createMarketPlay(
   let range: SnowballRange | undefined;
   let pendingRestore = true;
   let rideSave: (() => void) | undefined;
-  let nativePrompt: GameEvents['prompt'] = null;
-  let sending = false;
-  let promptChanged = false;
-  let justClosedTalk = false;
-  let current: Interactable | undefined;
   const quest = (id: QuestId) => gameStore.getState().save.quests[id];
   const waiting = (id: QuestId) => quest(id).status === 'active' && quest(id).step === 1;
   const reach = 1.65;
   const exit: Interactable = { id: `${RIDE}.leave`, position: player.position, radius: 0,
     prompt: 'Hop off the carousel', enabled: () => true };
   const boarding: Interactable = { id: RIDE, position: entry, radius: reach, prompt: 'Ride the carousel', enabled: () => true };
-  interactions.add(boarding);
-  interactions.add({ id: RANGE, position: line, radius: 1.75, prompt: 'Start the snowball range',
+  const removeBoarding = interactions.add(boarding);
+  const removeRange = interactions.add({ id: RANGE, position: line, radius: 1.75, prompt: 'Start the snowball range',
     enabled: () => !!range && !range.running && atRange()
       && (waiting('snowballs') || quest('snowballs').status === 'done') });
-  interactions.add({ id: LIGHT, position: new Vector3(...lightSpot.position).add(new Vector3(0, 0, -2.35)), radius: reach,
+  const removeCircuit = interactions.add({ id: LIGHT, position: new Vector3(...lightSpot.position).add(new Vector3(0, 0, -2.35)), radius: reach,
     prompt: 'Start the lantern circuit', enabled: () => waiting('market') && !puzzle.running });
 
   const landingFree = () => passenger.findLanding((x, y, z) => player.standClear(x, y, z), world.groundHeight);
   const off = [
     clearProps,
     marketWalls(context, world),
-    events.on('prompt', (prompt) => {
-      if (sending) return;
-      nativePrompt = prompt;
-      promptChanged = true;
-    }),
-    events.on('dialogue:close', () => { justClosedTalk = true; }),
+    removeBoarding, removeRange, removeCircuit,
     events.on('interact', ({ id }) => {
       if (id === exit.id && player.riding) {
         if (landingFree()) {
@@ -137,49 +119,15 @@ export function createMarketPlay(
     }),
   ];
 
-  function offer(): Interactable | undefined {
-    if (gameStore.getState().phase !== 'playing') return;
-    if (player.riding) return exit;
-    if (!canPlay() || !player.motion.grounded) return;
-    // Whoever strolls past the entry must not keep Pip from boarding.
-    if (nativePrompt) return player.position.distanceTo(entry) < reach ? boarding : undefined;
-    let best: Interactable | undefined;
-    let cost = Infinity;
-    const fx = Math.sin(player.heading), fz = Math.cos(player.heading);
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      const dx = item.position.x - player.position.x, dz = item.position.z - player.position.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > item.radius || !item.enabled()) continue;
-      const ahead = distance > 0.01 ? (dx * fx + dz * fz) / distance : 1;
-      const weight = distance + (1 - ahead) * 0.6;
-      if (weight >= cost) continue;
-      best = item;
-      cost = weight;
-    }
-    return best;
-  }
-
   return {
     saveCheckpoint(save: SaveData): SaveData {
       const lit = saveCheckpoint(save, 'market', puzzle.running ? puzzle.checkpoint() : undefined);
       return saveCheckpoint(lit, 'snowballs', range?.running ? range.checkpoint() : undefined);
     },
-    interact(pressed: boolean): boolean {
-      const next = offer();
-      if (next !== current || (next && promptChanged)) {
-        current = next;
-        sending = true;
-        events.emit('prompt', next ? { id: next.id, text: next.prompt } : nativePrompt);
-        sending = false;
-      }
-      promptChanged = false;
-      const closing = justClosedTalk;
-      justClosedTalk = false;
-      if (closing && pressed) return true;
-      if (!pressed || !next) return false;
-      events.emit('interact', { id: next.id });
-      return true;
+    priorityPrompt(native: GameEvents['prompt']): Interactable | undefined {
+      if (player.riding) return exit;
+      // Whoever strolls past the entry must not keep Pip from boarding.
+      if (native && player.motion.grounded && player.position.distanceTo(entry) < reach) return boarding;
     },
     setThrower(thrower: SnowballThrowing | null) {
       range?.dispose();
@@ -206,6 +154,11 @@ export function createMarketPlay(
         }
       }
       player.riding?.update(dt);
+      const { x, z } = context.camera.position;
+      puzzle.setInView((x >= FIELD.x0 && x <= FIELD.x1 && z >= FIELD.z0 && z <= FIELD.z1)
+        || (x >= EAST_ARCH.city && x <= EAST_ARCH.far && z >= EAST_ARCH.z0 && z <= EAST_ARCH.z1)
+        // From the first bend of the way to the lake it still shows under the sign.
+        || (x >= 76 && x <= 92 && z >= -34 && z < FIELD.z0));
       puzzle.update(dt, time);
       range?.update(dt, time);
     },

@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import type { Vec3 } from '../../src/contracts';
+import type { QuestId, Vec3 } from '../../src/contracts';
 import type { GameDebug } from '../../src/core/game';
 import { advance } from '../../src/quests/engine';
 import type { StoryEvent } from '../../src/quests/types';
@@ -9,9 +9,12 @@ import { generateLightPuzzle } from '../../src/activities/light-graph';
 import { lakeTrailPattern } from '../../src/activities/ice-rules';
 import { CAROUSEL } from '../../src/world/marketPlan';
 import laneFacts from '../../src/world/facts/lane.json' with { type: 'json' };
+import hillFacts from '../../src/world/facts/hill.json' with { type: 'json' };
+import { BEACONS, rim, STAIRS } from '../../src/world/hillPlan';
 import { HUT, pier } from '../../src/world/lakePlan';
-import { doorX, homePoint, LANE_HOMES } from '../../src/world/lanePlan';
+import { doorX, homePoint, LANE, LANE_HOMES } from '../../src/world/lanePlan';
 import { groundHeight } from '../../src/world/terrain';
+import { SAVE_KEY } from '../../src/state/storage';
 import { audioTargets, heard, watchAudio } from './audio';
 
 const test = base.extend<{ consoleIssues: string[] }>({
@@ -480,19 +483,28 @@ async function marketWaypoint(page: Page, at: Vec3, heading: number) {
 }
 
 async function marketTalk(page: Page, name: string) {
+  await finishTalk(page, name, 2);
+}
+
+async function finishTalk(page: Page, name: string, lines: number) {
   const card = await talkTo(page, name);
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < lines; i++) {
     await expect(card.locator('.fl-talk-more')).toHaveClass(/is-ready/);
     await page.keyboard.press('e');
   }
   await expect(card).toBeHidden();
+  // The dialogue stage restores the controls and heading on the next game frame.
+  await gameFrame(page);
+}
+
+async function gameFrame(page: Page) {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
 async function useMarketPrompt(page: Page, title: string) {
   await expect(page.getByText(title, { exact: true })).toBeVisible();
   await page.keyboard.press('e');
-  // The key edge is consumed by the running game, before the next key or pause.
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await gameFrame(page);
 }
 
 async function runMarketLeg(page: Page, x: number, z: number) {
@@ -514,7 +526,7 @@ async function runMarketLeg(page: Page, x: number, z: number) {
   }
 }
 
-const marketQuest = (page: Page, id: 'market' | 'snowballs' | 'ice') =>
+const marketQuest = (page: Page, id: QuestId) =>
   page.evaluate((id) => window.__frost!.save().quests[id], id);
 
 test('skates Nettle’s trail, resumes the saved trace and lifts the Mirror Lake fragment', async ({ page }) => {
@@ -528,7 +540,6 @@ test('skates Nettle’s trail, resumes the saved trace and lifts the Mirror Lake
   expect((await motion(page)).skating).toBe(false);
   await marketTalk(page, 'Nettle');
   await expect.poll(async () => (await marketQuest(page, 'ice')).step).toBe(1);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const [pierX, pierZ] = pier(0, 2.8);
   await runMarketLeg(page, pierX, pierZ);
   await runMarketLeg(page, startX, startZ);
@@ -560,67 +571,18 @@ test('skates Nettle’s trail, resumes the saved trace and lifts the Mirror Lake
   await expect.poll(() => heard(page, 'restoration')).toBeGreaterThan(0);
 });
 
-test('finds and delivers Clove’s missing parcels across a save and reload', async ({ page }) => {
-  test.setTimeout(110_000);
-  await watchAudio(page);
-  const spot = (id: string) => laneFacts.spots.find((item) => item.id === id)!;
-  const atSpot = (id: string) => {
-    const { position: [x, y, z], facing } = spot(id);
-    return marketWaypoint(page, [x, y, z], facing);
-  };
-  const prompt = (title: string) => page.getByText(title, { exact: true });
-  const progress = () => page.evaluate(() => window.__frost!.save().quests.parcels);
-  const clove = 'Postmistress Clove';
-  const finishTalk = async (card: ReturnType<Page['getByRole']>, lines: number) => {
-    for (let i = 0; i < lines; i++) {
-      await expect(card.locator('.fl-talk-more')).toHaveClass(/is-ready/);
-      await page.keyboard.press('e');
-    }
-    await expect(card).toBeHidden();
-    // Let the dialogue camera restore the walking heading before setting a waypoint.
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  };
-  const deliver = async (door: string) => {
-    await atSpot(`door.${door}`);
-    await useMarketPrompt(page, 'Deliver the parcel');
-  };
+async function atSpot(page: Page, id: string, district = laneFacts) {
+  const { position: [x, y, z], facing } = district.spots.find((spot) => spot.id === id)!;
+  await marketWaypoint(page, [x, y, z], facing);
+}
 
-  const [x, y, z] = spot('npc.clove').position;
-  await enterPreparedGame(page, [x, y, z + 1.25]);
-  const request = await talkTo(page, clove);
-  await expect(request.locator('.fl-sr')).toContainText('Three parcels, gone.');
-  await finishTalk(request, 3);
-  await expect.poll(async () => (await progress()).step).toBe(1);
-
-  await atSpot('clue.sledTracks');
-  await runMarketLeg(page, -67, -9.6);
-  await runMarketLeg(page, -69.6, -12.9);
-  await useMarketPrompt(page, 'Pick up the parcel');
-  await deliver('holly');
-  await expect.poll(async () => (await progress()).flags['deliver.sled.1']).toBe(true);
-
-  await atSpot('clue.musicbox');
-  await expect.poll(() => page.evaluate(() => window.audioProbe.music.at(-1))).toBeLessThan(0.1);
-  await useMarketPrompt(page, 'Pick up the humming parcel');
-  await expect.poll(async () => (await progress()).flags['deliver.musicbox.0']).toBe(true);
-  await expect.poll(() => page.evaluate(() => window.audioProbe.music.at(-1))).toBeGreaterThan(0.1);
-  const before = await progress();
-  await page.keyboard.press('Escape');
-  await expect(pause(page)).toBeVisible();
-  await page.reload({ waitUntil: 'commit' });
-  await continuePreparedGame(page);
-  expect(await progress()).toEqual(before);
-  await expect(prompt('Pick up the humming parcel')).toBeHidden();
-  await deliver('bell');
-
-  await atSpot('clue.cat');
-  await expect(prompt('Ask the cat for the parcel')).toBeHidden();
+async function climbCatRoof(page: Page) {
   const cat = LANE_HOMES.find((lot) => lot.id === 'cat')!;
   const [startX, startZ] = homePoint(cat, 7.9, 0.72);
   const climbHeading = cat.ry - Math.PI / 2;
   await marketWaypoint(page, [startX, groundHeight(startX, startZ), startZ], climbHeading);
   await expect.poll(async () => (await motion(page)).grounded).toBe(true);
-  const hop = async (across: number, rise: number) => {
+  for (const [across, rise] of [[6.95, 0.72], [5.98, 1.4], [4.93, 2.06], [doorX(cat) + 1.2, 2.8]]) {
     const [targetX, targetZ] = homePoint(cat, across, 0.72);
     await page.keyboard.down('w');
     await page.keyboard.down('Space');
@@ -635,11 +597,60 @@ test('finds and delivers Clove’s missing parcels across a save and reload', as
     }
     await expect.poll(async () => (await motion(page)).grounded).toBe(true);
     await expect.poll(async () => (await position(page))[1]).toBeCloseTo(cat.y + rise, 1);
+  }
+}
+
+test('finds and delivers Clove’s missing parcels across a save and reload', async ({ page }) => {
+  test.setTimeout(110_000);
+  await watchAudio(page);
+  const prompt = (title: string) => page.getByText(title, { exact: true });
+  const progress = () => page.evaluate(() => window.__frost!.save().quests.parcels);
+  const clove = 'Postmistress Clove';
+  const finishTalk = async (card: ReturnType<Page['getByRole']>, lines: number) => {
+    for (let i = 0; i < lines; i++) {
+      await expect(card.locator('.fl-talk-more')).toHaveClass(/is-ready/);
+      await page.keyboard.press('e');
+    }
+    await expect(card).toBeHidden();
+    // Let the dialogue camera restore the walking heading before setting a waypoint.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   };
-  await hop(6.95, 0.72);
-  await hop(5.98, 1.4);
-  await hop(4.93, 2.06);
-  await hop(doorX(cat) + 1.2, 2.8);
+  const deliver = async (door: string) => {
+    await atSpot(page, `door.${door}`);
+    await useMarketPrompt(page, 'Deliver the parcel');
+  };
+
+  const [x, y, z] = laneFacts.spots.find((item) => item.id === 'npc.clove')!.position;
+  await enterPreparedGame(page, [x, y, z + 1.25]);
+  const request = await talkTo(page, clove);
+  await expect(request.locator('.fl-sr')).toContainText('Three parcels, gone.');
+  await finishTalk(request, 3);
+  await expect.poll(async () => (await progress()).step).toBe(1);
+
+  await atSpot(page, 'clue.sledTracks');
+  await runMarketLeg(page, -67, -9.6);
+  await runMarketLeg(page, -69.6, -12.9);
+  await useMarketPrompt(page, 'Pick up the parcel');
+  await deliver('holly');
+  await expect.poll(async () => (await progress()).flags['deliver.sled.1']).toBe(true);
+
+  await atSpot(page, 'clue.musicbox');
+  await expect.poll(() => page.evaluate(() => window.audioProbe.music.at(-1))).toBeLessThan(0.1);
+  await useMarketPrompt(page, 'Pick up the humming parcel');
+  await expect.poll(async () => (await progress()).flags['deliver.musicbox.0']).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.audioProbe.music.at(-1))).toBeGreaterThan(0.1);
+  const before = await progress();
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  await page.reload({ waitUntil: 'commit' });
+  await continuePreparedGame(page);
+  expect(await progress()).toEqual(before);
+  await expect(prompt('Pick up the humming parcel')).toBeHidden();
+  await deliver('bell');
+
+  await atSpot(page, 'clue.cat');
+  await expect(prompt('Ask the cat for the parcel')).toBeHidden();
+  await climbCatRoof(page);
   await useMarketPrompt(page, 'Ask the cat for the parcel');
   await deliver('candle');
   await expect.poll(async () => (await progress()).step).toBe(2);
@@ -786,4 +797,171 @@ test('throws at Juniper’s real targets, continues mid-range and claims the fra
   await marketWaypoint(page, [83.05, 0, 9.4], Math.PI / 2);
   await marketTalk(page, 'Juniper');
   await expect.poll(async () => (await marketQuest(page, 'snowballs')).status).toBe('done');
+});
+
+test('plays all five quests from New Game to the closing screen with real input', async ({ page }) => {
+  test.setTimeout(300_000);
+  const step = (id: QuestId, value: number) => expect.poll(async () => (await marketQuest(page, id)).step).toBe(value);
+  const done = (id: QuestId) => expect.poll(async () => (await marketQuest(page, id)).status).toBe('done');
+  const use = (prompt: string) => useMarketPrompt(page, prompt);
+  const talk = async (id: string, name: string, lines = 2) => {
+    await approach(page, id, 1.25);
+    await finishTalk(page, name, lines);
+  };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await newGame(page);
+  await talk('mayor', 'Mayor Marzipan', 5);
+  await expect.poll(async () => (await marketQuest(page, 'parcels')).status).toBe('available');
+
+  await test.step('Deliver Clove’s parcels', async () => {
+    await talk('clove', 'Postmistress Clove', 3);
+    await atSpot(page, 'clue.sledTracks');
+    await runMarketLeg(page, -67, -9.6);
+    await runMarketLeg(page, -69.6, -12.9);
+    await use('Pick up the parcel');
+    await atSpot(page, 'door.holly');
+    await use('Deliver the parcel');
+
+    await atSpot(page, 'clue.musicbox');
+    await use('Pick up the humming parcel');
+    await atSpot(page, 'door.bell');
+    await use('Deliver the parcel');
+
+    await climbCatRoof(page);
+    await use('Ask the cat for the parcel');
+    await atSpot(page, 'door.candle');
+    await use('Deliver the parcel');
+    await step('parcels', 2);
+    await talk('clove', 'Postmistress Clove');
+    await done('parcels');
+  });
+
+  await test.step('Solve Bram’s lantern circuit', async () => {
+    await marketWaypoint(page, [82, 0, -12.4], Math.PI / 2);
+    await marketTalk(page, 'Tinker Bram');
+    await marketWaypoint(page, [85.85, 0, -12.65], -Math.PI / 2);
+    await use('Start the lantern circuit');
+    const layout = generateLightPuzzle(createRandom(1224)('market:lantern-grid'), [84.8, 0, -10.6]);
+    for (const { kind, initialTurn, position: [x, y, z] } of layout.nodes) {
+      if (kind !== 'junction' || initialTurn === 0) continue;
+      await marketWaypoint(page, [x, y, z + 0.85], Math.PI);
+      for (let turn = initialTurn; turn < 4; turn++) await use('Turn lantern');
+    }
+    await step('market', 2);
+    await marketWaypoint(page, [82, 0, -12.4], Math.PI / 2);
+    await marketTalk(page, 'Tinker Bram');
+    await done('market');
+  });
+
+  await test.step('Play all three of Juniper’s rounds', async () => {
+    await marketWaypoint(page, [83.05, 0, 9.4], Math.PI / 2);
+    await marketTalk(page, 'Juniper');
+    await marketWaypoint(page, [84.5, 0, 13.2], Math.PI / 2);
+    await use('Start the snowball range');
+    for (let round = 0; round < 3; round++) {
+      await expect(page.locator('.fl-objective')).toContainText(`(${round} of 3)`, { timeout: 20_000 });
+      if (round > 0) await page.waitForTimeout(round === 1 ? 1450 : 3500);
+      await page.mouse.move(round === 0 ? 330 : 400, 225);
+      await page.mouse.down();
+      await page.waitForTimeout(220);
+      await page.mouse.up();
+      await expect.poll(async () => (await shots(page)).throws).toBe(round + 1);
+    }
+    await expect.poll(async () => (await marketQuest(page, 'snowballs')).step, { timeout: 20_000 }).toBe(2);
+    await marketWaypoint(page, [83.05, 0, 9.4], Math.PI / 2);
+    await marketTalk(page, 'Juniper');
+    await done('snowballs');
+  });
+
+  await test.step('Skate Nettle’s trail and lift the fragment', async () => {
+    const [deckX, deckZ] = pier(1, 2.2);
+    const [startX, startZ] = pier(0, 13);
+    await marketWaypoint(page, [deckX, 0.16, deckZ], HUT.ry);
+    await marketTalk(page, 'Nettle');
+    await step('ice', 1);
+    await runMarketLeg(page, ...pier(0, 2.8));
+    await runMarketLeg(page, startX, startZ);
+    for (const [x, , z] of lakeTrailPattern([startX, 0, startZ], HUT.ry).slice(2)) await runMarketLeg(page, x, z);
+    await step('ice', 2);
+    await use('Lift the fragment');
+    await done('ice');
+  });
+
+  const star = () => marketQuest(page, 'star');
+  async function continueStar(reload = false) {
+    const before = await star();
+    const at = await position(page);
+    await page.keyboard.press('Escape');
+    await expect(pause(page)).toBeVisible();
+    const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).quests.star, SAVE_KEY);
+    expect(stored).toEqual(before);
+    if (reload) await page.reload({ waitUntil: 'commit' });
+    else await pause(page).getByRole('button', { name: 'Return to main menu' }).click();
+    await continuePreparedGame(page);
+    expect(await star()).toEqual(before);
+    expect(horizontalDistance(await position(page), at)).toBeLessThan(0.35);
+  }
+
+  await test.step('Carry the flame up the hill, relighting the four beacons across saves', async () => {
+    expect((await star()).status).toBe('available');
+    await continueStar();
+    await talk('mayor', 'Mayor Marzipan', 3);
+    await step('star', 1);
+    await continueStar();
+    await atSpot(page, 'flame.lantern', hillFacts);
+    await use('Take a flame');
+    await step('star', 2);
+    await continueStar();
+    await expect(page.locator('.fl-objective')).toContainText('(0 of 4)');
+    for (const [x, z] of STAIRS.slice(2)) await runMarketLeg(page, x, z);
+    expect((await position(page))[1]).toBeCloseTo(14, 0);
+    await page.screenshot({ path: test.info().outputPath('carrying-flame.jpg') });
+
+    for (const [index, angle] of [322, 80, 150, 256].entries()) {
+      const [x, z] = rim(angle, Math.hypot(BEACONS[index][0] + 70, BEACONS[index][1] + 97) - 1.45);
+      await marketWaypoint(page, [x, 14, z], angle * Math.PI / 180);
+      await use('Light beacon');
+      if (index < 3) {
+        await expect(page.locator('.fl-objective')).toContainText(`(${index + 1} of 4)`);
+        if (index === 0) await page.screenshot({ path: test.info().outputPath('first-beacon.jpg') });
+        await continueStar(index === 1);
+        await expect(page.locator('.fl-objective')).toContainText(`(${index + 1} of 4)`);
+        await expect(page.getByText('Light beacon', { exact: true })).toBeHidden();
+      }
+    }
+    await step('star', 3);
+    await page.waitForTimeout(2_400);
+    await page.screenshot({ path: test.info().outputPath('beacon-handoff.jpg') });
+    await continueStar();
+    const fragment = hillFacts.spots.find(({ id }) => id === 'fragment.hill')!;
+    const [x, y, z] = fragment.position;
+    await marketWaypoint(page, [x - 1.4, y, z - 0.45], fragment.facing);
+    await expect(page.getByText('Take the last fragment', { exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('hill-fragment.jpg') });
+    await use('Take the last fragment');
+    await step('star', 4);
+    await expect(page.locator('[data-counter=fragments] b')).toHaveText('5');
+    await continueStar();
+  });
+
+  await test.step('Return the star to the Great Tree, watch the ending and keep playing', async () => {
+    for (const [x, z] of [[-66, -90], [-72, -91], ...STAIRS.slice().reverse()]) await runMarketLeg(page, x, z);
+    expect((await position(page))[1]).toBeCloseTo(4, 0);
+    const throughLane = [...LANE.slice(0, 21)].reverse();
+    for (const [x, z] of [...throughLane, [-22, 0], [-16.5, 0], [-14.3, 8.25], [-8.25, 14.3], [0, 16.5], [0, 5.6]]) {
+      await runMarketLeg(page, x, z);
+    }
+    await use('Set the star on the Great Tree');
+    await done('star');
+    const end = page.getByRole('dialog', { name: 'The End' });
+    await expect(end).toBeVisible({ timeout: 45_000 });
+    await page.screenshot({ path: test.info().outputPath('closing-screen.jpg') });
+    await end.getByRole('button', { name: 'Keep playing' }).click();
+    await expect(end).toBeHidden();
+    await expect(page.getByText('The star is home')).toBeVisible();
+    await continueStar(true);
+    expect(await page.evaluate(() => window.__frost!.save().finished)).toBe(true);
+    const [, , z] = await position(page);
+    await runMarketLeg(page, 0, z + 2.5);
+  });
 });

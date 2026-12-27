@@ -409,4 +409,51 @@ describe('beacons', () => {
     game.dispose();
     env.clean();
   });
+
+  it('resumes the specific lit beacons and commits the fourth through completion', () => {
+    const env = harness();
+    const player = { position: new Vector3(), heading: 0 };
+    const checkpoints: number[] = [];
+    const game = createBeacons(env.context, {
+      player, positions, shelters: [], interactions: env.interactions,
+      onLight: (index) => checkpoints.push(index),
+    });
+    game.startAt(0b1010);
+    expect(env.progress.at(-1)?.done).toBe(2);
+    expect(env.items.get('beacons.2')?.enabled()).toBe(false);
+    expect(env.items.get('beacons.4')?.enabled()).toBe(false);
+    player.position.fromArray(positions[2]);
+    env.interact('beacons.3');
+    expect(game.mask).toBe(0b1110);
+    player.position.fromArray(positions[0]);
+    env.interact('beacons.1');
+    expect(checkpoints).toEqual([2]);
+    expect(env.complete).toEqual([{ activity: 'beacons', score: 4 }]);
+    game.dispose();
+    env.clean();
+  });
+
+  it('keeps the lit bowls visible until the district fires take over', () => {
+    const env = harness();
+    const player = { position: new Vector3(), heading: 0 };
+    let restored = 0;
+    const game = createBeacons(env.context, {
+      player, positions, shelters: [], interactions: env.interactions,
+      carriedByPlayer: true, worldFire: () => restored,
+    });
+    game.startAt(0b0111);
+    const root = env.scene.getObjectByName('Observatory beacons')!;
+    expect(root.getObjectByName('beacon-kindling-4')?.visible).toBe(false);
+    player.position.fromArray(positions[3]);
+    env.interact('beacons.4');
+    expect(root.getObjectByName('beacon-kindling-4')?.visible).toBe(true);
+    restored = 0.4;
+    game.update(0.1, 0.1);
+    expect(root.visible).toBe(true);
+    restored = 0.55;
+    game.update(0.1, 0.2);
+    expect(root.visible).toBe(false);
+    game.dispose();
+    env.clean();
+  });
 });
