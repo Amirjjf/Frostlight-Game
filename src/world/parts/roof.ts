@@ -381,6 +381,8 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
   const S = shape.snowEdge;
   const { detail, seed } = spec;
   const step = detail >= 1 ? 0.27 : detail >= 0.9 ? 0.36 : detail > 0 ? 0.6 : 1.15;
+  // The wide grid of the backdrop is too coarse for full folds and would crumple them.
+  const calm = detail > 0 ? 1 : 0.38;
   // Half of the grid lines from the ridge down, mirrored for the other slope. The ridge itself must stay
   // on an even line, because the distant version keeps every second one and would otherwise cut it off.
   const edge = detail >= 0.9 ? lip : plainLip;
@@ -418,13 +420,13 @@ function snowBlanket(site: Site, shape: RoofShape, thickness: number, cover: Cov
     const d = (Math.abs(col.p) * cover.edge(row.p, side)) / S;
     const k = Math.min(col.k, row.k) < 0 ? Math.min(col.k, row.k) : col.k * row.k;
     // Thin where the wind scours the upper slope, thick where it settles, with slow folds from creeping.
-    const slow = fbm2(row.p * 0.4 + seed, col.p * 0.4, 31) - 0.42, small = noise2(row.p * 1.3 + seed, col.p * 1.1, 33) - 0.5;
+    const slow = (fbm2(row.p * 0.4 + seed, col.p * 0.4, 31) - 0.42) * calm, small = (noise2(row.p * 1.3 + seed, col.p * 1.1, 33) - 0.5) * calm;
     // The layer creeps downhill in rolls: each swells slowly and breaks off in a round step.
     const phase = d * 0.47 + noise2(row.p * 0.38, side * 5 + seed, 32) * 2, u = phase - Math.floor(phase);
     const roll = (u < 0.74 ? smoothstep(0, 0.74, u) : smoothstep(1, 0.74, u)) - 0.5;
     const strength = smoothstep(0.35, 0.6, noise2(row.p * 0.3 + seed * 2.1, d * 0.3 + side * 7, 42));
     // On the ridge both slopes have to agree, so the rolls start a little below it.
-    const fold = roll * (0.34 + 0.72 * strength) * smoothstep(0, 0.8, d);
+    const fold = roll * (0.34 + 0.72 * strength) * smoothstep(0, 0.8, d) * calm;
     const settle = 0.8 + 0.45 * (d / S) + 1.3 * slow + 0.4 * small + fold;
     relief[j * ps.length + i] = k > 0.9 ? fold * 0.9 + slow * 1.1 + small * 0.35 : 0;
     const share = k > 0.9 ? cover.at(side, d, row.p) : 1;

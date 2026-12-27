@@ -26,11 +26,12 @@ export function buildLake(detail: number) {
   const site = (name: string) => new Site(assembly, data, 'lake', name, seeded(stream++), detail);
   ground(site('lake-ground'));
   road(site('lake-path'));
-  forest(site('lake-woods'));
+  // All round the ice, and always in the picture together, so they share their draw calls.
+  forest(site('lake-shore'));
   rail(site('lake-shore'));
-  figures(site('lake-figures'));
+  figures(site('lake-shore'));
   boathouse(site('lake-hut'));
-  waterfront(site('lake-houses'));
+  waterfront(site('lake-hall'));
   story(data);
   for (const b of assembly.drawn('-ground')) {
     const wash = new Wash(b, 3.45, true);
@@ -111,22 +112,25 @@ function road(site: Site) {
   }
 }
 
-/** A snowy ridge closes the future exit to the hill, too. Keep the southern sight line down to roof height. */
+/** A snowy ridge with a gap for the path to the hill. Keep the southern sight line down to roof height. */
 function forest(site: Site) {
   const { b, dice, assembly } = site, firs = firSet(site, true);
   for (let a = 0; a < 360; a += 5) {
     if (a >= 90 && a < 105) continue;
-    close(site, shore(a, 41.5), shore(a + 5, 41.5));
+    if (a !== 265) close(site, shore(a, 41.5), shore(a + 5, 41.5));
+    // The hill brings its own trees to its path.
+    if (a > 255 && a < 280) continue;
     const [x, z] = shore(a, 42.6);
     b.at({ x, z }, () => snowMound(b, dice.range(3.2, 4.9), dice.range(3.2, 4.9), dice.range(1.8, 3.25), a, 6, 18));
     if ((a < 22 || a > 320) || (a > 114 && a < 184)) continue;
     const [tx, tz] = shore(a + dice.spread(1.6), dice.range(42, 46));
-    const h = dice.range(7.7, 16.8);
+    // Low in the west, where the hill looks over them at the ice.
+    const h = dice.range(7.7, 16.8) * (a > 230 && a < 310 ? 0.55 : 1);
     firs.add([tx, 1.1, tz], h, a);
     assembly.shade(tx, tz, 3.2, 0.84);
     if (a % 10 === 0) {
       const [u, v] = shore(a + 1, 49);
-      firs.add([u, 2.1, v], dice.range(11, 18), a);
+      firs.add([u, 2.1, v], dice.range(11, 18) * (a > 230 && a < 310 ? 0.45 : 1), a);
     }
   }
   for (let a = 115; a < 185; a += 4) {
@@ -137,7 +141,7 @@ function forest(site: Site) {
       firs.add([u, 1, v], dice.range(7, 13), a);
     }
   }
-  for (const [a, h] of [[39, 16], [55, 15], [72, 10], [109, 14], [187, 12], [217, 14], [256, 17], [306, 13], [326, 7]]) {
+  for (const [a, h] of [[39, 16], [55, 15], [72, 10], [109, 14], [187, 12], [217, 14], [256, 8.5], [306, 9], [326, 7]]) {
     const [x, z] = shore(a, 39.5);
     firSet(site).add([x, 0, z], h);
     lightsOnSnow(site, x, z, h, a % 2 ? LIGHT.classic : LIGHT.white);

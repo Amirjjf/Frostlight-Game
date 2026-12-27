@@ -8,8 +8,9 @@ import { Assembly, memoryOf, type Baked } from '../kit/scene';
 import { box, hang, tube } from '../kit/shapes';
 import { snowMound, snowPad } from '../kit/snow';
 import { Wash } from '../kit/wash';
+import { nearWay } from '../hillPlan';
 import { doorOf, doorX, gateOf, homePoint, HUM, LANE, LANE_FIELD, LANE_HOMES, laneRise, slope, YARD, type LaneHome } from '../lanePlan';
-import { LIGHT, PAINT, SPARK, STONE, TIMBER, WOOD, type LightMix } from '../palette';
+import { LIGHT, PAINT, SPARK, TIMBER, WOOD, type LightMix } from '../palette';
 import { bareTree } from '../parts/bareTree';
 import { firSet } from '../parts/fir';
 import { broadPorch, brassBell, CAT_PORCH, curvedWall, gablePorch, gateLeaf, hedge, hollyDoor, letterBox, musicBox, pier, sleepingCat, softLine, windowCandles, type GateKind } from '../parts/garden';
@@ -440,7 +441,7 @@ function life(site: Site): void {
   clods(site, LANE.slice(3).map(([x, z]) => [x, z - 1.9] as const), 0.25, 1.6);
 }
 
-/** Taller walls, firs and deep snow close the gaps between the houses, and a snowed-up gate the way to the hill. */
+/** Taller walls, firs and deep snow close the gaps between the houses. Only the gate to the hill stands open. */
 function edges(site: Site): void {
   const { data } = site, right = site.chunk('lane-right'), far = site.chunk('lane-far'), top = site.chunk('lane-top');
   const wall = (s: Site, line: readonly Point[]) => {
@@ -469,19 +470,10 @@ function edges(site: Site): void {
     [top, -98.4, -25.2, 7.2], [top, -94.2, -28.4, 6.4], [top, -81.2, -32.6, 7.0], [top, -71.2, -32.6, 6.4], [right, -69.0, -18.4, 6.2], [right, -67.9, -16.0, 3.0],
   ] as const) garden(s, x, z, h, [LIGHT.white, LIGHT.classic, LIGHT.gold, LIGHT.party][Math.abs(Math.round(x)) % 4]);
 
-  // The gate to the stairs of Observatory Hill. Its leaves are shut and the first steps lie under deep snow.
+  // The gate to the stairs of Observatory Hill. Its leaves stand open, away from the lane.
   const gate = { x: -75.7, z: -30.6, ry: -0.41 }, y = laneRise(gate.x, gate.z), { b } = top;
-  b.part('hill-gate', () => b.at({ ...gate, y }, () => {
-    gardenGate(top, 2.3);
-    for (let i = 0; i < 7; i++) b.at({ y: i * 0.3, z: -1.5 - i * 0.5 }, () => {
-      b.use('stone', STONE.grey, 0.85 + (i % 3) * 0.08);
-      box(b, 0, 0.1, 0, 3.2, 0.42, 0.62, 0.04, 4);
-      b.at({ y: 0.3 }, () => snowPad(b, 3.2, 0.6, 0.2, { step: 0.24, seed: i, over: 0.05 }));
-    });
-    for (const side of [-1, 1]) b.at({ x: side * 2.4, z: -2.4 }, () => snowMound(b, 1.5, 2.4, 1.5, side + 4, 8, 24));
-    b.at({ z: -0.7 }, () => snowMound(b, 1.7, 0.8, 0.45, 8, 7, 24));
-  }));
-  block(data, gate.x, gate.z, 1.9, 0.4, 3.4, gate.ry, y - 0.2);
+  b.part('hill-gate', () => b.at({ ...gate, y }, () => gardenGate(top, 2.6, 1.35)));
+  for (const side of [-1, 1]) stake(data, gate.x + side * 1.63 * Math.cos(gate.ry), gate.z - side * 1.63 * Math.sin(gate.ry), 0.42, 2.6, y);
 }
 
 /** Simple houses higher up the slope, and the dark wood behind them. */
@@ -489,11 +481,11 @@ function beyond(site: Site): void {
   const { b } = site;
   for (const [x, z, ry, row] of [
     [-52, 23, 3.05, 0], [-64, 21, 3.2, 1], [-77, 21, 3.05, 0], [-90, 17, 2.8, 1], [-103, 11, 2.3, 0], [-113, -3, 1.6, 1], [-114, -16, 1.5, 0], [-110, -29, 1.1, 1], [-98, -38, 0.6, 0], [-52, -26, -0.1, 1], [-62, -27, 0.1, 0],
-  ] as const) b.at({ y: Math.max(0, laneRise(x, z)) - 0.1 }, () => townhouse(site, x, z, ry, row));
+  ] as const) b.at({ y: Math.max(0, laneRise(x, z)) - 0.1 }, () => townhouse(site, x, z, ry, row, x > -65 && z < 0));
   const firs = firSet(site, true), dice = new Dice(seeded(971).next);
   for (let i = 0; i < 60; i++) {
     const a = 0.35 + (i / 59) * (Math.PI * 2 - 1.5), r = dice.range(33, 47), x = -73 + Math.sin(a + Math.PI / 2) * r * 1.02, z = -7 + Math.cos(a + Math.PI / 2) * r * 0.86;
-    if (x > -47 && Math.abs(z) < 24) continue;
+    if ((x > -47 && Math.abs(z) < 24) || nearWay(x, z).d < 5.5) continue;
     firs.add([x, groundHeight(x, z) - 0.2, z], dice.range(6, 11), i);
   }
 }

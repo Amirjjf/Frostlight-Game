@@ -275,7 +275,7 @@ function whorl(k: number) {
   function edge(a: number) {
     const tuft = Math.cos(a * n), wave = Math.sin(a * 3 + turn) + Math.cos(a * 5 + k);
     const r = radius * (0.83 + tuft * 0.17 + wave * 0.062);
-    return { r, drop: r * (0.105 + 0.105 * tuft + 0.064 * wave) };
+    return { r, drop: r * (0.105 + 0.105 * tuft + 0.064 * wave), bough: 0.5 + 0.5 * tuft };
   }
   return { f, y, radius, n, turn, edge };
 }
@@ -296,12 +296,13 @@ export function lightsOnSnow(site: Site, x: number, z: number, h: number, colors
   }
 }
 
-function lakesideFir(near: boolean): Builder {
+/** `far` is for the slopes of the hill, where most trees are seen no taller than a hand. */
+function lakesideFir(near: boolean, far = false): Builder {
   return template((b) => {
     b.use('pine', BARK);
     lathe(b, [[0.032, -0.07], [0.02, 0.21], [0.008, 0.95]], { segments: 9, grainUp: true });
     for (let k = 0; k < 8; k++) {
-      const { n, f, y, turn, edge } = whorl(k), count = n * (near ? 10 : 5);
+      const { n, f, y, turn, edge } = whorl(k), count = n * (near ? 10 : far ? 2 : 5);
       if (near) for (let i = 0; i < n * 5; i++) {
         const a = i / (n * 5) * Math.PI * 2, { r, drop } = edge(a);
         b.use('pine', i % 3 ? FIR.mid : FIR.deep, 1.15);
@@ -310,14 +311,17 @@ function lakesideFir(near: boolean): Builder {
         });
       }
       for (const snow of [false, true]) {
-        const profile = snow ? [[0.46, 0.017], [0.92, 0], [1, 0.023], [0.86, 0.066], [0.46, 0.132], [0, 0.179]]
+        const profile = far ? (snow ? [[0.97, 0], [0.86, 0.066], [0, 0.179]] : [[0.05, 0.011], [1.07, -0.014], [0.16, 0.118]])
+          : snow ? [[0.46, 0.017], [0.92, 0], [1, 0.023], [0.86, 0.066], [0.46, 0.132], [0, 0.179]]
           : [[0.05, 0.011], [1.07, -0.014], [0.95, 0.021], [0.16, 0.118]];
         b.use(snow ? 'snow' : 'pine', snow ? SNOW : FIR.mid, snow ? 1.3 : 1);
         surface(b, count + 1, profile.length, (i, j, p) => {
-          const a = i / count * Math.PI * 2, [u, v] = profile[j], { r, drop } = edge(a);
+          const a = i / count * Math.PI * 2, [out, v] = profile[j], { r, drop, bough } = edge(a);
+          // Snow lies thick on every bough and sinks between them, where the green shows.
+          const u = snow ? out * (0.75 + 0.25 * bough) : out, thick = snow ? 1 + (0.42 + 0.8 * bough - 1) * Math.min(1, out * 1.4) : 1;
           p[0] = u * r * Math.sin(a + turn);
           p[2] = u * r * Math.cos(a + turn);
-          p[1] = y + v * (1 - f * 0.19) - u * drop;
+          p[1] = y + v * thick * (1 - f * 0.19) - u * drop;
         }, { wrap: true, shade: (_, j) => j < 2 ? 0.63 : 1 });
       }
     }
@@ -329,9 +333,12 @@ export function firSet({ assembly, district }: Site, backdrop = false): Instance
   const name = backdrop ? 'fir-skyline' : `fir-${district}`;
   return assembly.set(name, () => {
     const model = (level: keyof typeof FIR_STYLES) => assembly.model(`fir-${level}`, () => fir(level));
-    if (district === 'lake') {
+    if (district === 'lake' || district === 'hill') {
       const covered = (near: boolean) => assembly.model('lake-fir-' + near, () => lakesideFir(near));
-      return new InstanceSet(name, district, [{ until: 1.8, model: covered(true) }, { until: Infinity, model: covered(false) }], { relative: true, shadow: !backdrop });
+      // The hill has so many of them that they lose their needles a little sooner.
+      const [near, mid] = district === 'hill' ? [1.4, 3] : [1.8, 4.5];
+      const levels: Level[] = [{ until: near, model: covered(true) }, { until: mid, model: covered(false) }, { until: Infinity, model: assembly.model('lake-fir-far', () => lakesideFir(false, true)) }];
+      return new InstanceSet(name, district, levels, { relative: true, shadow: !backdrop });
     }
     const levels: Level[] = backdrop
       ? [{ until: 5, model: model('far') }, { until: Infinity, model: model('skyline') }]

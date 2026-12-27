@@ -8,7 +8,7 @@ import { ALLEY, COURT, STREET, streetDistance, streetX, WALKS } from '../layout'
 import { doorOf, gateOf, LANE, LANE_FIELD, LANE_HOMES, laneRise } from '../lanePlan';
 import { BRANCHES, CAROUSEL, FIELD, WAY } from '../marketPlan';
 import type { Site } from '../site';
-import { ground, groundHeight, SETT_TOP, survey } from '../terrain';
+import { cityHeight, ground, groundHeight, SETT_TOP, survey } from '../terrain';
 
 /** Dry snow, the wet slush between bare setts, and what sky light a hollow loses by channel. */
 const DRY = linearRgb(SNOW), WET = linearRgb('#b3c1da'), HOLLOW = [0.46, 0.37, 0.2] as const;
@@ -411,7 +411,7 @@ export function outerGround(site: Site): void {
     const x = xs[i], z = zs[j];
     const away = streetDistance(x, z);
     out[0] = x;
-    out[1] = (z < -20 && (x > 57 || z < -46)) || away <= 0 ? -0.12 : -0.12 + (groundHeight(x, z) + 0.12) * smoothstep(3, 11, away);
+    out[1] = (z < -20 && (x > 57 || z < -46)) || away <= 0 ? -0.12 : -0.12 + (cityHeight(x, z) + 0.12) * smoothstep(3, 11, away);
     out[2] = z;
   }, { uv: (i, j) => [xs[i], zs[j]] });
 }

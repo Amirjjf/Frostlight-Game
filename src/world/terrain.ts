@@ -2,6 +2,7 @@ import { clamp, fbm2, lerp, noise2, smoothstep, steps } from './kit/math';
 import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, LANE_CLEARED, MARKET_CLEARED, streetX, WALKS, wallDistance } from './layout';
 import { doorOf, gardenAt, gateOf, inLane, LANE, LANE_FIELD, LANE_HALF, LANE_HOMES, laneRise, laneWalk, YARD } from './lanePlan';
 import { BRANCHES, CAROUSEL, FIELD, inField, levelled, marketWalk, SWEPT, WAY } from './marketPlan';
+import { hillFloor, hillKind, onHill } from './hillPlan';
 import { lakeFloor, lakeKind } from './lakePlan';
 import { Traces } from './traces';
 
@@ -375,6 +376,12 @@ const byLake = (x: number, z: number) => z <= FIELD.z0 && z > -140 && x < 92 &&
 
 export function groundHeight(x: number, z: number): number {
   if (byLake(x, z)) return lakeFloor(x, z);
+  if (onHill(x, z)) return hillFloor(x, z);
+  return cityHeight(x, z);
+}
+
+/** The same without the hill and the lake. The quiet snow around the city is drawn from it. */
+export function cityHeight(x: number, z: number): number {
   // The hill of Lantern Lane runs out softly into the fields around it.
   const hill = x < -40.5 ? laneRise(x, z) : 0;
   if (!onStreets(x, z)) return field(x, z) + hill * smoothstep(-54, -42, z) * smoothstep(40, 26, z);
@@ -384,5 +391,6 @@ export function groundHeight(x: number, z: number): number {
 
 export function groundKind(x: number, z: number): 'snow' | 'cobble' | 'ice' | 'wood' {
   if (byLake(x, z)) return lakeKind(x, z);
+  if (onHill(x, z)) return hillKind(x, z);
   return onStreets(x, z) && survey(x, z, here).bare > 0.5 ? 'cobble' : 'snow';
 }

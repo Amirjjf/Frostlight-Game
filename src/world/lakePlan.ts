@@ -11,6 +11,8 @@ export const EAST_PATH = [
   // Curl round the last stand of firs to frame the town and the landing together.
   [55.6, -80], [54.5, -88], [55, -96], [53.3, -101], [50, -101.4], [45, -97.5], [41, -96],
 ] as const;
+/** From the west shore towards the back of Observatory Hill, which goes on with it. */
+export const WEST_PATH = [[-26.5, -94.6], [-34, -98], [-42, -103]] as const;
 
 export const shore = (degrees: number, radius: number) => {
   const a = degrees * Math.PI / 180;
@@ -34,7 +36,7 @@ export function lakeSnow(x: number, z: number) {
   const r = Math.hypot(x - LAKE.x, z - LAKE.z);
   const bank = r - LAKE.radius;
   if (bank < -0.75) return -0.24;
-  const path = x > 38 ? along(EAST_PATH, x, z) : 99;
+  const path = x > 38 ? along(EAST_PATH, x, z) : x < -20 ? along(WEST_PATH, x, z) : 99;
   const woods = Math.min(r - 40, path - 3.6);
   const wave = fbm2(x * 0.28, z * 0.28, 248);
   const edge = bank + (wave - 0.5) * 1.05;

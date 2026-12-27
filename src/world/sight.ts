@@ -164,7 +164,7 @@ class LakeWing {
 
   constructor(private readonly root: Object3D, city: readonly Object3D[]) {
     this.hidden = city.filter(o => !OWN.test(o.name) && !/^(outer|square-tree|bough-|sparks-great-tree)/.test(o.name));
-    this.rink = root.children.filter(o => /^(sparks-)?lake-(rink|shore|woods|figures|hut|hall|houses)/.test(o.name));
+    this.rink = root.children.filter(o => /^(sparks-)?lake-(rink|shore|hut|hall)/.test(o.name));
   }
 
   narrow(wings: readonly Wing[]): boolean {
@@ -184,10 +184,72 @@ class LakeWing {
   }
 }
 
+/**
+ * Observatory Hill looks down on everything at once. From up there the houses of the city are the light copies that belong to the
+ * hill (`farTown` in `districts/hill.ts`), and the real ones, their streets and the market are left out. Of the real city stay the
+ * things that are light: the Great Tree, the strings over the square, the figures.
+ */
+class HillWing {
+  private readonly far: Object3D[];
+  private readonly streets: Object3D[];
+  private readonly shoreHouses: Object3D[];
+  /** Too small to be seen from the lake, or behind the hill. */
+  private readonly tiny: Object3D[];
+  /** Ropes, coals and timber, which nobody makes out from the ice. Their detail levels own `visible`, so these change their layer. */
+  private readonly fine: Object3D[];
+  /** Lamp posts, bowls and piers. From the far shore they are too small as well. */
+  private readonly posts: Object3D[];
+  /** The floor of the terrace, which its wall hides from the shores of the lake. */
+  private readonly top?: Object3D;
+
+  constructor(private readonly root: Object3D, city: readonly Object3D[], private readonly lake?: Object3D) {
+    this.far = root.children.filter(({ name }) => /^(sparks-|bulb-|dial-|lantern-)?far-|^(bulb|dial|lantern)-(square|row)/.test(name));
+    this.tiny = root.children.filter(({ name }) => /^(twig|icicle|lantern|bulb)-hill|^hill-brazier/.test(name));
+    const works = root.children.filter(({ name }) => name === 'hill-works').flatMap(({ children }) => children);
+    this.fine = works.filter(({ name }) => /:(cloth|coal|ice|timber|planks|pine|glow\/.*)$/.test(name));
+    this.posts = works.filter(({ name }) => /:(metal|stone)$/.test(name));
+    this.top = root.children.find(({ name }) => name === 'hill-top-ground');
+    this.streets = city.filter(({ name }) => !OWN.test(name) && !/^(outer|skyline-(south|end)|square-(tree|props)|bough-|sparks-(great-tree|plaza))/.test(name));
+    this.shoreHouses = lake?.children.filter(({ name }) => /^(sparks-)?lake-hall/.test(name)) ?? [];
+  }
+
+  /** Whether the eye is on the hill, so that no other wing has a say. */
+  narrow(wings: readonly Wing[]): boolean {
+    const up = eye.x < -40 && eye.z < -44, near = eye.x < -40 && eye.z < -12;
+    this.root.visible = up || near || eye.z < -48;
+    for (let i = 0; i < this.far.length; i++) this.far[i].visible = up;
+    for (let i = 0; i < this.tiny.length; i++) this.tiny[i].visible = up || near;
+    if (this.top) this.top.visible = up || near || eye.y > 13;
+    for (let i = 0; i < this.fine.length; i++) this.fine[i].layers.mask = eye.x > -12 ? 0 : 1;
+    for (let i = 0; i < this.posts.length; i++) this.posts[i].layers.mask = eye.x > 40 ? 0 : 1;
+    if (!up) return false;
+    if (this.lake) this.lake.visible = true;
+    for (let i = 0; i < this.streets.length; i++) this.streets[i].visible = false;
+    for (let i = 0; i < this.shoreHouses.length; i++) this.shoreHouses[i].visible = false;
+    for (let i = 0; i < wings.length; i++) wings[i].root.visible = wings[i].root.name === 'lane';
+    return true;
+  }
+
+  reveal(): void {
+    this.root.visible = true;
+    // The copies stand where the real houses stand, so the shadow map never gets both.
+    for (let i = 0; i < this.far.length; i++) this.far[i].visible = false;
+    for (let i = 0; i < this.tiny.length; i++) this.tiny[i].visible = true;
+    for (let i = 0; i < this.fine.length; i++) this.fine[i].layers.mask = 1;
+    for (let i = 0; i < this.posts.length; i++) this.posts[i].layers.mask = 1;
+    if (this.top) this.top.visible = true;
+    for (let i = 0; i < this.streets.length; i++) this.streets[i].visible = true;
+    for (let i = 0; i < this.shoreHouses.length; i++) this.shoreHouses[i].visible = true;
+  }
+}
+
 /** Must be drawn before everything it decides about. For every district, the others behind an arch belong to the city. */
 export class Sight extends LOD {
   private readonly wings: Wing[] = [];
   private lake?: LakeWing;
+  private hill?: HillWing;
+  /** Roots of the districts without an arch. The hill needs the lake, whichever of them comes first. */
+  private readonly outside = new Map<string, Object3D>();
   private readonly city: readonly Object3D[];
   private readonly boxes = new Map<Object3D, Box3>();
   private readonly boxOf = (object: Object3D) => {
@@ -206,8 +268,13 @@ export class Sight extends LOD {
   }
 
   /** Lets a district join that will consist of these pieces, with a pause after each. Finish it in the frame in which they appear. */
-  *open(passage: Passage | 'lake-path', root: Object3D, pieces: readonly Object3D[]): Generator<void, () => void> {
-    if (passage === 'lake-path') return () => { this.lake = new LakeWing(root, this.city); };
+  *open(passage: Passage | 'lake-path' | 'hill-ways', root: Object3D, pieces: readonly Object3D[]): Generator<void, () => void> {
+    if (passage === 'lake-path' || passage === 'hill-ways') return () => {
+      this.outside.set(passage, root);
+      const lake = this.outside.get('lake-path'), hill = this.outside.get('hill-ways');
+      if (passage === 'lake-path') this.lake = new LakeWing(root, this.city);
+      if (hill) this.hill = new HillWing(hill, this.city, lake);
+    };
     const box = new Box3();
     for (const piece of pieces) {
       piece.updateMatrixWorld(true);
@@ -225,6 +292,7 @@ export class Sight extends LOD {
     eye.setFromMatrixPosition(camera.matrixWorld);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.reveal();
+    if (this.hill?.narrow(this.wings)) return;
     if (this.lake?.narrow(this.wings)) return;
     for (let i = 0; i < this.wings.length; i++) this.wings[i].narrow();
   }
@@ -232,6 +300,7 @@ export class Sight extends LOD {
   /** Everything again, for whoever is not bound to the eye of the camera. */
   reveal(): void {
     this.lake?.reveal();
+    this.hill?.reveal();
     for (let i = 0; i < this.wings.length; i++) this.wings[i].reveal();
   }
 }
