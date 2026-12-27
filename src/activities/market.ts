@@ -6,7 +6,6 @@ import type { SnowmanController } from '../player/controller';
 import { gameStore } from '../state';
 import type { ActivityContext, ActivityInteractions } from './activity';
 import { createLightPuzzle, generateLightPuzzle } from './lightPuzzle';
-import { marketGuide } from './market-guides';
 import { marketRounds } from './market-layout';
 import { marketWalls } from './market-walls';
 import { createSnowballRange, type SnowballRange } from './snowballRange';
@@ -78,10 +77,6 @@ export function createMarketPlay(
   let promptChanged = false;
   let justClosedTalk = false;
   let current: Interactable | undefined;
-  const guides = (['bram', 'juniper'] as const).flatMap((id) => {
-    const spot = world.spots.get(`npc.${id}`);
-    return spot ? [marketGuide(context, interactions, player, spot, id, id === 'bram' ? 'Tinker Bram' : 'Juniper')] : [];
-  });
   const quest = (id: QuestId) => gameStore.getState().save.quests[id];
   const waiting = (id: QuestId) => quest(id).status === 'active' && quest(id).step === 1;
   const reach = 1.65;
@@ -212,7 +207,6 @@ export function createMarketPlay(
           range.startAt(checkpoint);
         }
       }
-      for (let i = 0; i < guides.length; i++) guides[i].update(dt, time);
       player.riding?.update(dt);
       puzzle.update(dt, time);
       range?.update(dt, time);
@@ -220,7 +214,6 @@ export function createMarketPlay(
     dispose() {
       for (const remove of off) remove();
       rideSave?.();
-      for (const guide of guides) guide.dispose();
       puzzle.dispose();
       range?.dispose();
     },

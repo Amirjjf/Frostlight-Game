@@ -3,7 +3,7 @@ import { sounds, type SoundId } from '../../src/audio/sounds';
 
 declare global {
   interface Window {
-    audioProbe: { sources: number[]; targets: number[]; running: boolean };
+    audioProbe: { sources: number[]; targets: number[]; music: number[]; running: boolean };
   }
 }
 
@@ -11,7 +11,7 @@ declare global {
 export async function watchAudio(page: Page) {
   await page.addInitScript(() => {
     let context: BaseAudioContext | undefined;
-    window.audioProbe = { sources: [], targets: [], get running() { return context?.state === 'running'; } };
+    window.audioProbe = { sources: [], targets: [], music: [], get running() { return context?.state === 'running'; } };
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
       start.apply(this, args);
@@ -22,6 +22,7 @@ export async function watchAudio(page: Page) {
     AudioParam.prototype.setTargetAtTime = function (value, at, seconds) {
       // These are the master volume and world pause ramp times in the live mixer.
       if (seconds === 0.025 || seconds === 0.093) window.audioProbe.targets.push(value);
+      if (seconds === 0.24) window.audioProbe.music.push(value);
       return setTarget.call(this, value, at, seconds);
     };
   });

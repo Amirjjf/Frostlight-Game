@@ -4,8 +4,10 @@ import { dialogue } from '../npc/dialogue';
 import type { Npcs } from '../npc';
 import { roster } from '../npc/roster';
 import { gameStore } from '../state';
+import { HUM } from '../world/lanePlan';
 import { CityCues, ListenerSpace, point } from './city';
 import { bindSnowballCues, bindStoryCues, DialogueCues, PipCues, type Play, type Point } from './cues';
+import { smooth } from './dsp';
 import { IndoorCues, type IndoorState } from './indoors';
 import { bindInterface } from './interface';
 import { Mixer, type AudioSettings } from './mixer';
@@ -27,6 +29,9 @@ export function createAudio(
 ): AudioSystem {
   const chance = random('audio:variation');
   const listener = new ListenerSpace(camera);
+  const parcelHum = world.spots.has('clue.musicbox')
+    ? new Vector3(HUM.x, world.groundHeight(HUM.x, HUM.z) + 0.35, HUM.z)
+    : null;
   const variants = {} as Record<SoundId, number>;
   for (const id of soundIds) variants[id] = Math.floor(chance() * sounds[id].variants);
   let context: AudioContext | null = null;
@@ -146,9 +151,19 @@ export function createAudio(
   return {
     update(dt) {
       if (disposed) return;
-      music?.update(active() && !hidden);
-      if (paused || dt <= 0) return;
       const inGame = active();
+      if (mixer && parcelHum) {
+        const quest = gameStore.getState().save.quests.parcels;
+        const searching = quest.status === 'active' && quest.step === 1 && !quest.flags['deliver.musicbox.0'];
+        const gain = searching && inGame && !hidden && indoors.room === null
+          ? 1 - smooth((player.position.distanceTo(parcelHum) - 1.2) / 6)
+          : 0;
+        if (gain > 0) listener.locate(parcelHum, 8);
+        mixer.loop('parcelHum', gain, gain > 0 ? listener.pan : 0);
+        mixer.duckMusic(0.8 * gain);
+      }
+      music?.update(inGame && !hidden);
+      if (paused || dt <= 0) return;
       city.update(dt, mixer, player.position, player.motion, inGame, indoors.room !== null);
       room.update(dt, indoors, player.position, mixer);
       const from = npcs.speaker;

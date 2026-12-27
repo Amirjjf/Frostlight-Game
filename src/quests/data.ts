@@ -50,7 +50,7 @@ export const QUESTS: readonly QuestDef[] = [
         parts: [
           parcel('sled', 'The parcel by the sled tracks', 'Follow the sled tracks', 'Pick up the parcel', 'door.holly', 'Take the parcel to the holly-wreath door'),
           parcel('musicbox', 'The humming parcel', 'Listen for a humming music box', 'Pick up the humming parcel', 'door.bell', 'Take the humming parcel to the door with the bell'),
-          parcel('cat', 'The parcel on the roof', 'A cat is sitting on something up on the roofs', 'Ask the cat for the parcel', 'door.candle', 'Take the parcel to the door with the candle'),
+          parcel('cat', 'The parcel on the porch roof', 'Climb the crates and the log store to reach the cat', 'Ask the cat for the parcel', 'door.candle', 'Take the parcel to the door with the candle'),
         ],
       },
       step('report', 'Clove stamped my mitten, to say thank you.', talk('clove', 'parcels.thanks', 'Tell Clove every parcel is home')),

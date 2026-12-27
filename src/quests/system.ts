@@ -108,11 +108,15 @@ export function createQuests(
       if (link.on !== 'interact') continue;
       const spot = world.spots.get(link.id);
       if (!spot) continue;
+      const position = new Vector3(...spot.position);
+      // The prompt measures from Pip's feet. Aim for the cat at roof height
+      // as seen by a standing Pip, out of reach from the garden below.
+      if (link.id === 'parcel.cat') position.y += 1.35;
       offs.push(
         interactions.add({
           id: link.id,
-          position: new Vector3(...spot.position),
-          radius: REACH,
+          position,
+          radius: link.id === 'parcel.cat' ? 1.25 : REACH,
           prompt: link.prompt,
           enabled: () => wanted.has(link.id),
         }),

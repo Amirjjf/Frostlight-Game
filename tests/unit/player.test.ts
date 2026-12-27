@@ -19,6 +19,7 @@ async function course(
   colliders: ColliderDesc[] = [floor],
   groundKind: WorldBuild['groundKind'] = () => 'snow',
   start: Vec3 = [0, 0, 0],
+  extraSpots: readonly Spot[] = [],
 ) {
   const physics = await createPhysics();
   cleanup.push(() => physics.dispose());
@@ -38,6 +39,7 @@ async function course(
     },
   };
   const spots = new Map<string, Spot>([['start', { id: 'start', position: start, facing: 0, district: 'row' }]]);
+  for (const spot of extraSpots) spots.set(spot.id, spot);
   const player = new SnowmanController(physics, { groundKind, spots }, model, input);
   cleanup.push(() => player.dispose());
   const advance = (frames: number, dt = FIXED_STEP) => {
@@ -142,6 +144,32 @@ describe('fixed-step snowman controller', () => {
     expect(player.motion.grounded).toBe(false);
     input.jump = input.jumpHeld = true;
     advance(11);
+    expect(player.motion.verticalSpeed).toBeGreaterThan(3);
+  });
+
+  it('lets a tap clear a cat-yard crate and buffers the next jump after a soft fall', async () => {
+    const crate = box([0, 0.36, 1], [0.46, 0.36, 0.46]);
+    const cat: Spot = { id: 'parcel.cat', position: [0, 2.8, 1], facing: 0, district: 'lane' };
+    const { player, input, advance } = await course([floor, crate], () => 'snow', [0, 0, 0], [cat]);
+    input.moveZ = 1;
+    input.jump = true;
+    advance(27);
+    input.moveZ = 0;
+    advance(18);
+    expect(player.motion.grounded).toBe(true);
+    expect(player.position.y).toBeCloseTo(0.72, 1);
+
+    player.teleport([1.5, 2.8, 1]);
+    let fastestFall = 0;
+    for (let frame = 0; frame < 60 && player.feet.y > 0.4; frame++) {
+      advance(1);
+      fastestFall = Math.max(fastestFall, -player.motion.verticalSpeed);
+    }
+    expect(fastestFall).toBeGreaterThan(4);
+    expect(fastestFall).toBeLessThan(6.01);
+    expect(player.motion.grounded).toBe(false);
+    input.jump = true;
+    advance(10);
     expect(player.motion.verticalSpeed).toBeGreaterThan(3);
   });
 

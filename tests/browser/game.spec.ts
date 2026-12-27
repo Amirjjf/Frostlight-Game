@@ -7,6 +7,9 @@ import { newSave } from '../../src/state/save';
 import { createRandom } from '../../src/core/random';
 import { generateLightPuzzle } from '../../src/activities/light-graph';
 import { CAROUSEL } from '../../src/world/marketPlan';
+import laneFacts from '../../src/world/facts/lane.json' with { type: 'json' };
+import { doorX, homePoint, LANE_HOMES } from '../../src/world/lanePlan';
+import { groundHeight } from '../../src/world/terrain';
 import { audioTargets, heard, watchAudio } from './audio';
 
 const test = base.extend<{ consoleIssues: string[] }>({
@@ -320,6 +323,16 @@ test('aims and lands snowballs with both mouse modes and reserves the capture cl
     return Math.hypot(x - bakerX, z - bakerZ) > 3.5;
   });
   await approach(page, 'baker', 3);
+  // Capture can fail in Chrome during a lock transition. The release must
+  // still throw, even when it relies on the window's pointerup event.
+  await page.locator('#scene').evaluate((canvas) => {
+    const element = canvas as HTMLCanvasElement;
+    const capture = element.setPointerCapture;
+    element.setPointerCapture = () => {
+      element.setPointerCapture = capture;
+      throw new DOMException('Pointer retired', 'InvalidStateError');
+    };
+  });
   // Hold at the projected centre of the baker while the mouse is free.
   await page.mouse.move(400, 236);
   await page.mouse.down();
@@ -442,7 +455,7 @@ test('three returns to the menu and fresh starts keep renderer memory stable', a
   }
 });
 
-async function enterMarket(page: Page, at: Vec3) {
+async function enterPreparedGame(page: Page, at: Vec3) {
   const save = newSave();
   save.quests = advance(save, { on: 'talk', npc: 'mayor' }).story!;
   save.position = at;
@@ -451,10 +464,10 @@ async function enterMarket(page: Page, at: Vec3) {
   }, save);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?quality=low&debug', { waitUntil: 'commit' });
-  await continueMarket(page);
+  await continuePreparedGame(page);
 }
 
-async function continueMarket(page: Page) {
+async function continuePreparedGame(page: Page) {
   await menu(page).getByRole('button', { name: 'Continue' }).click({ timeout: 45_000 });
   await expect(menu(page)).toBeHidden();
   await expect.poll(async () => (await motion(page)).grounded, { timeout: 20_000 }).toBe(true);
@@ -491,6 +504,8 @@ async function runMarketLeg(page: Page, x: number, z: number) {
       const [px, , pz] = window.__frost!.playerPosition();
       return Math.hypot(px - x, pz - z) < 0.6;
     }, [x, z], { timeout: 14_000, polling: 'raf' });
+  } catch (error) {
+    throw new Error(`Could not run from ${at} to ${x},${z}. Stopped at ${await position(page)}.`, { cause: error });
   } finally {
     await page.keyboard.up('w');
     await page.keyboard.up('Shift');
@@ -500,10 +515,102 @@ async function runMarketLeg(page: Page, x: number, z: number) {
 const marketQuest = (page: Page, id: 'market' | 'snowballs') =>
   page.evaluate((id) => window.__frost!.save().quests[id], id);
 
+test('finds and delivers Clove’s missing parcels across a save and reload', async ({ page }) => {
+  test.setTimeout(110_000);
+  await watchAudio(page);
+  const spot = (id: string) => laneFacts.spots.find((item) => item.id === id)!;
+  const atSpot = (id: string) => {
+    const { position: [x, y, z], facing } = spot(id);
+    return marketWaypoint(page, [x, y, z], facing);
+  };
+  const prompt = (title: string) => page.getByText(title, { exact: true });
+  const progress = () => page.evaluate(() => window.__frost!.save().quests.parcels);
+  const clove = 'Postmistress Clove';
+  const finishTalk = async (card: ReturnType<Page['getByRole']>, lines: number) => {
+    for (let i = 0; i < lines; i++) {
+      await expect(card.locator('.fl-talk-more')).toHaveClass(/is-ready/);
+      await page.keyboard.press('e');
+    }
+    await expect(card).toBeHidden();
+    // Let the dialogue camera restore the walking heading before setting a waypoint.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  };
+  const deliver = async (door: string) => {
+    await atSpot(`door.${door}`);
+    await useMarketPrompt(page, 'Deliver the parcel');
+  };
+
+  const [x, y, z] = spot('npc.clove').position;
+  await enterPreparedGame(page, [x, y, z + 1.25]);
+  const request = await talkTo(page, clove);
+  await expect(request.locator('.fl-sr')).toContainText('Three parcels, gone.');
+  await finishTalk(request, 3);
+  await expect.poll(async () => (await progress()).step).toBe(1);
+
+  await atSpot('clue.sledTracks');
+  await runMarketLeg(page, -67, -9.6);
+  await runMarketLeg(page, -69.6, -12.9);
+  await useMarketPrompt(page, 'Pick up the parcel');
+  await deliver('holly');
+  await expect.poll(async () => (await progress()).flags['deliver.sled.1']).toBe(true);
+
+  await atSpot('clue.musicbox');
+  await expect.poll(() => page.evaluate(() => window.audioProbe.music.at(-1))).toBeLessThan(0.1);
+  await useMarketPrompt(page, 'Pick up the humming parcel');
+  await expect.poll(async () => (await progress()).flags['deliver.musicbox.0']).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.audioProbe.music.at(-1))).toBeGreaterThan(0.1);
+  const before = await progress();
+  await page.keyboard.press('Escape');
+  await expect(pause(page)).toBeVisible();
+  await page.reload({ waitUntil: 'commit' });
+  await continuePreparedGame(page);
+  expect(await progress()).toEqual(before);
+  await expect(prompt('Pick up the humming parcel')).toBeHidden();
+  await deliver('bell');
+
+  await atSpot('clue.cat');
+  await expect(prompt('Ask the cat for the parcel')).toBeHidden();
+  const cat = LANE_HOMES.find((lot) => lot.id === 'cat')!;
+  const [startX, startZ] = homePoint(cat, 7.9, 0.72);
+  const climbHeading = cat.ry - Math.PI / 2;
+  await marketWaypoint(page, [startX, groundHeight(startX, startZ), startZ], climbHeading);
+  await expect.poll(async () => (await motion(page)).grounded).toBe(true);
+  const hop = async (across: number, rise: number) => {
+    const [targetX, targetZ] = homePoint(cat, across, 0.72);
+    await page.keyboard.down('w');
+    await page.keyboard.down('Space');
+    try {
+      await page.waitForFunction(([x, y, z]) => {
+        const [px, py, pz] = window.__frost!.playerPosition();
+        return py > y && Math.hypot(x - px, z - pz) < 0.2;
+      }, [targetX, cat.y + rise - 0.05, targetZ]);
+    } finally {
+      await page.keyboard.up('Space');
+      await page.keyboard.up('w');
+    }
+    await expect.poll(async () => (await motion(page)).grounded).toBe(true);
+    await expect.poll(async () => (await position(page))[1]).toBeCloseTo(cat.y + rise, 1);
+  };
+  await hop(6.95, 0.72);
+  await hop(5.98, 1.4);
+  await hop(4.93, 2.06);
+  await hop(doorX(cat) + 1.2, 2.8);
+  await useMarketPrompt(page, 'Ask the cat for the parcel');
+  await deliver('candle');
+  await expect.poll(async () => (await progress()).step).toBe(2);
+
+  await approach(page, 'clove', 1.3);
+  await finishTalk(await talkTo(page, clove), 2);
+  await expect.poll(async () => (await progress()).status).toBe('done');
+  await expect(page.locator('[data-counter=fragments] b')).toHaveText('1');
+  await expect.poll(() => heard(page, 'fragment')).toBeGreaterThan(0);
+  await expect.poll(() => heard(page, 'restoration')).toBeGreaterThan(0);
+});
+
 test('walks through the east arch, rides and saves safely from the carousel', async ({ page }) => {
   test.setTimeout(110_000);
   const entry: Vec3 = [CAROUSEL.x - CAROUSEL.base - 0.75, 0, CAROUSEL.z + 0.9];
-  await enterMarket(page, [28, 0, 0]);
+  await enterPreparedGame(page, [28, 0, 0]);
   // Continue faces north. Hold the sideways key to keep the direction east without auto-alignment.
   await page.keyboard.down('Shift');
   await page.keyboard.down('d');
@@ -532,7 +639,7 @@ test('walks through the east arch, rides and saves safely from the carousel', as
   await expect(pause(page)).toBeVisible();
   expect(horizontalDistance(await page.evaluate(() => window.__frost!.save().position), entry)).toBeLessThan(0.8);
   await page.reload({ waitUntil: 'commit' });
-  await continueMarket(page);
+  await continuePreparedGame(page);
   expect(horizontalDistance(await position(page), entry)).toBeLessThan(0.8);
   await expect(page.getByText('Ride the carousel', { exact: true })).toBeVisible();
   for (const [x, z] of [[70.45, 5.15], [75.4, 7.2], [80.35, 5.15], [82.4, 0.2], [80.35, -4.75],
@@ -555,7 +662,7 @@ test('walks through the east arch, rides and saves safely from the carousel', as
 
 test('mends Bram’s real circuit, resumes a turned lantern and restores the market', async ({ page }) => {
   test.setTimeout(110_000);
-  await enterMarket(page, [82, 0, -12.4]);
+  await enterPreparedGame(page, [82, 0, -12.4]);
   await marketTalk(page, 'Tinker Bram');
   expect((await marketQuest(page, 'market')).step).toBe(1);
   await marketWaypoint(page, [85.85, 0, -12.65], -Math.PI / 2);
@@ -572,7 +679,7 @@ test('mends Bram’s real circuit, resumes a turned lantern and restores the mar
   const checkpoint = Object.keys((await marketQuest(page, 'market')).flags).find((key) => key.startsWith('mm3.v1.'));
   expect(checkpoint).toContain(`mm3.v1.0${(layout.nodes[1].initialTurn + 1) % 4}`);
   await page.reload({ waitUntil: 'commit' });
-  await continueMarket(page);
+  await continuePreparedGame(page);
   await expect(page.getByText('Turn lantern', { exact: true })).toBeVisible();
   for (let i = 1; i <= 6; i++) {
     const before = layout.nodes[i].initialTurn + Number(i === 1);
@@ -596,7 +703,7 @@ test('mends Bram’s real circuit, resumes a turned lantern and restores the mar
 
 test('throws at Juniper’s real targets, continues mid-range and claims the fragment', async ({ page }) => {
   test.setTimeout(125_000);
-  await enterMarket(page, [83.05, 0, 9.4]);
+  await enterPreparedGame(page, [83.05, 0, 9.4]);
   await marketTalk(page, 'Juniper');
   expect((await marketQuest(page, 'snowballs')).step).toBe(1);
   await marketWaypoint(page, [84.5, 0, 13.2], Math.PI / 2);
@@ -614,7 +721,7 @@ test('throws at Juniper’s real targets, continues mid-range and claims the fra
   const checkpoint = Object.keys((await marketQuest(page, 'snowballs')).flags).find((key) => key.startsWith('mm3.v1.'));
   expect(checkpoint).toMatch(/^mm3\.v1\.0-\d+-0-1000000$/);
   await page.reload({ waitUntil: 'commit' });
-  await continueMarket(page);
+  await continuePreparedGame(page);
   await throwAt(469, 225);
   await expect.poll(() => shots(page)).toMatchObject({ throws: 1, hits: 1, target: 'market.range.0.1' });
   const progress = (done: number) => expect(page.locator('.fl-objective')).toContainText(
