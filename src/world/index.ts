@@ -180,4 +180,9 @@ function cameras(data: WorldData): void {
   view('lake-ice', [23, 1.15, -107], [-8, 3.2, -89], 52);
   view('lake-boathouse', [-9, 3.8, -104.7], [-22, 3.3, -91], 38);
   view('lake-wide', [14, 58, -75], [11, 0, -89], 68);
+  // Over the last steps to the observatory with the city below, up the first flight, from the wall over the roofs, and all of the hill.
+  view('hill-terrace', [-103, 24.2, -91], [-60, 11.8, -83.6], 57);
+  view('hill-stairs', [-75.6, 6, -31.6], [-84, 8.4, -48], 58);
+  view('hill-city', [-66.8, 16.9, -93], [-15, 5.4, -43], 54);
+  view('hill-wide', [-104, 34, -62], [-68, 12, -97], 56);
 }

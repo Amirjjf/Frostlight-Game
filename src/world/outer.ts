@@ -3,7 +3,9 @@ import type { ColliderDesc, DistrictId, LightDirector, MaterialLibrary, Ride, Sp
 import { betweenFrames, inSlices } from '../interiors/loading';
 import laneFacts from './facts/lane.json';
 import lakeFacts from './facts/lake.json';
+import hillFacts from './facts/hill.json';
 import marketFacts from './facts/market.json';
+import { raiseHill, requestHill } from './hill';
 import { raiseLake, requestLake } from './lake';
 import { raiseLane, requestLane } from './lane';
 import { districtAt } from './layout';
@@ -22,7 +24,9 @@ export interface OuterDistrict<Bake extends DistrictBake = DistrictBake> {
   /** Where Pip comes in. A game that starts near it or inside waits for the district. */
   entrance: readonly [x: number, z: number];
   /** The arch through which it and the square see each other. Without one it is always drawn. */
-  passage?: Passage | 'lake-path';
+  passage?: Passage | 'lake-path' | 'hill-ways';
+  /** Where else Pip can come in. */
+  back?: readonly [x: number, z: number];
   /** From `workshop`: orders the bake and resolves to what fetches it. */
   request(detail: number): Promise<() => Promise<Bake>>;
   raise(bake: Bake, tools: Tools): Generator<void, Raised>;
@@ -44,12 +48,24 @@ export const OUTER: readonly OuterDistrict[] = [
   { id: 'market', facts: marketFacts, entrance: [EAST_ARCH.city, 0], passage: EAST_ARCH, request: requestMarket, raise: raiseMarket, rides: marketRides },
   { id: 'lane', facts: laneFacts, entrance: [WEST_ARCH.city, 0], passage: WEST_ARCH, request: requestLane, raise: raiseLane },
   { id: 'lake', facts: lakeFacts, entrance: [85, -21], passage: 'lake-path', request: requestLake, raise: raiseLake },
+  { id: 'hill', facts: hillFacts, entrance: [-76, -32], back: [-31.5, -97], passage: 'hill-ways', request: requestHill, raise: raiseHill },
 ];
 
 /** From farther away Pip needs more than ten seconds to the entrance. */
 const NEAR = 60;
 /** Workers at the same time. More of them would take the running game its processor time. */
 const WORKERS = 2;
+
+/** The hill has two ways in, and a district only one gate, so this is a surface: a wall across each of them, seen from both sides. */
+function hillGates(): ColliderDesc {
+  const walls = [[-78.6, -32.6, -73.2, -31.4], [-31.4, -99.8, -31.6, -94]] as const, vertices: number[] = [], indices: number[] = [];
+  for (const [ax, az, bx, bz] of walls) {
+    const n = vertices.length / 3;
+    vertices.push(ax, -1, az, bx, -1, bz, bx, 8, bz, ax, 8, az);
+    indices.push(n, n + 1, n + 2, n, n + 2, n + 3, n, n + 2, n + 1, n, n + 3, n + 2);
+  }
+  return { shape: 'mesh', vertices: new Float32Array(vertices), indices: new Uint32Array(indices) };
+}
 
 interface Job {
   district: OuterDistrict;
@@ -108,6 +124,8 @@ export class OuterDistricts {
       for (const [name, ride] of district.rides?.(data.spots, this.clock) ?? []) rides.set(name, ride);
       if (passage === 'lake-path') {
         gates.set(id, { shape: 'box', position: [85, 2, -21], halfSize: [4, 2, 0.6] });
+      } else if (passage === 'hill-ways') {
+        gates.set(id, hillGates());
       } else if (passage) {
         const { city: near, far, z0, z1, crown } = passage;
         gates.set(id, { shape: 'box', position: [(near + far) / 2, crown / 2, (z0 + z1) / 2], halfSize: [Math.abs(far - near) / 2, crown / 2, (z1 - z0) / 2] });
@@ -132,7 +150,8 @@ export class OuterDistricts {
 
   /** What has to stand before a game can start here, or undefined if all of it does or is far away. Moves it to the front. */
   needed(x: number, z: number): Promise<unknown> | undefined {
-    const near = this.jobs.filter(({ stands, district: { id, entrance } }) => !stands && (districtAt(x, z) === id || Math.hypot(x - entrance[0], z - entrance[1]) < NEAR));
+    const near = this.jobs.filter(({ stands, district: { id, entrance, back } }) => !stands && (districtAt(x, z) === id || Math.hypot(x - entrance[0], z - entrance[1]) < NEAR
+      || (!!back && Math.hypot(x - back[0], z - back[1]) < NEAR)));
     if (!near.length) return undefined;
     this.hurried();
     this.waiting.sort((a, b) => Number(near.includes(b)) - Number(near.includes(a)));

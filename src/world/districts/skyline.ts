@@ -56,8 +56,8 @@ export function buildSkyline(site: Site): void {
 
 const colors = Object.values(PLASTER), roofs = Object.values(ROOF), beams = Object.values(TIMBER);
 
-/** One house of the background. Those of a second `row` may have another floor. */
-export function townhouse(part: Site, x: number, z: number, ry: number, row: number): void {
+/** One house of the background. Those of a second `row` may have another floor. `behind`: people also look at its back. */
+export function townhouse(part: Site, x: number, z: number, ry: number, row: number, behind = false): void {
   const { b, dice } = part;
   b.backdrop = true;
   const w = dice.range(6.8, 9.6), depth = dice.range(8, 11), storey = 2.7;
@@ -125,14 +125,16 @@ export function townhouse(part: Site, x: number, z: number, ry: number, row: num
       });
     }
     // Faces that can be seen from the streets and from above.
-    for (const [ox, oz, turn, span] of [[0, 0.02, 0, w], [w / 2 + 0.02, -depth / 2, Math.PI / 2, depth], [-w / 2 - 0.02, -depth / 2, -Math.PI / 2, depth]] as const) {
+    for (const [ox, oz, turn, span] of [[0, 0.02, 0, w], [w / 2 + 0.02, -depth / 2, Math.PI / 2, depth], [-w / 2 - 0.02, -depth / 2, -Math.PI / 2, depth], [0, -depth - 0.02, Math.PI, w]] as const) {
+      const back = turn === Math.PI;
+      if (back && !behind) continue;
       b.at({ x: ox, z: oz, ry: turn }, () => {
         const count = Math.round(span / 2.4);
         for (let f = 0; f < floors; f++) {
           const y = 0.3 + storey * f;
           for (let i = 0; i < count; i++) {
             const px = -span / 2 + (span * (i + 0.5)) / count;
-            if (!f || (!turn && f === 1 && oriel !== null && Math.abs(px - oriel) < ow / 2 + wide / 2)) continue;
+            if ((!f && !back) || (!turn && f === 1 && oriel !== null && Math.abs(px - oriel) < ow / 2 + wide / 2)) continue;
             if (dice.chance(0.14)) continue;
             const quiet = dice.chance(0.24);
             if (twin && !shutters) for (const s of [-1, 1]) pane(px + s * 0.4, y + 0.85, 0.66, tall, quiet);

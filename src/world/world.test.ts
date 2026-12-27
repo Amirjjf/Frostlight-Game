@@ -5,6 +5,7 @@ import { createRandom } from '../core/random';
 import { lampPower, lampSeed } from '../render/restoration';
 import { buildWorld } from './index';
 import { displayWakesAt, lightPlace, turnOf, wakesAt } from './kit/address';
+import { hillRise } from './hillPlan';
 import { laneRise } from './lanePlan';
 import { STREET, streetX } from './layout';
 
@@ -54,11 +55,12 @@ test('every spot is on open, walkable ground', () => {
   expect(blocked.map((s) => `${s.id} ${nearest(s.position[0], s.position[2]).toFixed(2)}`)).toEqual([]);
   for (const spot of world.spots.values()) {
     const [x, y, z] = spot.position;
-    // This parcel lies on a roof.
-    if (spot.id === 'parcel.cat') continue;
+    // This parcel lies on a roof, the fires burn on their pillars, and the light of the hill starts from its bare stones.
+    if (/^(parcel\.cat|beacon\.\d|wave\.hill)$/.test(spot.id)) continue;
     expect(y, spot.id).toBeCloseTo(world.groundHeight(x, z), 5);
-    // Lantern Lane climbs four metres, everything else is level.
-    expect(Math.abs(y - (spot.district === 'lane' ? laneRise(x, z) : 0)), spot.id).toBeLessThan(0.3);
+    // Lantern Lane climbs four metres and the hill fourteen, everything else is level. Up there the snow lies deeper.
+    const [bare, deep] = spot.district === 'lane' ? [laneRise(x, z), 0.3] : spot.district === 'hill' ? [hillRise(x, z), 0.6] : [0, 0.3];
+    expect(Math.abs(y - bare), spot.id).toBeLessThan(deep);
   }
 });
 
@@ -172,8 +174,8 @@ test('a light never wakes before the lantern it comes from', () => {
     }
   });
   expect(lanterns.length).toBeGreaterThan(40);
-  // A few things stand on their own under a paper star, right beside their light. Shop displays (range 5.5) and the lights of the Great Tree (range 18) follow other fixtures.
-  const thrown = lamps.filter((l) => !l.alwaysOn && l.range !== 5.5 && l.range !== 18 && l.intensity > 1);
+  // A few things stand on their own under a paper star, right beside their light. Shop displays (range 5.5) and the lights of the Great Tree (range 18) follow other fixtures, and so do the beacons on the hill (range 14), see its own test.
+  const thrown = lamps.filter((l) => !l.alwaysOn && l.range !== 5.5 && l.range !== 18 && l.range !== 14 && l.intensity > 1);
   expect(thrown.length).toBeGreaterThan(20);
   const early = thrown.filter(({ position: [x, , z] }) => {
     const seed = lampSeed([x, 0, z]), within = (reach: number) => ([lx, lz]: [number, number]) => Math.hypot(lx - x, lz - z) < reach, near = [...lanterns.filter(within(2.6)), ...stars.filter(within(1.1))];

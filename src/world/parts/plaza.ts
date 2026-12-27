@@ -229,8 +229,8 @@ export function chestnutHut(site: Site): void {
   snowMound(b, 1.9, 1.35, 0.16, 5, 6, 20);
 }
 
-/** Two stone piers with a timber arch, a lantern and closed iron leaves, `w` metres wide. */
-export function gardenGate(site: Site, w: number): void {
+/** Two stone piers with an iron arch, lanterns and iron leaves, `w` metres wide. The leaves are shut unless they turn by `open`. */
+export function gardenGate(site: Site, w: number, open = 0): void {
   const { b, dice } = site;
   for (const side of [-1, 1]) {
     for (let i = 0; i < 6; i++) {
@@ -243,18 +243,20 @@ export function gardenGate(site: Site, w: number): void {
     b.at({ x: side * (w / 2 + 0.33), y: 1.75, z: 0.42, s: 0.9 }, () => lanternBody(site));
     b.use('metal', IRON);
     tube(b, [[side * (w / 2 + 0.33), 2.18, 0.3], [side * (w / 2 + 0.33), 2.34, 0.42], [side * (w / 2 + 0.33), 2.18, 0.42]], 0.014, 5);
-    // Iron leaf: bars that rise towards the middle.
+    // Iron leaf: bars that rise towards the middle. It turns around the pier.
     const bars = 8, leaf = w / 2 - 0.04;
     const height = (t: number) => 1.45 + 0.45 * Math.sin((t * Math.PI) / 2);
-    for (let i = 0; i <= bars; i++) {
-      const t = i / bars, x = side * (w / 2 - 0.02 - t * leaf);
-      b.use('metal', IRON);
-      tube(b, [[x, 0.1, 0], [x, height(t), 0]], 0.016, 6);
-      if (i && i < bars) b.at({ x, y: height(t) }, () => lathe(b, [[0.018, 0], [0.036, 0.05], [0, 0.15]], { segments: 6 }));
-    }
-    for (const y of [0.22, 1.05]) tube(b, [[side * (w / 2), y, 0], [side * 0.03, y, 0]], 0.02, 6);
-    tube(b, Array.from({ length: 9 }, (_, i): Vec3 => [side * (w / 2 - 0.02 - (i / 8) * leaf), height(i / 8) - 0.12, 0]), 0.018, 6);
-    wreath(site, side * w * 0.25, 1.28, 0.06, 0.24);
+    b.at({ x: side * (w / 2), ry: side * open }, () => b.at({ x: -side * (w / 2) }, () => {
+      for (let i = 0; i <= bars; i++) {
+        const t = i / bars, x = side * (w / 2 - 0.02 - t * leaf);
+        b.use('metal', IRON);
+        tube(b, [[x, 0.1, 0], [x, height(t), 0]], 0.016, 6);
+        if (i && i < bars) b.at({ x, y: height(t) }, () => lathe(b, [[0.018, 0], [0.036, 0.05], [0, 0.15]], { segments: 6 }));
+      }
+      for (const y of [0.22, 1.05]) tube(b, [[side * (w / 2), y, 0], [side * 0.03, y, 0]], 0.02, 6);
+      tube(b, Array.from({ length: 9 }, (_, i): Vec3 => [side * (w / 2 - 0.02 - (i / 8) * leaf), height(i / 8) - 0.12, 0]), 0.018, 6);
+      wreath(site, side * w * 0.25, 1.28, 0.06, 0.24);
+    }));
   }
   const line = (r: number): Vec3[] => arc(0, 2.62, w / 2 + r, 0, Math.PI, 16, 1.0 + r).map(([x, y]): Vec3 => [x, y, 0]);
   b.use('metal', IRON);
