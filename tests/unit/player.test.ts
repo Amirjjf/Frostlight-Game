@@ -9,6 +9,7 @@ import { SnowmanController } from '../../src/player/controller';
 import lakeFacts from '../../src/world/facts/lake.json' with { type: 'json' };
 import marketFacts from '../../src/world/facts/market.json' with { type: 'json' };
 import { pier, shore } from '../../src/world/lakePlan';
+import { LANE } from '../../src/world/lanePlan';
 import type { Facts } from '../../src/world/outerFacts';
 import { groundHeight, groundKind } from '../../src/world/terrain';
 
@@ -17,6 +18,8 @@ const floor = box([0, -0.5, 0], [30, 0.5, 30]);
 const cleanup: Array<() => void> = [];
 const lake = lakeFacts as unknown as Pick<Facts, 'paths' | 'colliders'>;
 const market = marketFacts as unknown as Pick<Facts, 'colliders'>;
+let city: Promise<WorldBuild> | undefined;
+const cityForPlayerTests = () => city ??= buildStreet();
 
 afterEach(() => {
   for (const dispose of cleanup.splice(0).reverse()) dispose();
@@ -296,6 +299,50 @@ describe('fixed-step snowman controller', () => {
     expect(player.motion.skating).toBe(false);
   });
 
+  it('walks the city loop from the square through the market, lake, hill and lane in both directions', async () => {
+    const world = await cityForPlayerTests();
+    const path = (id: string) => world.paths.get(id)!;
+    const squareRing = [270, 300, 330, 0, 30, 60, 90].map((degrees): Vec3 => {
+      const angle = degrees * Math.PI / 180;
+      return [16.5 * Math.sin(angle), 0, 16.5 * Math.cos(angle)];
+    });
+    const plaza: readonly Vec3[] = [[-22, 0, 0], ...squareRing];
+    const stair = path('lane-to-hill');
+    const lakePath = path('lake-to-hill');
+    const route: Vec3[] = [
+      ...plaza,
+      ...path('market-way').slice(2),
+      ...[35, 30, 25].map((i) => path('market-ring')[i]),
+      ...path('market-to-bram').slice(1, -1),
+      ...path('market-to-lake'),
+      [10, 0, -96], [-18, 0, -97], [-23, 0, -96],
+      ...lakePath,
+      ...stair.slice(11),
+      ...stair.slice(0, -1).reverse(),
+      ...LANE.slice(19, 21).reverse().map(([x, z, y]): Vec3 => [x, y, z]),
+      ...path('lane-way').slice().reverse(),
+    ];
+    const { player, input, advance } = await course(
+      [...world.colliders], world.groundKind, plaza[0], [], world.groundHeight,
+    );
+    function walkTo([x, y, z]: Vec3) {
+      input.moveZ = 1;
+      for (let frame = 0; frame < 1100; frame++) {
+        const dx = x - player.feet.x, dz = z - player.feet.z;
+        if (Math.hypot(dx, dz) < 0.38) {
+          expect(Math.abs(player.feet.y - y), `ground height at ${x},${z}`).toBeLessThan(0.65);
+          return;
+        }
+        player.movementHeading = Math.atan2(dx, dz);
+        advance(1);
+      }
+      expect.fail(`Blocked en route to ${x},${z} at ${player.feet.toArray()}`);
+    }
+
+    for (const point of route.slice(1)) walkTo(point);
+    for (const point of route.slice(0, -1).reverse()) walkTo(point);
+  }, 120_000);
+
   it('recovers at the start without interpolating from below the world', async () => {
     const { player, advance } = await course([box([2, -0.5, 3], [3, 0.5, 3])], () => 'snow', [2, 0, 3]);
     player.teleport([12, 0, 0], Math.PI);
@@ -531,8 +578,7 @@ describe('the camera with Pip close to a wall', () => {
   });
 
   test('keeps Pip in view beside the bakery door, and takes the corners gently as it turns', async () => {
-    // This builds the whole city, which takes most of the time.
-    const world = await buildStreet();
+    const world = await cityForPlayerTests();
     const { physics } = await createContext(world);
     cleanup.push(() => physics.dispose());
     const player = createStandingPip(-5.67, 88.24, 2.71);

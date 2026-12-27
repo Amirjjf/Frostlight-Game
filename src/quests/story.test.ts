@@ -166,6 +166,24 @@ function expectFinished({ game, heard, waves }: ReturnType<typeof playWithReload
 }
 
 describe('the whole story, saved and reloaded after every step', () => {
+  test('collects the five fragments in playthrough order and places the finished star last', () => {
+    const { game, heard } = playWithReloads([talk('mayor'), ...FIRST_FOUR.flatMap((id) => SCRIPT[id]), ...SCRIPT.star]);
+    expect(heard.filter(([event, payload]) => event === 'fragment:collected' || event === 'finale:start'
+      || (event === 'quest:changed' && (payload as { quest: QuestId }).quest === 'star'
+        && (payload as { step: number }).step >= 4))).toEqual([
+      ['fragment:collected', { quest: 'parcels' }],
+      ['fragment:collected', { quest: 'market' }],
+      ['fragment:collected', { quest: 'snowballs' }],
+      ['fragment:collected', { quest: 'ice' }],
+      ['quest:changed', { quest: 'star', step: 4 }],
+      ['fragment:collected', { quest: 'star' }],
+      ['quest:changed', { quest: 'star', step: 5 }],
+      ['finale:start', {}],
+    ]);
+    expect(game.save().finished).toBe(true);
+    game.close();
+  });
+
   test.each(permutations(FIRST_FOUR).map((order) => [order.join(', '), order] as const))('in the order %s', (_name, order) => {
     expectFinished(playWithReloads([talk('mayor'), ...order.flatMap((id) => SCRIPT[id]), ...SCRIPT.star]));
   });

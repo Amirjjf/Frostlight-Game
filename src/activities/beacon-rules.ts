@@ -25,9 +25,16 @@ export class BeaconRules {
   get ready() { return this.warmth >= KINDLING; }
   get complete() { return this.done === this.lit.length; }
 
-  reset(): void {
-    this.lit.fill(0);
+  get mask(): number {
+    return this.lit[0] | this.lit[1] << 1 | this.lit[2] << 2 | this.lit[3] << 3;
+  }
+
+  reset(mask = 0): void {
     this.done = this.gust = this.time = 0;
+    for (let i = 0; i < this.lit.length; i++) {
+      this.lit[i] = (mask >> i) & 1;
+      this.done += this.lit[i];
+    }
     this.warmth = 1;
   }
 

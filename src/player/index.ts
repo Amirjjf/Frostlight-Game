@@ -1,10 +1,12 @@
-import type { GameContext, Player, WorldBuild } from '../contracts';
+import type { GameContext, GameEvents, Player, SnowfolkLook, WorldBuild } from '../contracts';
+import { createHillPlay } from '../activities/hillPlay';
 import { createLakePlay } from '../activities/lakePlay';
 import { laneWall } from '../activities/lane-wall';
 import { createMarketPlay } from '../activities/market';
 import type { SnowballThrowing } from '../activities/snowballs';
 import { RapierWorld } from '../physics/world';
 import { gameStore } from '../state';
+import { createActivityInput } from './activityInput';
 import { CameraOrbit, FollowCamera } from './camera';
 import { SnowmanController, type PlayerModel } from './controller';
 import { CanvasInput } from './input';
@@ -15,6 +17,8 @@ class CanvasPlayer extends SnowmanController {
   private readonly canvasInput: CanvasInput;
   private readonly market: ReturnType<typeof createMarketPlay>;
   private readonly lake: ReturnType<typeof createLakePlay>;
+  private readonly hill: ReturnType<typeof createHillPlay>;
+  private readonly activityInput: ReturnType<typeof createActivityInput>;
   private readonly skateEffects: ReturnType<typeof createSkateEffects>;
   private readonly removeLaneWall: () => void;
   private readonly removeActivitySave: () => void;
@@ -25,9 +29,16 @@ class CanvasPlayer extends SnowmanController {
     this.canvasInput = input;
     super.setEnabled(false);
     this.removeLaneWall = laneWall(context, world);
-    this.market = createMarketPlay(context, world, this, (heading, pitch) => this.orbit.snap(heading, true, pitch),
-      (look) => model.setLook(look));
+    this.activityInput = createActivityInput(context.events, this);
+    const { interactions } = this.activityInput;
+    let carrying = false;
+    const dress = (look: SnowfolkLook) => model.setLook(carrying ? { ...look, prop: 'lantern' } : look);
+    this.market = createMarketPlay(context, world, this, (heading, pitch) => this.orbit.snap(heading, true, pitch), dress, interactions);
     this.lake = createLakePlay(context, world, this, () => input.enabled);
+    this.hill = createHillPlay(context, world, this, interactions, () => input.enabled, (hold) => {
+      carrying = hold;
+      dress(gameStore.getState().save.look);
+    });
     this.skateEffects = createSkateEffects(context, this);
     this.removeActivitySave = gameStore.getState().addSaveSource(() => {
       const { save } = gameStore.getState();
@@ -40,6 +51,7 @@ class CanvasPlayer extends SnowmanController {
   override update(dt: number, time = 0): void {
     this.market?.update(dt, time);
     this.lake?.update(dt, time);
+    this.hill?.update(dt, time);
     this.skateEffects.update(dt, time, this.canvasInput.enabled, gameStore.getState().settings.reducedMotion);
     if (!this.canvasInput.enabled || dt <= 0) return;
     if (this.isHeld) {
@@ -55,9 +67,11 @@ class CanvasPlayer extends SnowmanController {
     super.setEnabled(enabled);
   }
 
+  private readonly priorityPrompt = (native: GameEvents['prompt']) => this.market?.priorityPrompt(native);
+
   takeInteract(): boolean {
     const pressed = this.canvasInput.takeInteract();
-    return !this.market?.interact(pressed) && !this.lake?.interact(pressed) && pressed;
+    return !this.activityInput.interact(pressed, this.priorityPrompt) && !this.lake?.interact(pressed) && pressed;
   }
   setSnowballRangeThrower(thrower: SnowballThrowing | null): void { this.market?.setThrower(thrower); }
   takeJournal(): boolean { return this.canvasInput.takeJournal(); }
@@ -66,6 +80,8 @@ class CanvasPlayer extends SnowmanController {
   override dispose(): void {
     this.market?.dispose();
     this.lake?.dispose();
+    this.hill?.dispose();
+    this.activityInput.dispose();
     this.skateEffects.dispose();
     this.removeActivitySave();
     this.removeLaneWall();
