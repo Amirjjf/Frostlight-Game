@@ -12,8 +12,9 @@ export default defineConfig({
   outputDir: './test-results/game',
   globalSetup: './start-game.ts',
   fullyParallel: true,
-  workers: 3,
-  globalTimeout: 300_000,
+  // One browser with the game takes about 2 GB, and the workers of the team have theirs open too.
+  workers: 1,
+  globalTimeout: 900_000,
   timeout: 75_000,
   expect: { timeout: 8_000 },
   use: {
