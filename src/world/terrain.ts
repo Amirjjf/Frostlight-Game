@@ -3,7 +3,7 @@ import { ALLEY, BENCH_RING, BENCHES, CLEARED, COURT, inCourt, inRow, LANE_CLEARE
 import { doorOf, gardenAt, gateOf, inLane, LANE, LANE_FIELD, LANE_HALF, LANE_HOMES, laneRise, laneWalk, YARD } from './lanePlan';
 import { BRANCHES, CAROUSEL, FIELD, inField, levelled, marketWalk, SWEPT, WAY } from './marketPlan';
 import { hillFloor, hillKind, onHill } from './hillPlan';
-import { lakeFloor, lakeKind } from './lakePlan';
+import { lakeFloor, lakeKind, lakeSnow, worn } from './lakePlan';
 import { Traces } from './traces';
 
 /**
@@ -249,7 +249,11 @@ function market(x: number, z: number, wall: number, out: Ground): Ground {
   // It rises at the rim of the market, where the quiet snow outside begins.
   const rim = Math.min(FIELD.x1 - x, z - FIELD.z0, FIELD.z1 - z);
   if (rim < 3 && (z > -18 || Math.abs(x - 85) > 2.4)) loose = Math.max(loose, (0.16 + 0.3 * fbm2(x * 0.4, z * 0.4, 171)) * smoothstep(3, 0.5, rim));
-  return layers(x, z, packed, loose, bare, out);
+  // From the sign on it is already the way to the lake, so its snow and its setts run through where the two sheets meet.
+  const lake = x > 77 ? smoothstep(-17.2, -20.6, z) * smoothstep(77, 80, x) * smoothstep(92, 89, x) : 0;
+  if (lake === 0) return layers(x, z, packed, loose, bare, out);
+  const snow = lakeSnow(x, z), stones = lerp(bare, worn(x, z), lake);
+  return layers(x, z, lerp(packed, snow - 0.03 * (1 - stones), lake), lerp(loose, snow + 0.012 - stones * 0.05, lake), stones, out);
 }
 
 /** Ways from the gates of the lane to the doors, as start, direction and length. */

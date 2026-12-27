@@ -14,7 +14,7 @@ import { LIGHT, PAINT, SPARK, TIMBER, WOOD, type LightMix } from '../palette';
 import { bareTree } from '../parts/bareTree';
 import { firSet } from '../parts/fir';
 import { broadPorch, brassBell, CAT_PORCH, curvedWall, gablePorch, gateLeaf, hedge, hollyDoor, letterBox, musicBox, pier, sleepingCat, softLine, windowCandles, type GateKind } from '../parts/garden';
-import { clods, laneGround } from '../parts/ground';
+import { clods, laneGround, quietSnow } from '../parts/ground';
 import { house } from '../parts/house';
 import { reindeer, snowmanOfLight } from '../parts/lightFigures';
 import { LANTERN_SHAPES, PAPER, type LanternShape, type PaperLantern } from '../parts/paperLantern';
@@ -472,6 +472,9 @@ function edges(site: Site): void {
 
   // The gate to the stairs of Observatory Hill. Its leaves stand open, away from the lane.
   const gate = { x: -75.7, z: -30.6, ry: -0.41 }, y = laneRise(gate.x, gate.z), { b } = top;
+  // The wall on its left runs on up to the pier and ends inside it. The one on the right is built by `activities/lane-wall.ts`.
+  const pier: Point = [gate.x - 1.63 * Math.cos(gate.ry), gate.z + 1.63 * Math.sin(gate.ry)], last: Point = [-78.3, -29.9], reach = Math.hypot(pier[0] - last[0], pier[1] - last[1]), stop = 1 - 0.26 / reach;
+  wall(top, [last, [last[0] + (pier[0] - last[0]) * stop, last[1] + (pier[1] - last[1]) * stop]]);
   b.part('hill-gate', () => b.at({ ...gate, y }, () => gardenGate(top, 2.6, 1.35)));
   for (const side of [-1, 1]) stake(data, gate.x + side * 1.63 * Math.cos(gate.ry), gate.z - side * 1.63 * Math.sin(gate.ry), 0.42, 2.6, y);
 }
@@ -486,7 +489,9 @@ function beyond(site: Site): void {
   for (let i = 0; i < 60; i++) {
     const a = 0.35 + (i / 59) * (Math.PI * 2 - 1.5), r = dice.range(33, 47), x = -73 + Math.sin(a + Math.PI / 2) * r * 1.02, z = -7 + Math.cos(a + Math.PI / 2) * r * 0.86;
     if ((x > -47 && Math.abs(z) < 24) || nearWay(x, z).d < 5.5) continue;
-    firs.add([x, groundHeight(x, z) - 0.2, z], dice.range(6, 11), i);
+    // They stand in the quiet snow behind the houses, which lies lower than the slope, and are taller by as much.
+    const y = groundHeight(x, z) - 0.2, foot = Math.min(y, quietSnow(x, z) - 0.3);
+    firs.add([x, foot, z], dice.range(6, 11) + y - foot, i);
   }
 }
 

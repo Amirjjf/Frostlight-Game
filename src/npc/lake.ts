@@ -349,15 +349,15 @@ function path(): CastMember[] {
     stroller({
       id: 'quill', name: 'Quill Amberly', greeting: 'Quill',
       look: { height: 1.52, roundness: 0.55, hat: 'tophat', hatColor: '#1F3A5B', wrap: 'scarf', wrapColor: '#6B3A4A', wrapAccent: '#D9C7A3', mittenColor: '#6B3A4A' },
-    }, [at(70.6, -34), at(70, -38.5), at(69.4, -44), at(70.2, -52)], [tree, hut], 0.75, 0),
+    }, [at(70.8, -35.6), at(69.4, -40), at(69.1, -46), at(69.8, -53)], [tree, hut], 0.75, 0),
     stroller({
       id: 'clemmie', name: 'Clemmie Crisp', greeting: 'Clemmie',
       look: { height: 1.34, roundness: 0.85, hat: 'pompom', hatColor: '#B3262E', wrap: 'shawl', wrapColor: '#E2B04A', wrapAccent: '#B3262E', mittenColor: '#1F5B43' },
-    }, [at(66.5, -66.4), at(62, -71.4), at(57, -77), at(55.4, -83), at(54.8, -89)], [ice, tree], 0.65, 1, { group: 'crisps' }),
+    }, [at(66.2, -67), at(62.4, -73.6), at(59.1, -79.5), at(55.2, -84.3), at(51.2, -87.5)], [ice, tree], 0.65, 1, { group: 'crisps' }),
     stroller({
       id: 'sprig', name: 'Sprig Crisp', greeting: 'Sprig',
       look: { height: 0.92, roundness: 0.7, hat: 'earmuffs', hatColor: '#3C78D8', wrap: 'scarf', wrapColor: '#B3262E', wrapAccent: '#EFE3C8', mittenColor: '#B3262E' },
-    }, [at(67.4, -66.9), at(62.9, -72), at(58, -77.6), at(56.4, -83.4), at(55.9, -89.4)], [ice, tree], 0.65, 1, { child: true, group: 'crisps' }),
+    }, [at(67, -67.5), at(63.3, -74), at(60, -80), at(55.9, -85.1), at(51.8, -88.4)], [ice, tree], 0.65, 1, { child: true, group: 'crisps' }),
   ];
 }
 

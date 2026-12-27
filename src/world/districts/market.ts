@@ -22,6 +22,7 @@ import { bowOfLight, caneOfLight, giftOfLight, reindeer, sleighOfLight, snowmanO
 import { lanternBody } from '../parts/openings';
 import { barrel, bench, crate, festoon, gardenFir, gardenShrub, handcart, pottedFir, robin, sledge, stoneWall, streetLamp, woodpile } from '../parts/props';
 import { gift } from '../parts/shop';
+import { lakeArch, WAY_ARCH } from '../parts/waySign';
 import { Site, WorldData, type SmokeDesc, type Vent } from '../site';
 import { groundHeight } from '../terrain';
 import { townhouse } from './skyline';
@@ -448,12 +449,20 @@ function borders(site: Site): void {
   wall(south, 84.8, 19.2, 93.6, 19.6);
   wall(east, 93.4, 19.5, 96.4, 16.2);
   const firs: [Site, number, number, number][] = [
-    [site, 42.6, -9.0, 4.6], [south, 41.6, 10.0, 4.8], [site, 80.4, -19.4, 5.6], [site, 82.2, -21.0, 7.0], [site, 88.8, -20.9, 6.6], [site, 91.6, -20.0, 5.2], [site, 95.8, -18.6, 6.8],
+    [site, 42.6, -9.0, 4.6], [south, 41.6, 10.0, 4.8], [site, 79.9, -19.3, 4.3], [site, 79.2, -22.3, 6.0], [site, 90.6, -21.4, 6.6], [site, 93.0, -19.4, 5.2], [site, 95.8, -18.6, 6.8],
     [south, 84.0, 21.8, 6.4], [south, 88.4, 22.6, 7.4], [south, 91.8, 22.2, 5.8], [east, 97.2, 20.0, 6.6],
   ];
   for (const [s, x, z, h] of firs) {
     gardenFir(s, x, z, h, [LIGHT.white, LIGHT.classic, LIGHT.party, LIGHT.gold][Math.round(x) % 4]);
     post(s, x, z, 0.8, 1.5);
+  }
+  // The arch between the two walls, turned a little towards those who come from the carousel.
+  const arch = { x: 85.2, z: -17.75, ry: -0.13 };
+  site.b.part('lake-arch', () => site.b.at(arch, () => lakeArch(site)));
+  for (const side of [-1, 1]) {
+    const x = arch.x + side * WAY_ARCH.half * Math.cos(arch.ry), z = arch.z - side * WAY_ARCH.half * Math.sin(arch.ry);
+    post(site, x, z, 0.24, 2.6);
+    site.shine(x, z + 0.7, [SPARK.gold, SPARK.white], 5);
   }
 }
 
