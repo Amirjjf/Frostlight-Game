@@ -1,5 +1,18 @@
 import type { Vec3, WorldBuild } from '../contracts';
 
+/** Offsets in metres along and across the heading from the end of the jetty. */
+const BENDS = [[0, 0], [2.4, -0.5], [5, -0.8], [7.6, 0], [10, 1.8], [12.4, 3.3],
+  [15, 3.7], [17.6, 2.9], [20.4, 1.3]] as const;
+
+export function lakeTrailPattern(origin: Vec3, facing: number): Vec3[] {
+  const sin = Math.sin(facing), cos = Math.cos(facing);
+  return BENDS.map(([forward, across]) => [
+    origin[0] + forward * sin + across * cos,
+    origin[1],
+    origin[2] + forward * cos - across * sin,
+  ]);
+}
+
 export interface IcePatch {
   center: Vec3;
   radius: number;
@@ -46,17 +59,17 @@ export class IceTrace {
 
   get complete() { return this.done === this.checkpoints.length; }
 
-  reset(): void {
-    this.done = 0;
+  reset(done = 0): void {
+    this.done = Number.isInteger(done) ? Math.max(0, Math.min(this.checkpoints.length, done)) : 0;
     this.hadContact = false;
   }
 
-  update(dt: number, x: number, y: number, z: number, onIce: boolean): void {
+  update(dt: number, x: number, y: number, z: number, onIce: boolean, sweepFromPrevious = true): void {
     if (dt <= 0 || this.complete) return;
     const dx = x - this.x;
     const dz = z - this.z;
     const lengthSq = dx * dx + dz * dz;
-    const sweep = onIce && this.hadContact && lengthSq > 0 && lengthSq <= Math.max(0.9, dt * 8) ** 2;
+    const sweep = sweepFromPrevious && onIce && this.hadContact && lengthSq > 0 && lengthSq <= Math.max(0.9, dt * 8) ** 2;
     const oldX = this.x;
     const oldZ = this.z;
     this.x = x;

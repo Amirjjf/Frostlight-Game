@@ -34,13 +34,13 @@ export function activityRun(context: ActivityContext, activity: ActivityId, tota
   return {
     get running() { return state === 'running'; },
     get playable() { return state === 'running' && !paused && (context.canPlay?.() ?? true); },
-    begin(reset: () => void) {
+    begin(reset: () => void, done = 0) {
       if (state === 'disposed' || paused || !(context.canPlay?.() ?? true)) return;
       state = 'running';
       last = -1;
       reset();
       events.emit('activity:start', start);
-      this.progress(0);
+      this.progress(done);
     },
     progress(done: number) {
       if (state !== 'running' || done === last) return;
