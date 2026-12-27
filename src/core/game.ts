@@ -492,6 +492,21 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   });
   const roomsReady = firstPicture.then(() => deferRooms ? world.loadRooms(addRoom, view.prepareInterior) : undefined);
   void roomsReady.catch((error: unknown) => console.error(error));
+  const fadeReady = firstPicture.then(async () => {
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    await rig.prepareFade((body) => {
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      const compiling = renderer.compileAsync(body, camera, scene);
+      renderer.setRenderTarget(previous);
+      return compiling;
+    }, async () => {
+      await betweenFrames();
+      await betweenFrames();
+    });
+    target.dispose();
+  });
+  void fadeReady.catch((error: unknown) => console.error(error));
   detailReady = (async () => {
     await detailBake?.run();
     if (detailBake) mark('world-detail');
@@ -510,7 +525,7 @@ export async function createGame(canvas: HTMLCanvasElement): Promise<Game> {
   }) : undefined);
   void districtsReady.catch((error: unknown) => console.error(error));
   const ready = (async () => {
-    await Promise.all([detailReady, roomsReady, districtsReady]);
+    await Promise.all([detailReady, roomsReady, districtsReady, fadeReady]);
     if (debugThrowing) await prepareThrowing();
     await new Promise<void>((resolve) => {
       let left = 3;
