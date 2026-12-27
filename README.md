@@ -8,9 +8,11 @@ A cozy 3D game about Pip, a small snowman who brings the Christmas magic back to
 
 Five quests lead through the whole city: find the missing parcels in Lantern Lane, mend the lights of Merry Market, win at the snowball range, skate on Mirror Lake and carry a flame up Observatory Hill. In the end the star returns to the Great Tree. The story takes about a quarter of an hour. On the way you can ride the carousel, warm up in the golden bakery (Pip melts a little), meet the townsfolk and look for hidden presents and candy canes. The game saves by itself in your browser.
 
-| Gingerbread Row | The bakery |
+| The way to Mirror Lake | Mirror Lake |
 |---|---|
-| ![Gingerbread Row with coloured lights](docs/images/gingerbread-row.jpg) | ![The bakery with its fireplace](docs/images/bakery.jpg) |
+| ![A path under strings of coloured lights](docs/images/lake-path.jpg) | ![The frozen lake with the city behind it](docs/images/mirror-lake.jpg) |
+| **The view from Observatory Hill** | **The bakery** |
+| ![The city from the hill at night](docs/images/observatory-hill.jpg) | ![The bakery with its fireplace](docs/images/bakery.jpg) |
 
 ## Controls
 
