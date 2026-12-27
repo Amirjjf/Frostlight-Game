@@ -45,4 +45,4 @@ A task may assign other files. The task wins.
 - No allocation inside per-frame `update`. Dispose what you create.
 - Randomness in world building uses the seeded generator, so screenshots are repeatable.
 - The only music is the quiet music box in `src/audio/music.ts`. No network requests at runtime. Assets are original or CC0 and listed in `docs/ASSETS.md`.
-- Before reporting: `npm run typecheck` and `npm test`.
+- Before reporting: `npm run typecheck` and `npm test`. Full suites only through `npm test` and `npm run test:browser`: they wait for the tests of other worktrees, because two at once fill the memory. If one says that nothing was tested, run it again.
