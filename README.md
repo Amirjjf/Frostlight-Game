@@ -47,3 +47,7 @@ npm run dev
 ## How it is made
 
 TypeScript, [three.js](https://threejs.org/) for the world, Rapier for physics and React for the menus. The city, the characters and the sounds are made with code. The font is Alegreya; see [docs/ASSETS.md](docs/ASSETS.md) for sources and licences.
+
+## Licence
+
+[MIT](LICENSE). The font has its own licence, the [SIL Open Font License](public/fonts/OFL.txt).
