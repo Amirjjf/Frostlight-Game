@@ -370,8 +370,11 @@ const onStreets = (x: number, z: number) => Math.hypot(x, z) < 34 || inField(x, 
 
 const here = ground();
 
+const byLake = (x: number, z: number) => z <= FIELD.z0 && z > -140 && x < 92 &&
+  (x > 60 || (z < -50 && x > -34));
+
 export function groundHeight(x: number, z: number): number {
-  if (z <= FIELD.z0 && (x > 60 || z < -50)) return lakeFloor(x, z);
+  if (byLake(x, z)) return lakeFloor(x, z);
   // The hill of Lantern Lane runs out softly into the fields around it.
   const hill = x < -40.5 ? laneRise(x, z) : 0;
   if (!onStreets(x, z)) return field(x, z) + hill * smoothstep(-54, -42, z) * smoothstep(40, 26, z);
@@ -380,6 +383,6 @@ export function groundHeight(x: number, z: number): number {
 }
 
 export function groundKind(x: number, z: number): 'snow' | 'cobble' | 'ice' | 'wood' {
-  if (z <= FIELD.z0 && (x > 60 || z < -50)) return lakeKind(x, z);
+  if (byLake(x, z)) return lakeKind(x, z);
   return onStreets(x, z) && survey(x, z, here).bare > 0.5 ? 'cobble' : 'snow';
 }

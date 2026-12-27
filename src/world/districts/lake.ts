@@ -11,7 +11,7 @@ import { clockTower } from './square';
 import { BRANCHES } from '../marketPlan';
 import { LIGHT, SPARK, TIMBER } from '../palette';
 import { boathouse } from '../parts/boathouse';
-import { firSet } from '../parts/fir';
+import { firSet, lightsOnSnow } from '../parts/fir';
 import { garland } from '../parts/greenery';
 import { sparkString } from '../parts/houseLights';
 import { reindeer, stand, swan } from '../parts/lightFigures';
@@ -49,7 +49,9 @@ function ground(site: Site) {
   const { b } = site;
   b.use('snow', SNOW);
   const step = site.detail < 0.6 ? 0.5 : 0.25;
-  const patch = (x0: number, x1: number, z0: number, z1: number) => {
+  const patch = (part: Site, x0: number, x1: number, z0: number, z1: number) => {
+    const { b } = part;
+    b.use('snow', SNOW);
     const x = (i: number) => x0 + i * step, z = (j: number) => z0 - j * step;
     surface(b, 1 + (x1 - x0) / step, 1 + (z0 - z1) / step, (i, j, p) => {
       p[0] = x(i);
@@ -60,9 +62,16 @@ function ground(site: Site) {
       skip: (i, j) => (x(i) - 10) ** 2 + (z(j) + 95) ** 2 < 32 ** 2,
     });
   };
-  patch(-42, 62, -44, -148);
-  patch(62, 92, -44, -94);
-  patch(58, 92, -21.5, -44);
+  patch(site.chunk('lake-rink-ground'), -42, 62, -44, -148);
+  patch(site, 62, 92, -44, -94);
+  patch(site, 58, 92, -21.5, -44);
+  // The far snow continues under the forest to the horizon, including in the aerial view.
+  surface(b, 61, 35, (i, j, p) => {
+    p[0] = i * 6 - 170;
+    p[2] = -52 - j * 6;
+    const r = Math.hypot(p[0] - 10, p[2] + 95);
+    p[1] = r < 50 || (p[0] > 42 && p[2] > -106) ? -0.5 : 1.1 + 0.6 * Math.sin(i + j);
+  }, { coarse: true, skip: (i, j) => Math.hypot(i * 6 - 177, 40 - j * 6) < 40 });
 }
 
 type Point = readonly [number, number];
@@ -74,8 +83,8 @@ function close(site: Site, [x, z]: Point, [u, v]: Point, width = 0.4, height = 3
 function road(site: Site) {
   const { b, dice } = site;
   const edges: Point[][] = [
-    [[82.6, -17.6], [82, -21.8], [77.6, -24.4], [70.6, -28], [66.1, -33.2], [64.3, -42], [65.6, -55], [64.5, -61], [61.6, -65.8], [55.6, -71.6], [51.5, -78], [50, -86.5], shore(80, 41.5)],
-    [[87.8, -17.9], [89.3, -23], [86.4, -28], [81.7, -31.4], [76.3, -34.4], [74.4, -37.5], [73.1, -42], [74.4, -55], [72.9, -63], [68.9, -70.8], [62.6, -77.2], [59.9, -81.4], [58.6, -90], [55.3, -96], shore(100, 41.5)],
+    [[82.6, -17.6], [82, -21.8], [77.6, -24.4], [70.6, -28], [66.1, -33.2], [64.3, -42], [65.6, -55], [64.5, -61], [61.6, -65.8], [55.6, -71.6], [51.5, -78], [50, -86.5], shore(90, 41.5)],
+    [[87.8, -17.9], [89.3, -23], [86.4, -28], [81.7, -31.4], [76.3, -34.4], [74.4, -37.5], [73.1, -42], [74.4, -55], [72.9, -63], [68.9, -70.8], [62.6, -77.2], [59.9, -81.4], [58.6, -90], [59, -98], [56.4, -105], [52, -106], shore(105, 41.5)],
   ];
   const firs = firSet(site, true);
   for (const [side, line] of edges.entries()) {
@@ -87,12 +96,15 @@ function road(site: Site) {
         const a = x + (u - x) * j / n, d = z + (v - z) * j / n;
         if (d > -22) continue;
         b.at({ x: a, z: d }, () => snowMound(b, 2.8, 2.7, dice.range(1.45, 2.55), a, 7, 18));
-        if (j === 0 && (i + side * 2) % 4 === 2) gardenFir(site, a, d, 8.6, LIGHT.classic);
-        else firs.add([a, 0.4, d], dice.range(6.7, 12.5), dice.range(0, 6));
+        // Keep the low branches clear of the path and its lamps.
+        const offset = (side ? 1 : -1) * 1.25 / Math.hypot(x - u, z - v);
+        const tx = a + (v - z) * offset, tz = d + (x - u) * offset;
+        if (j === 0 && (i + side * 2) % 4 === 2) gardenFir(site, tx, tz, 8.6, LIGHT.classic);
+        else firs.add([tx, 0.4, tz], dice.range(6.7, 12.5), dice.range(0, 6));
       }
     }
   }
-  for (const [i, [x, z]] of [[87.25, -23.6], [72.3, -29], [71.1, -42.3], [67.5, -55.4], [66.9, -69.2], [53.5, -81.5], [53.2, -94.6]].entries()) {
+  for (const [i, [x, z]] of [[87.25, -23.6], [72.3, -29], [71.1, -42.3], [67.5, -55.4], [66.9, -69.2], [53.5, -81.5], [57.4, -97]].entries()) {
     b.part('lamp-' + i, () => b.at({ x, z }, () => streetLamp(site, { wreath: i % 2 === 0, intensity: 30, range: 11, alwaysOn: i % 2 === 0 })));
     site.data.colliders.push({ shape: 'cylinder', position: [x, 1.6, z], radius: 0.22, halfHeight: 1.6 });
     site.shine(x, z, [SPARK.white], 2.8);
@@ -103,7 +115,7 @@ function road(site: Site) {
 function forest(site: Site) {
   const { b, dice, assembly } = site, firs = firSet(site, true);
   for (let a = 0; a < 360; a += 5) {
-    if (a >= 80 && a < 100) continue;
+    if (a >= 90 && a < 105) continue;
     close(site, shore(a, 41.5), shore(a + 5, 41.5));
     const [x, z] = shore(a, 42.6);
     b.at({ x, z }, () => snowMound(b, dice.range(3.2, 4.9), dice.range(3.2, 4.9), dice.range(1.8, 3.25), a, 6, 18));
@@ -117,9 +129,19 @@ function forest(site: Site) {
       firs.add([u, 2.1, v], dice.range(11, 18), a);
     }
   }
-  for (const [a, h] of [[27, 16], [47, 15], [72, 10], [117, 14], [187, 12], [217, 14], [247, 17], [306, 13], [326, 7]]) {
+  for (let a = 115; a < 185; a += 4) {
+    const [x, z] = shore(a, dice.range(63, 68));
+    firs.add([x, 1, z], dice.range(8, 15), a);
+    if (a < 127 || a > 148) {
+      const [u, v] = shore(a + 1, dice.range(44, 49));
+      firs.add([u, 1, v], dice.range(7, 13), a);
+    }
+  }
+  for (const [a, h] of [[39, 16], [55, 15], [72, 10], [109, 14], [187, 12], [217, 14], [256, 17], [306, 13], [326, 7]]) {
     const [x, z] = shore(a, 39.5);
-    gardenFir(site, x, z, h, a % 2 ? LIGHT.classic : LIGHT.white);
+    firSet(site).add([x, 0, z], h);
+    lightsOnSnow(site, x, z, h, a % 2 ? LIGHT.classic : LIGHT.white);
+    assembly.shade(x, z, h * 0.32, 0.75);
     site.shine(x, z, [SPARK.white], 7);
     site.data.colliders.push({ shape: 'cylinder', position: [x, 2, z], radius: h * 0.16, halfHeight: 2 });
   }
@@ -128,7 +150,7 @@ function forest(site: Site) {
 /** Leave gaps for skaters, the landing and the road. */
 function rail(site: Site) {
   const { b, dice } = site;
-  for (const [start, count] of [[-25, 6], [18, 5], [59, 4], [99, 5], [137, 6], [183, 6], [222, 4], [305, 4]]) {
+  for (const [start, count] of [[-25, 6], [18, 5], [59, 4], [99, 5], [137, 2], [162, 2], [183, 6], [222, 2], [305, 4]]) {
     let last: Vec3 | undefined;
     for (let i = 0; i <= count; i++) {
       const [x, z] = shore(start + i * 5.7, 35.6 + dice.spread(0.18)), h = dice.range(1.33, 1.5);
@@ -159,10 +181,10 @@ function rail(site: Site) {
 
 function figures(site: Site) {
   const { b } = site;
-  for (const [a, ry, scale] of [[45, 3.64, 2.1], [174, 0.56, 1.55], [249, 0.82, 2.1]]) {
+  for (const [a, ry, scale] of [[54, 3.08, 2.1], [156, -1.02, 1.65], [240, -1.22, 2.1]]) {
     const [x, z] = shore(a, 34.86);
     b.part('figure-' + a, () => b.at({ x, y: lakeFloor(x, z), z, ry, s: scale }, () => {
-      if (a === 249) {
+      if (a === 240) {
         reindeer(site, 'leap');
         stand(site, -0.7, 0.65, 0.7);
         stand(site, 0.42, 1.32, 1.35);
@@ -195,7 +217,7 @@ function story(data: WorldData) {
   spot('npc.nettle', pier(2.6, 2.1), HUT.ry);
   spot('activity.iceTrail', pier(0, 13), HUT.ry);
   spot('lake-cocoa', pier(-1, 1.4), HUT.ry + Math.PI);
-  spot('lake-east', [47, -95], -Math.PI / 2);
+  spot('lake-east', [45, -97.5], -0.91);
   spot('lake-overlook', shore(153, 38), -0.47);
   spot('present.10', pier(-4, 1.8));
   for (const [i, p] of ([[68.9, -44], [57, -78], [40, -95], [11, -65], [-14, -113]] as const).entries()) spot('candy.' + (21 + i), p);

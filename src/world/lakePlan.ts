@@ -8,7 +8,8 @@ export const DECK = 0.16;
 export const EAST_PATH = [
   [85, -22], [83.7, -24.7], [79.8, -27.6], [73.5, -31], [70.2, -35],
   [68.7, -42], [70, -54.8], [68.8, -61.4], [65.3, -68], [59, -74.4],
-  [55.6, -80], [54.5, -88], [52.1, -92.5], [47, -95], [42, -95],
+  // Curl round the last stand of firs to frame the town and the landing together.
+  [55.6, -80], [54.5, -88], [55, -96], [53.3, -101], [50, -101.4], [45, -97.5], [41, -96],
 ] as const;
 
 export const shore = (degrees: number, radius: number) => {

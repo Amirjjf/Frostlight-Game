@@ -155,9 +155,39 @@ class Wing {
   }
 }
 
+/** The path behind Bram turns twice. From the rink only the Great Tree and the distant hills
+ * rise above the lake's own north-facing facades. The arches cannot see around the bend. */
+class LakeWing {
+  private readonly mouth = new Box3(new Vector3(80, 0, -26), new Vector3(91, 13, -17));
+  private readonly hidden: Object3D[];
+  private readonly rink: Object3D[];
+
+  constructor(private readonly root: Object3D, city: readonly Object3D[]) {
+    this.hidden = city.filter(o => !OWN.test(o.name) && !/^(outer|square-tree|bough-|sparks-great-tree)/.test(o.name));
+    this.rink = root.children.filter(o => /^(sparks-)?lake-(rink|shore|woods|figures|hut|hall|houses)/.test(o.name));
+  }
+
+  narrow(wings: readonly Wing[]): boolean {
+    const beyond = (eye.z < -28 && eye.x > 54) || (eye.z < -48 && eye.x > -42);
+    this.root.visible = beyond || (eye.x > 61 && (eye.z < -17 || (eye.z < -5 && frustum.intersectsBox(this.mouth))));
+    if (eye.z > -43) for (let i = 0; i < this.rink.length; i++) this.rink[i].visible = false;
+    if (!beyond) return false;
+    for (let i = 0; i < this.hidden.length; i++) this.hidden[i].visible = false;
+    for (let i = 0; i < wings.length; i++) wings[i].root.visible = eye.z > -46 && wings[i].root.name === 'market';
+    return true;
+  }
+
+  reveal(): void {
+    this.root.visible = true;
+    for (let i = 0; i < this.hidden.length; i++) this.hidden[i].visible = true;
+    for (let i = 0; i < this.rink.length; i++) this.rink[i].visible = true;
+  }
+}
+
 /** Must be drawn before everything it decides about. For every district, the others behind an arch belong to the city. */
 export class Sight extends LOD {
   private readonly wings: Wing[] = [];
+  private lake?: LakeWing;
   private readonly city: readonly Object3D[];
   private readonly boxes = new Map<Object3D, Box3>();
   private readonly boxOf = (object: Object3D) => {
@@ -176,7 +206,8 @@ export class Sight extends LOD {
   }
 
   /** Lets a district join that will consist of these pieces, with a pause after each. Finish it in the frame in which they appear. */
-  *open(passage: Passage, root: Object3D, pieces: readonly Object3D[]): Generator<void, () => void> {
+  *open(passage: Passage | 'lake-path', root: Object3D, pieces: readonly Object3D[]): Generator<void, () => void> {
+    if (passage === 'lake-path') return () => { this.lake = new LakeWing(root, this.city); };
     const box = new Box3();
     for (const piece of pieces) {
       piece.updateMatrixWorld(true);
@@ -194,11 +225,13 @@ export class Sight extends LOD {
     eye.setFromMatrixPosition(camera.matrixWorld);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.reveal();
+    if (this.lake?.narrow(this.wings)) return;
     for (let i = 0; i < this.wings.length; i++) this.wings[i].narrow();
   }
 
   /** Everything again, for whoever is not bound to the eye of the camera. */
   reveal(): void {
+    this.lake?.reveal();
     for (let i = 0; i < this.wings.length; i++) this.wings[i].reveal();
   }
 }

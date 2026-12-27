@@ -13,6 +13,8 @@ function skateMarks(random: () => number) {
   const size = 2048, canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const pen = canvas.getContext('2d')!;
+  // Keep the texture opaque so the browser preserves faint cuts when uploading straight RGB.
+  pen.fillRect(0, 0, size, size);
   pen.translate(size / 2, size / 2);
   pen.scale(size / 70, size / 70);
   pen.globalCompositeOperation = 'lighter';
@@ -20,7 +22,7 @@ function skateMarks(random: () => number) {
   for (let i = 0; i < 49; i++) {
     pen.save();
     pen.rotate(random() * 6.28);
-    pen.translate(26 * random(), 0);
+    pen.translate(27 * Math.sqrt(random()), 0);
     pen.rotate(random() * 6.28);
     const radius = 3 + random() ** 2 * 24, sweep = (0.6 + random() * 2.8) * Math.min(1, 12 / radius);
     const weight = 0.18 + random() * 0.75;
@@ -29,7 +31,7 @@ function skateMarks(random: () => number) {
       pen.strokeStyle = 'red';
       pen.globalAlpha = weight * Math.sin((t + 0.01) * Math.PI) ** 0.55 * (0.7 + random() * 0.3);
       for (let j = 0; j < 2; j++) {
-        pen.lineWidth = j === 0 ? 0.026 : 0.013;
+        pen.lineWidth = j === 0 ? 0.038 : 0.019;
         pen.beginPath();
         pen.arc(-radius, 0, radius + j * 0.13, a, a + sweep / 28);
         pen.stroke();
@@ -150,14 +152,15 @@ export function mirrorLake(root: Object3D, sky: Record<string, IUniform>, lights
         float speck = texture2D(wisps,p*1.7).r;
         float ripple = texture2D(wisps,p*vec2(0.23,1.17)).r;
         vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-        uv += vec2((grain - 0.5)*0.012,(ripple - 0.5)*0.028 + (cloud - 0.5)*0.017);
+        uv += vec2((grain - 0.5)*0.004,(speck - 0.5)*0.021 + (cloud - 0.5)*0.009);
         vec2 dy = vec2(0.,0.008 + 0.015*grain);
         vec4 images = (texture2D(mirror,uv)*3. + texture2D(mirror,uv+dy)*2. + texture2D(mirror,uv-dy)*2.
           + texture2D(mirror,uv+dy*2.) + texture2D(mirror,uv-dy*2.))/9.;
         vec3 sky = nightSky(ray) + curtain(ray) * (0.55 + restored * 0.45);
         vec3 colour = mix(vec3(0.003,0.017,0.048),vec3(0.014,0.078,0.095),cloud*0.56+grain*0.31);
         colour += sky * (0.22 + 0.32*(1.-ray.y)) * (1.-0.84*min(1., images.a));
-        colour += images.rgb * (2.1 + 1.8*ripple);
+        colour += images.rgb * (1.35 + 1.6*ripple);
+        colour *= 0.69 + 0.27*grain + 0.2*speck;
         float heart = length(p + vec2(1.7,0.) * sin(seconds*0.24));
         colour += vec3(0.045,0.77,0.67) * (0.78+0.22*sin(seconds*1.6)) *
           (exp2(-heart*0.29)*(0.32+cloud) + exp2(-heart*1.7)*1.8);
@@ -166,7 +169,7 @@ export function mirrorLake(root: Object3D, sky: Record<string, IUniform>, lights
         float crack = texture2D(marks,cut+ray.xz*0.002).g;
         float frost = smoothstep(30.,34.,r + (cloud-0.58)*5.5 + (grain-0.5)*2.);
         colour = mix(colour,vec3(0.32,0.46,0.64),frost*clamp(grain+speck*0.82-0.38,0.,1.));
-        colour += vec3(0.41,0.62,0.72) * (track*(0.16+speck*0.49) + crack*0.24 + 0.14*pow(grain,6.));
+        colour += vec3(0.41,0.62,0.72) * (track*(0.37+speck*1.1) + crack*0.18 + 0.14*pow(grain,6.));
         gl_FragColor = vec4(colour,1.);
       }
     `,

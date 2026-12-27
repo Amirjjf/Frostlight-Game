@@ -22,7 +22,7 @@ export interface OuterDistrict<Bake extends DistrictBake = DistrictBake> {
   /** Where Pip comes in. A game that starts near it or inside waits for the district. */
   entrance: readonly [x: number, z: number];
   /** The arch through which it and the square see each other. Without one it is always drawn. */
-  passage?: Passage;
+  passage?: Passage | 'lake-path';
   /** From `workshop`: orders the bake and resolves to what fetches it. */
   request(detail: number): Promise<() => Promise<Bake>>;
   raise(bake: Bake, tools: Tools): Generator<void, Raised>;
@@ -43,7 +43,7 @@ interface Raised {
 export const OUTER: readonly OuterDistrict[] = [
   { id: 'market', facts: marketFacts, entrance: [EAST_ARCH.city, 0], passage: EAST_ARCH, request: requestMarket, raise: raiseMarket, rides: marketRides },
   { id: 'lane', facts: laneFacts, entrance: [WEST_ARCH.city, 0], passage: WEST_ARCH, request: requestLane, raise: raiseLane },
-  { id: 'lake', facts: lakeFacts, entrance: [70, -30], request: requestLake, raise: raiseLake },
+  { id: 'lake', facts: lakeFacts, entrance: [85, -21], passage: 'lake-path', request: requestLake, raise: raiseLake },
 ];
 
 /** From farther away Pip needs more than ten seconds to the entrance. */
@@ -106,7 +106,9 @@ export class OuterDistricts {
       data.colliders.push(...facts.colliders);
       for (const lamp of facts.lamps) tools.lights.addLamp(lamp);
       for (const [name, ride] of district.rides?.(data.spots, this.clock) ?? []) rides.set(name, ride);
-      if (passage) {
+      if (passage === 'lake-path') {
+        gates.set(id, { shape: 'box', position: [85, 2, -21], halfSize: [4, 2, 0.6] });
+      } else if (passage) {
         const { city: near, far, z0, z1, crown } = passage;
         gates.set(id, { shape: 'box', position: [(near + far) / 2, crown / 2, (z0 + z1) / 2], halfSize: [Math.abs(far - near) / 2, crown / 2, (z1 - z0) / 2] });
       }

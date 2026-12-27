@@ -1,5 +1,7 @@
 import { kettle } from '../interiors/hearth';
-import { bar, box, disc, hang, lathe, tube } from '../kit/shapes';
+import { template } from '../kit/builder';
+import { InstanceSet } from '../kit/instances';
+import { bar, box, hang, lathe, tube } from '../kit/shapes';
 import { snowDome, snowPad } from '../kit/snow';
 import { Wash } from '../kit/wash';
 import { DECK, HUT, pier } from '../lakePlan';
@@ -75,8 +77,7 @@ export function boathouse(site: Site) {
     box(b, 0, 3.5, 0.14, 8.2, 0.24, 0.22, 0.02);
     // Warm oculus in a wreath.
     b.at({ y: 4.76, z: 0.16 }, () => {
-      b.use('glow/#ffb65c');
-      disc(b, 0.59, 0.035);
+      site.dial(0.035, 0.59);
       b.use('timber', TIMBER.dark);
       for (const rz of [0, Math.PI / 2]) b.at({ rz }, () => box(b, 0, 0, 0.11, 0.1, 1.32, 0.09));
       b.at({ rx: Math.PI / 2 }, () => lathe(b, [[0.56, 0], [0.56, 0.14], [0.7, 0.14], [0.7, 0]], { segments: 36 }));
@@ -149,7 +150,14 @@ function hatch(site: Site, wash: Wash) {
   const { b, data } = site;
   b.use('planks', WOOD.pale);
   box(b, 0, 0.96, 0.14, 4.53, 0.15, 0.94, 0.035, 6);
-  box(b, 0, 1.77, -1.35, 4.6, 2.15, 0.14);
+  // One address for the whole pane, so the restoration cannot split its light into metre-wide stripes.
+  const pane = site.assembly.model('cocoa-glass', () => template(glass => {
+    glass.use('glow/#ffc27b');
+    box(glass, 0, 0, 0, 4.6, 2.15, 0.14);
+  }));
+  site.assembly.set('cocoa-glass', () => new InstanceSet('cocoa-glass', 'lake', [{ until: Infinity, model: pane }]))
+    .addMatrix(b.toMatrix({ y: 1.77, z: -1.35 }));
+  site.lamp(0, 1.77, -1.35, 0.001, 1, { alwaysOn: true });
   for (const y of [1.34, 1.91]) {
     b.use('timber', TIMBER.dark);
     box(b, 0, y, -1.03, 4.2, 0.09, 0.56);
@@ -172,7 +180,8 @@ function hatch(site: Site, wash: Wash) {
     box(b, 0, 0, 0, 4.84, 0.12, 1.18, 0.024);
     b.at({ y: 0.055 }, () => snowPad(b, 5, 1.32, 0.2, { step: 0.13, seed: 917 }));
   });
-  site.lamp(0, 1.94, -0.14, 6.5, 5.5, { alwaysOn: true });
-  site.lamp(0, 2.3, 1.8, 12, 8.5, { alwaysOn: true });
+  site.lamp(0, 1.94, -0.14, 3, 5.5, { alwaysOn: true });
+  site.lamp(0, 2.3, 1.8, 7, 8.5, { alwaysOn: true });
+  sparkString(site, [[-2.31, 2.36, 1.11], [2.31, 2.36, 1.11]], LIGHT.white, { size: 0.045, every: 0.23, awake: 1 });
   wash.add(b.toWorld(-1.7, 1.64, -0.16), b.toWorld(1.7, 1.64, -0.16), [SPARK.warm], 16);
 }

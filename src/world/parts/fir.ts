@@ -267,38 +267,58 @@ function fir(level: keyof typeof FIR_STYLES): Builder {
   });
 }
 
-/** Wind off the ice has filled the spaces between the twigs. A continuous folded blanket over
- * each whorl keeps the weight and the rounded tips of the snow legible from the opposite shore. */
+/** Wind off the ice fills the spaces between twigs. The lights follow the very same
+ * scalloped branch tips as the folded blankets of snow, even across a change of detail. */
+function whorl(k: number) {
+  const f = k / 7.6, y = 0.145 + 0.77 * f, radius = 0.254 * (1 - f) ** 0.82 + 0.014;
+  const n = 8 - Math.round(f * 4), turn = k * 4.8;
+  function edge(a: number) {
+    const tuft = Math.cos(a * n), wave = Math.sin(a * 3 + turn) + Math.cos(a * 5 + k);
+    const r = radius * (0.83 + tuft * 0.17 + wave * 0.062);
+    return { r, drop: r * (0.105 + 0.105 * tuft + 0.064 * wave) };
+  }
+  return { f, y, radius, n, turn, edge };
+}
+
+export function lightsOnSnow(site: Site, x: number, z: number, h: number, colors: readonly string[]) {
+  const dice = seeded(Math.round(1000 + h * 33));
+  for (let k = 0; k < 8; k++) {
+    const { n, radius, y, turn, edge } = whorl(k);
+    const count = Math.ceil(2 * Math.PI * radius * h / 0.21);
+    for (let i = 0; i < count; i++) {
+      const a = (i + dice.spread(0.25)) / count * Math.PI * 2;
+      const { r, drop } = edge(a);
+      const reach = r * h * (1.04 + dice.spread(0.045));
+      const height = y - drop + 0.014 * Math.sin(2 * a * n) + dice.spread(0.014);
+      site.spark(x + reach * Math.sin(a + turn), h * height, z + reach * Math.cos(a + turn),
+        colors[i % colors.length], dice.range(0.032, 0.063), { awake: 0.81 });
+    }
+  }
+}
+
 function lakesideFir(near: boolean): Builder {
-  const tips = limbs();
   return template((b) => {
     b.use('pine', BARK);
     lathe(b, [[0.032, -0.07], [0.02, 0.21], [0.008, 0.95]], { segments: 9, grainUp: true });
-    for (const { id, place } of tips) {
-      b.at(place, () => {
-        b.use('pine', id % 3 ? FIR.mid : FIR.deep, 0.86);
-        spray(b, 1, 0.25, near ? 9 : 4);
-        if (near) for (const side of [-1, 1]) for (let k = 0; k < 4; k++) {
-          b.at({ z: 0.24 + k * 0.16, y: droopAt(0.24 + k * 0.16), ry: side * 0.85, rx: 0.35 }, () => spray(b, 0.42 - k * 0.042, 0.082, 6));
-        }
-      });
-    }
-    for (let k = 0; k < 9; k++) {
-      const f = k / 8.6, y = 0.107 + 0.84 * f, radius = 0.29 * (1 - f) ** 0.8 + 0.015;
-      const n = 9 - Math.round(f * 4), count = n * (near ? 10 : 6);
-      const turn = k * 4.8;
+    for (let k = 0; k < 8; k++) {
+      const { n, f, y, turn, edge } = whorl(k), count = n * (near ? 10 : 5);
+      if (near) for (let i = 0; i < n * 5; i++) {
+        const a = i / (n * 5) * Math.PI * 2, { r, drop } = edge(a);
+        b.use('pine', i % 3 ? FIR.mid : FIR.deep, 1.15);
+        b.at({ y: y - drop - 0.005, ry: a + turn }, () => {
+          b.at({ z: r * 0.55 }, () => spray(b, r * 0.64, r * 0.095, 8));
+        });
+      }
       for (const snow of [false, true]) {
-        const profile = snow ? [[0.25, 0.03], [0.88, 0], [1, 0.022], [0.97, 0.05], [0.75, 0.09], [0.4, 0.146], [0, 0.19]]
-          : [[0.08, 0.016], [1.06, -0.016], [1.03, 0.008], [0.52, 0.089], [0, 0.14]];
-        b.use(snow ? 'snow' : 'pine', snow ? SNOW : FIR.deep, snow ? 1.17 : 0.8);
+        const profile = snow ? [[0.46, 0.017], [0.92, 0], [1, 0.023], [0.86, 0.066], [0.46, 0.132], [0, 0.179]]
+          : [[0.05, 0.011], [1.07, -0.014], [0.95, 0.021], [0.16, 0.118]];
+        b.use(snow ? 'snow' : 'pine', snow ? SNOW : FIR.mid, snow ? 1.3 : 1);
         surface(b, count + 1, profile.length, (i, j, p) => {
-          const a = i / count * Math.PI * 2, [u, v] = profile[j];
-          const tuft = Math.cos(a * n), wave = Math.sin(a * 3 + turn) + Math.cos(a * 5 + k);
-          const r = u * radius * (0.82 + tuft * 0.135 + wave * 0.062 + (snow ? 0 : 0.06 * (i % 2)));
-          p[0] = r * Math.sin(a + turn);
-          p[2] = r * Math.cos(a + turn);
-          p[1] = y + v * (1 - f * 0.26) - r * (0.07 + 0.08 * tuft + 0.04 * wave);
-        }, { wrap: true, shade: (_, j) => j < 2 ? 0.62 : 1 });
+          const a = i / count * Math.PI * 2, [u, v] = profile[j], { r, drop } = edge(a);
+          p[0] = u * r * Math.sin(a + turn);
+          p[2] = u * r * Math.cos(a + turn);
+          p[1] = y + v * (1 - f * 0.19) - u * drop;
+        }, { wrap: true, shade: (_, j) => j < 2 ? 0.63 : 1 });
       }
     }
   });
