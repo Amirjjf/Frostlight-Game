@@ -216,7 +216,16 @@ export function memoryOf({ chunks, sets, sparks }: Baked): ArrayBuffer[] {
 }
 
 /** Meshes from a baked assembly, in the order in which it was built. One that turns was built around `centre`. */
-export function raise(materials: MaterialLibrary, { chunks, sets, sparks }: Baked, centre: Vector3 | null = null): Group {
+export function raise(materials: MaterialLibrary, baked: Baked, centre: Vector3 | null = null): Group {
+  const steps = raising(materials, baked, centre);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same with a pause after every mesh, for a game that is already running. */
+export function* raising(materials: MaterialLibrary, { chunks, sets, sparks }: Baked, centre: Vector3 | null = null): Generator<void, Group> {
   const root = new Group();
   for (const { name, district, reach, backdrop, buffers, parts } of chunks) {
     const boxes = parts && new Map(parts.map(([id, [x0, y0, z0, x1, y1, z1]]): [number, Part] => [id, { box: new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1)), level: 2 }]));
@@ -231,6 +240,7 @@ export function raise(materials: MaterialLibrary, { chunks, sets, sparks }: Bake
         sheet.hiddenFar = MINOR.has(key);
         sheets.push(sheet);
       } else if (buffer.indices) scenery.add(mesh);
+      yield;
     }
     const object = boxes ? new PartLevels([...boxes.values()], sheets, bounds, reach, MIDDLE_UNTIL, MINOR_UNTIL, centre) : scenery;
     object.name = name;
@@ -239,8 +249,10 @@ export function raise(materials: MaterialLibrary, { chunks, sets, sparks }: Bake
   for (const set of sets) {
     for (const { model } of set.levels) for (const buffer of model.buffers.values()) MeshBuffer.revive(buffer);
     root.add(scatter(materials, set));
+    yield;
   }
   for (const set of sparks) root.add(sparkPoints(materials, set));
+  yield;
   return still(root);
 }
 

@@ -5,12 +5,12 @@ import { buildLane, PARCELS, type LaneBake } from './districts/lane';
 import { isLit, MeshBuffer } from './kit/builder';
 import { resolveMaterial } from './kit/instances';
 import { seeded } from './kit/math';
-import { raise } from './kit/scene';
+import { raising } from './kit/scene';
 import { frameModel, LANTERN_SHAPES, paperModel, type PaperLantern } from './parts/paperLantern';
 import { createSmoke } from './parts/smoke';
 import { workshop } from './workshop';
 
-/** Lantern Lane in the running game, built beside the city like the market. */
+/** Lantern Lane in the running game. */
 export const requestLane = workshop('lane', () => new Worker(new URL('./lane.worker.ts', import.meta.url), { type: 'module' }), buildLane);
 
 /** Up to this distance the paper shows its pleats and hoops. */
@@ -105,8 +105,8 @@ export interface Lane {
   update(time: number): void;
 }
 
-export function raiseLane(bake: LaneBake, { materials, lights }: { materials: MaterialLibrary; lights: Pick<LightDirector, 'getRestoration'> }): Lane {
-  const root = raise(materials, bake.town), found = raise(materials, bake.parcels), lanterns = new Lanterns(materials, bake.lanterns), smoke = createSmoke(bake.smoke, seeded(981).next, lights);
+export function* raiseLane(bake: LaneBake, { materials, lights }: { materials: MaterialLibrary; lights: Pick<LightDirector, 'getRestoration'> }): Generator<void, Lane> {
+  const root = yield* raising(materials, bake.town), found = yield* raising(materials, bake.parcels), lanterns = new Lanterns(materials, bake.lanterns), smoke = createSmoke(bake.smoke, seeded(981).next, lights);
   root.name = 'lane';
   found.name = 'lane-parcels';
   root.add(found, lanterns, smoke.mesh);

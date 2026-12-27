@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Frustum, LOD, Matrix4, Mesh, MeshBasicMaterial, Points, Vector3, type Camera, type Object3D } from 'three';
+import { Box3, Frustum, Group, LOD, Matrix4, Mesh, MeshBasicMaterial, Points, Vector3, type BufferGeometry, type Camera, type Object3D } from 'three';
 
 /**
  * Star Square and the districts beside it only see each other through an arch, which is as good as a window in a wall. What
@@ -97,16 +97,20 @@ class Wing {
   /** Towards the district. */
   private readonly out: number;
 
-  constructor(private readonly way: Passage, private readonly root: Object3D, city: readonly Object3D[], private readonly boxOf: (object: Object3D) => Box3) {
+  constructor(private readonly way: Passage, readonly root: Object3D, city: readonly Object3D[], pieces: readonly Object3D[], private readonly boxOf: (object: Object3D) => Box3) {
     const { z0, z1, crown, city: inner, far } = way, slab = (a: number, b: number) => new Box3(new Vector3(Math.min(a, b), 0, z0), new Vector3(Math.max(a, b), crown, z1));
     this.out = Math.sign(far - inner);
     this.gate = slab(inner, far);
     this.near = slab(far - 0.1 * this.out, far);
     this.back = slab(inner, inner + 0.1 * this.out);
-    root.updateMatrixWorld(true);
     this.city = this.itemsOf(city, true);
     // Nothing of a district rises over the roofs around the square.
-    this.items = this.itemsOf(root.children, false);
+    this.items = this.itemsOf(pieces, false);
+  }
+
+  /** Another district has joined. From here it lies behind the arch, like the city. */
+  neighbour(root: Object3D): void {
+    this.city.push(...this.itemsOf([root], true));
   }
 
   private itemsOf(objects: readonly Object3D[], tall: boolean): Item[] {
@@ -151,21 +155,39 @@ class Wing {
   }
 }
 
-/** Must be drawn before everything it decides about. For every district, the others belong to the city behind the arch. */
+/** Must be drawn before everything it decides about. For every district, the others behind an arch belong to the city. */
 export class Sight extends LOD {
-  private readonly wings: Wing[];
+  private readonly wings: Wing[] = [];
+  private readonly city: readonly Object3D[];
+  private readonly boxes = new Map<Object3D, Box3>();
+  private readonly boxOf = (object: Object3D) => {
+    let box = this.boxes.get(object);
+    if (!box) this.boxes.set(object, box = new Box3().setFromObject(object));
+    return box;
+  };
 
-  constructor(city: Object3D, districts: readonly { root: Object3D; passage: Passage }[]) {
+  /** The city as it stands now. Its boxes cannot wait: later its instances are sorted, and a mesh no longer holds all of them. */
+  constructor(city: Object3D) {
     super();
     this.name = 'sight';
+    this.city = [...city.children];
     city.updateMatrixWorld(true);
-    // Every wing asks for the same boxes of the city.
-    const boxes = new Map<Object3D, Box3>(), boxOf = (object: Object3D) => {
-      let box = boxes.get(object);
-      if (!box) boxes.set(object, box = new Box3().setFromObject(object));
-      return box;
+    for (const object of this.city) if (!OWN.test(object.name)) this.boxOf(object);
+  }
+
+  /** Lets a district join that will consist of these pieces, with a pause after each. Finish it in the frame in which they appear. */
+  *open(passage: Passage, root: Object3D, pieces: readonly Object3D[]): Generator<void, () => void> {
+    const box = new Box3();
+    for (const piece of pieces) {
+      piece.updateMatrixWorld(true);
+      box.union(this.boxOf(piece));
+      yield;
+    }
+    this.boxes.set(root, box);
+    return () => {
+      for (const wing of this.wings) wing.neighbour(root);
+      this.wings.push(new Wing(passage, root, [...this.city, ...this.wings.map((wing) => wing.root)], pieces, this.boxOf));
     };
-    this.wings = districts.map(({ root, passage }) => new Wing(passage, root, [...city.children, ...districts.flatMap((other) => (other.root === root ? [] : [other.root]))], boxOf));
   }
 
   override update(camera: Camera): void {
@@ -196,11 +218,11 @@ export class AfterSight extends LOD {
 }
 
 /**
- * Hands the geometry of something that is still out of sight to the graphics card with the very first picture, behind the
- * loading screen. Otherwise all of it would have to cross over in the one moment in which the arch comes into view.
+ * Hands the geometry of something that is still out of sight to the graphics card, a few pieces with each picture. Otherwise all
+ * of it would have to cross over in the one moment in which the arch comes into view.
  */
-export class Upload extends LOD {
-  private done = false;
+export class Upload extends Group {
+  private readonly carriers: Mesh[] = [];
 
   constructor(root: Object3D) {
     super();
@@ -214,15 +236,21 @@ export class Upload extends LOD {
       carrier.name = 'upload';
       carrier.scale.setScalar(0);
       carrier.frustumCulled = false;
-      this.add(carrier);
+      this.carriers.push(carrier);
     }
+    // One of them shows from the start which shader they need.
+    if (this.carriers.length) this.add(this.carriers[0]);
   }
 
-  override update(): void {
-    if (this.done) {
-      this.clear();
-      this.visible = false;
+  /** Puts the next pieces of about this many bytes together into the picture. False when all have been in one. */
+  next(bytes: number): boolean {
+    this.clear();
+    for (let sum = 0; sum < bytes && this.carriers.length;) {
+      const carrier = this.carriers.pop()!, { attributes, index } = carrier.geometry;
+      for (const attribute of Object.values(attributes)) sum += attribute.array.byteLength;
+      sum += index?.array.byteLength ?? 0;
+      this.add(carrier);
     }
-    this.done = true;
+    return this.children.length > 0;
   }
 }

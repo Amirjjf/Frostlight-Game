@@ -30,6 +30,18 @@ tests/                unit, browser, screenshots, performance (codex2)
 - World code registers lamps with `LightDirector`. The director owns the few real lights and gives them to the most important lamps near the camera; the rest glow through emissive materials and light sprites.
 - Every glowing material belongs to a district. One uniform per district drives its restoration from 0 to 1.
 
+## Outer districts
+The title never waits for a district outside the city. `OUTER` in `src/world/outer.ts` lists them, and one entry adds one:
+```ts
+{ id: 'lake', facts: lakeFacts, entrance: [70, -55], request: requestLake, raise: raiseLake },
+```
+- **Facts** (`src/world/facts/ID.json`): spots, paths, solid things, lamps and bulb places, known from the first moment. People, quests, physics and activities may read them at the start. After every change to a district: `npx vitest run src/world/outer.test.ts -u`, and check the difference. For a new district write `{}` into the file first; the same command fills it. Colliders of shape `mesh`, such as a hill, are left out and join with the houses.
+- **request**: `workshop(...)` with the district's worker, as in `lane.ts`. The bake holds at least `town`, `colliders`, `spots`, `paths` and `lamps` (`DistrictBake`).
+- **raise**: a generator that makes the scene from the bake. Use `yield* raising(...)` and `yield` between other long steps, so that no step takes more than a few milliseconds.
+- **entrance**: a game that starts within 60 m of it, or inside the district, waits behind the loading screen. **passage**, optional: the arch through which the district and the square see each other. It is shut until the district stands. Without one the district is always drawn. **rides**, optional: known from the start, so a seat may only depend on the clock.
+
+After the title at most two workers build at a time. Once the detail of the city is done, each district is raised, compiled (`prepareDistrict` in `src/core/game.ts`) and sent to the graphics card between the frames, and appears in one go. Everybody who loads in the background takes turns through `betweenFrames` in `src/interiors/loading.ts`. With `?view=` everything is built before the first picture.
+
 ## Geometry quality without external models
 A shared modelling kit (rounded boxes, bevelled extrusions, lathes, swept tubes, displaced snow caps) builds merged meshes.
 Repeated parts are instanced with per-instance variation. Ambient occlusion for static geometry is baked into vertex colours at load or build time.

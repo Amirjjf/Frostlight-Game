@@ -312,6 +312,13 @@ test('opens the journal by key, changes chapter by mouse and closes back to play
 test('aims and lands snowballs with both mouse modes and reserves the capture click', async ({ page }) => {
   await watchAudio(page);
   await newGame(page);
+  // Mrs. Plum shops at the bread stand, and her way home crosses the line of the throw.
+  await page.waitForFunction(() => {
+    const game = window.__frost as GameDebug;
+    const [x, , z] = game.snowfolkPosition('plum')!;
+    const [bakerX, , bakerZ] = game.snowfolkPosition('baker')!;
+    return Math.hypot(x - bakerX, z - bakerZ) > 3.5;
+  });
   await approach(page, 'baker', 3);
   // Hold at the projected centre of the baker while the mouse is free.
   await page.mouse.move(400, 236);

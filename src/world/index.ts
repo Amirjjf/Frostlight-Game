@@ -13,23 +13,23 @@ import { ALLEY, districtAt, doorCollider, hallFloor, houseColliders, inHall, LOT
 import { createDoors } from './parts/door';
 import { outerGround } from './parts/ground';
 import { createSmoke } from './parts/smoke';
-import { raiseLane, requestLane } from './lane';
-import { raiseMarket, requestMarket } from './market';
-import { AfterSight, EAST_ARCH, Sight, Upload, WEST_ARCH } from './sight';
+import { orderAll, OuterDistricts } from './outer';
 import { DETAIL, Site, WorldData } from './site';
 import { groundHeight, groundKind } from './terrain';
 
 interface CityBuild extends WorldBuild {
   readonly rooms: RoomQueue;
+  readonly outer: OuterDistricts;
   loadRooms(register: (room: InteriorBuild) => void, prepare: (room: InteriorBuild) => Promise<void>): Promise<void>;
 }
 
-export async function buildWorld(input: WorldInput, detailBake?: DetailBake, deferRooms = false): Promise<CityBuild> {
+/** With `deferred` the rooms and the outer districts are left to `loadRooms` and `outer.run`, behind the title. */
+export async function buildWorld(input: WorldInput, detailBake?: DetailBake, deferred = false): Promise<CityBuild> {
   const { materials, lights, quality, random } = input;
   const data = new WorldData();
   const assembly = new Assembly();
   const detail = DETAIL[quality];
-  const [market, lane] = await Promise.all([requestMarket(detail), requestLane(detail)]);
+  const orders = deferred ? undefined : await orderAll(detail);
   const site = (district: 'row' | 'square', chunk: string, stream: string) => new Site(assembly, data, district, chunk, new Dice(random(stream)), detail);
 
   data.colliders.push({ shape: 'box', position: [0, -0.5, 15], halfSize: [110, 0.5, 115] }, ...houseColliders(), ...borders());
@@ -95,28 +95,13 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
     colliders.push(...room.colliders);
     for (const lamp of room.lamps) lights.addLamp(lamp);
   };
-  if (!deferRooms) await rooms.run(register, false);
+  if (!deferred) await rooms.run(register, false);
 
-  // The market has been built beside all this. It is the same in every run, whoever finishes first.
-  const bake = await market(), east = raiseMarket(bake, { materials, lights });
-  colliders.push(...bake.colliders);
-  for (const spot of bake.spots) data.spots.set(spot.id, spot);
-  for (const [name, points] of bake.paths) data.paths.set(name, points);
-  for (const lamp of bake.lamps) lights.addLamp(lamp);
-  // So has Lantern Lane.
-  const hill = await lane(), west = raiseLane(hill, { materials, lights });
-  colliders.push(...hill.colliders);
-  for (const spot of hill.spots) data.spots.set(spot.id, spot);
-  for (const [name, points] of hill.paths) data.paths.set(name, points);
-  for (const lamp of hill.lamps) lights.addLamp(lamp);
-  const sight = new Sight(root, [{ root: east.root, passage: EAST_ARCH }, { root: west.root, passage: WEST_ARCH }]);
-  root.add(east.root, new Upload(east.root), west.root, new Upload(west.root), new AfterSight(sight));
-  // First in line, because it decides about the others.
-  root.children.unshift(sight);
-  sight.parent = root;
+  const outer = new OuterDistricts(root, { materials, lights }, detail, { spots: data.spots, paths: data.paths, colliders });
+  if (!deferred) await outer.run({ solid: (surfaces) => void colliders.push(...surfaces) }, orders);
 
   return {
-    root, interiors, rooms, doors, rides: east.rides, spots: data.spots, paths: data.paths, views: data.views, districtAt, colliders,
+    root, interiors, rooms, outer, doors, rides: outer.rides, spots: data.spots, paths: data.paths, views: data.views, districtAt, colliders,
     loadRooms(addRoom, prepare) {
       return rooms.run((room) => { register(room); addRoom(room); }, true, prepare);
     },
@@ -124,8 +109,7 @@ export async function buildWorld(input: WorldInput, detailBake?: DetailBake, def
     groundKind: (x, z) => (roomAt(interiors, x, z, 1) || inHall(x, z) ? 'wood' : groundKind(x, z)),
     update(dt, time) {
       smoke.update(time);
-      east.update(time);
-      west.update(time);
+      outer.update(time);
       for (const room of interiors.values()) if (room.root.visible) room.update(dt, time);
     },
   };

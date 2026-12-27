@@ -1,6 +1,6 @@
 /**
- * Builds a district in a worker beside the city, so that the title does not wait for it. A browser only starts a worker while
- * the page itself is idle, and the page is not while it builds the city. So the workers are woken early, as soon as this code loads.
+ * Builds a district in a worker, so that a running game does not stand still for it. That is not free: a worker beside the
+ * building of the city slows the city down by a quarter of a second. So the order comes after the title, see `outer.ts`.
  */
 
 interface Helper {
@@ -28,10 +28,8 @@ function wake(start: () => Worker): Helper | null {
  * that fetches the result. Without workers, as in the tests, that function builds the district right here.
  */
 export function workshop<Bake>(name: string, start: () => Worker, build: (detail: number) => Bake): (detail: number) => Promise<() => Promise<Bake>> {
-  let early = wake(start);
   return async (detail) => {
-    const helper = early ?? wake(start);
-    early = null;
+    const helper = wake(start);
     if (!helper) return async () => build(detail);
     const { worker, awake } = helper;
     if (!(await awake)) {
