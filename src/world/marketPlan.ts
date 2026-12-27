@@ -123,4 +123,5 @@ export function levelled(x: number, z: number): number {
   return k;
 }
 
-export const inField = (x: number, z: number) => x > 33.6 && x < FIELD.x1 && z > FIELD.z0 && z < FIELD.z1 && x * x + z * z >= 34 * 34;
+/** With the last row of its sheet, where the way to the lake goes on. */
+export const inField = (x: number, z: number) => x > 33.6 && x < FIELD.x1 && z > FIELD.z0 - 1e-6 && z < FIELD.z1 && x * x + z * z >= 34 * 34;

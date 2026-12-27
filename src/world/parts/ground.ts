@@ -232,13 +232,19 @@ const HALF_BURIED = 0.012;
 /** Lays one stone if the snow is worn away at this place. `drop` is how much lower than surveyed the snow is drawn here. */
 function sett(site: Site, x: number, z: number, w: number, d: number, turn: number, v: number, drop = 0): void {
   survey(x, z, spot);
-  const top = SETT_TOP + 0.002 + (v - 0.5) * 0.007;
-  if (spot.wall < 0 || top + HALF_BURIED < Math.max(spot.packed, spot.loose)) return;
-  const { assembly, district } = site;
-  const kind = Math.floor(v * 977) % 3;
+  if (spot.wall >= 0 && crown(v) + HALF_BURIED >= Math.max(spot.packed, spot.loose)) layStone(site, x, z, w, d, turn, v, drop);
+}
+
+/** How high the middle of a stone lies. */
+const crown = (v: number) => SETT_TOP + 0.002 + (v - 0.5) * 0.007;
+
+/** On the way to the lake all of them have one shape, which saves six draw calls. */
+function layStone(site: Site, x: number, z: number, w: number, d: number, turn: number, v: number, drop: number): void {
+  const { assembly, district } = site, top = crown(v);
+  const kind = district === 'lake' ? 0 : Math.floor(v * 977) % 3;
   const model = (corners: number, rings: number) => assembly.model(`sett-${kind}-${corners}`, () => settModel(kind, corners, rings));
   const name = `sett-${district}-${kind}`;
-  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: district === 'market' || district === 'lane' ? 19 : 36, model: model(6, 1) }], { grounded: true }));
+  const set = assembly.set(name, () => new InstanceSet(name, district, [{ until: 4.5, model: model(12, 4) }, { until: 11, model: model(8, 3) }, { until: /^(market|lane|lake)$/.test(district) ? 19 : 36, model: model(6, 1) }], { grounded: true }));
   const tilt = (n: number) => (noise2(x * 21, z * 21, 98 + n) - 0.5) * 0.09;
   lean.setFromEuler(euler.set(tilt(0), turn + (v > 0.5 ? Math.PI : 0), tilt(1), 'YXZ'));
   set.addMatrix(new Matrix4().compose(place.set(x, top - drop, z), lean, size.set(w, 1, d)), SETT_TONES[Math.floor(v * 7919) % SETT_TONES.length]);
@@ -330,6 +336,9 @@ export function courtGround(site: Site): void {
   }
 }
 
+/** North of this line, just behind the sign, the setts are laid by the way to the lake. */
+const WORN_FROM = -18.2;
+
 /** The market in twelve tiles. Below the arch it slips under the edge of the plaza. */
 export function marketGround(site: Site): void {
   const { x0, x1, z0, z1 } = FIELD, across = 4, down = 3, lines = 112, rows = 108;
@@ -349,7 +358,8 @@ export function marketGround(site: Site): void {
       const from = turnOf(i - 1), to = turnOf(i);
       for (; next < l; next += 0.152, row++) {
         const turn = lerp(from, to, next / l), nx = Math.cos(turn), nz = -Math.sin(turn), cx = px + dx * next, cz = pz + dz * next;
-        if (cx < 34.2) continue;
+        // Behind the sign the setts belong to the way to the lake.
+        if (cx < 34.2 || (cx > 78 && cz < WORN_FROM)) continue;
         course(-half, half, row, (side, width, v) => sett(site, cx + nx * side, cz + nz * side, width, 0.136 + v * 0.014, turn + (v - 0.5) * 0.16, v));
       }
       next -= l;
@@ -402,16 +412,34 @@ export function laneGround(site: Site): void {
   });
 }
 
+/** Old setts in straight courses across a way that is drawn as plain snow, wherever `bare` says that feet have worn it off. */
+export function wornSetts(site: Site, start: number, end: number, half: number, at: (s: number) => { x: number; z: number; dx: number; dz: number }, bare: (x: number, z: number) => number): void {
+  if (site.detail < 0.5) return;
+  for (let s = start, row = 8000; s < end; s += 0.152, row++) {
+    const { x, z, dx, dz } = at(s), turn = Math.atan2(dx, dz);
+    if (z > WORN_FROM) continue;
+    course(-half, half, row, (side, width, v) => {
+      const px = x + dz * side, pz = z - dx * side;
+      if (bare(px, pz) > 0.45 + 0.3 * v) layStone(site, px, pz, width, 0.136 + v * 0.014, turn + (v - 0.5) * 0.16, v, 0);
+    });
+  }
+}
+
+/** Height of the quiet snow beyond the streets. It dips below the ground of the districts. */
+export function quietSnow(x: number, z: number): number {
+  const away = streetDistance(x, z);
+  return (z < -20 && (x > 57 || z < -46)) || away <= 0 ? -0.12 : -0.12 + (cityHeight(x, z) + 0.12) * smoothstep(3, 11, away);
+}
+
 /** Quiet snow beyond the streets, drawn coarsely and kept just below the detailed patches. */
 export function outerGround(site: Site): void {
   const { b } = site;
-  const xs = steps(-110, 110, 4), zs = steps(100 + 30, -100, 4);
+  const xs = steps(-122, 122, 4), zs = steps(100 + 30, -100, 4);
   b.use('snow', SNOW, 0.96);
   surface(b, xs.length, zs.length, (i, j, out) => {
     const x = xs[i], z = zs[j];
-    const away = streetDistance(x, z);
     out[0] = x;
-    out[1] = (z < -20 && (x > 57 || z < -46)) || away <= 0 ? -0.12 : -0.12 + (cityHeight(x, z) + 0.12) * smoothstep(3, 11, away);
+    out[1] = quietSnow(x, z);
     out[2] = z;
   }, { uv: (i, j) => [xs[i], zs[j]] });
 }

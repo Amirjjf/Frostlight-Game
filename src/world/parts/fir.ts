@@ -280,6 +280,9 @@ function whorl(k: number) {
   return { f, y, radius, n, turn, edge };
 }
 
+/** How far the lowest boughs of a fir beside the lake or on the hill reach, for a height of one. */
+export const FIR_REACH = 0.37;
+
 export function lightsOnSnow(site: Site, x: number, z: number, h: number, colors: readonly string[]) {
   const dice = seeded(Math.round(1000 + h * 33));
   for (let k = 0; k < 8; k++) {

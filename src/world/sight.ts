@@ -90,6 +90,7 @@ const EVERYWHERE = new Box3(new Vector3(-1e4, -1e4, -1e4), new Vector3(1e4, 1e4,
 class Wing {
   private readonly city: Item[];
   private readonly items: Item[];
+  private readonly huts: readonly Object3D[];
   private readonly gate: Box3;
   /** The two ends of the passage. */
   private readonly near: Box3;
@@ -106,6 +107,7 @@ class Wing {
     this.city = this.itemsOf(city, true);
     // Nothing of a district rises over the roofs around the square.
     this.items = this.itemsOf(pieces, false);
+    this.huts = pieces.filter(({ name }) => /^(sparks-)?market-left$/.test(name));
   }
 
   /** Another district has joined. From here it lies behind the arch, like the city. */
@@ -148,6 +150,11 @@ class Wing {
     }
   }
 
+  /** Without the row of huts on the left of the market. */
+  leaveHuts(): void {
+    for (let i = 0; i < this.huts.length; i++) this.huts[i].visible = false;
+  }
+
   reveal(): void {
     this.root.visible = true;
     for (let i = 0; i < this.city.length; i++) this.city[i].object.visible = true;
@@ -161,16 +168,23 @@ class LakeWing {
   private readonly mouth = new Box3(new Vector3(80, 0, -26), new Vector3(91, 13, -17));
   private readonly hidden: Object3D[];
   private readonly rink: Object3D[];
+  /** The far side of the city, and the huts behind the carver's house: from the way to the lake nobody sees them. */
+  private readonly south: Object3D[];
 
   constructor(private readonly root: Object3D, city: readonly Object3D[]) {
     this.hidden = city.filter(o => !OWN.test(o.name) && !/^(outer|square-tree|bough-|sparks-great-tree)/.test(o.name));
     this.rink = root.children.filter(o => /^(sparks-)?lake-(rink|shore|hut|hall)/.test(o.name));
+    this.south = city.filter(o => /^skyline-(south|end)$/.test(o.name));
   }
 
   narrow(wings: readonly Wing[]): boolean {
     const beyond = (eye.z < -28 && eye.x > 54) || (eye.z < -48 && eye.x > -42);
     this.root.visible = beyond || (eye.x > 61 && (eye.z < -17 || (eye.z < -5 && frustum.intersectsBox(this.mouth))));
     if (eye.z > -43) for (let i = 0; i < this.rink.length; i++) this.rink[i].visible = false;
+    if (eye.z < -21 && eye.x > 61 && eye.y < 8) {
+      for (let i = 0; i < this.south.length; i++) this.south[i].visible = false;
+      for (let i = 0; i < wings.length; i++) wings[i].leaveHuts();
+    }
     if (!beyond) return false;
     for (let i = 0; i < this.hidden.length; i++) this.hidden[i].visible = false;
     for (let i = 0; i < wings.length; i++) wings[i].root.visible = eye.z > -46 && wings[i].root.name === 'market';
@@ -181,6 +195,7 @@ class LakeWing {
     this.root.visible = true;
     for (let i = 0; i < this.hidden.length; i++) this.hidden[i].visible = true;
     for (let i = 0; i < this.rink.length; i++) this.rink[i].visible = true;
+    for (let i = 0; i < this.south.length; i++) this.south[i].visible = true;
   }
 }
 

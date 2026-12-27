@@ -358,6 +358,7 @@
 {"shape":"cylinder","position":[-71.2,4.79987472527809,-32.6],"radius":0.9,"halfHeight":0.8},
 {"shape":"cylinder","position":[-69,4.063989332390257,-18.4],"radius":0.9,"halfHeight":0.8},
 {"shape":"cylinder","position":[-67.9,3.1497509845646396,-16],"radius":0.6000000000000001,"halfHeight":0.8},
+{"shape":"box","position":[-77.82980856808229,5.2,-30.47428013245203],"halfSize":[0.8622113264953227,1.5,0.3],"rotationY":0.8847270087624646},
 {"shape":"cylinder","position":[-77.19490694119106,5.3,-31.24973320461461],"radius":0.42,"halfHeight":1.3},
 {"shape":"cylinder","position":[-74.20509305880894,5.3,-29.950266795385392],"radius":0.42,"halfHeight":1.3}
 ],
