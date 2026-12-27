@@ -1,4 +1,5 @@
 import type { GameContext, GameEvents, Player, SnowfolkLook, WorldBuild } from '../contracts';
+import { createCollectibles } from '../activities/collectibles';
 import { createHillPlay } from '../activities/hillPlay';
 import { createLakePlay } from '../activities/lakePlay';
 import { laneWall } from '../activities/lane-wall';
@@ -18,6 +19,7 @@ class CanvasPlayer extends SnowmanController {
   private readonly market: ReturnType<typeof createMarketPlay>;
   private readonly lake: ReturnType<typeof createLakePlay>;
   private readonly hill: ReturnType<typeof createHillPlay>;
+  private readonly collectibles: ReturnType<typeof createCollectibles>;
   private readonly activityInput: ReturnType<typeof createActivityInput>;
   private readonly skateEffects: ReturnType<typeof createSkateEffects>;
   private readonly removeLaneWall: () => void;
@@ -39,6 +41,7 @@ class CanvasPlayer extends SnowmanController {
       carrying = hold;
       dress(gameStore.getState().save.look);
     });
+    this.collectibles = createCollectibles(context, world, this, () => input.enabled);
     this.skateEffects = createSkateEffects(context, this);
     this.removeActivitySave = gameStore.getState().addSaveSource(() => {
       const { save } = gameStore.getState();
@@ -52,6 +55,7 @@ class CanvasPlayer extends SnowmanController {
     this.market?.update(dt, time);
     this.lake?.update(dt, time);
     this.hill?.update(dt, time);
+    this.collectibles?.update(dt, time);
     this.skateEffects.update(dt, time, this.canvasInput.enabled, gameStore.getState().settings.reducedMotion);
     if (!this.canvasInput.enabled || dt <= 0) return;
     if (this.isHeld) {
@@ -81,6 +85,7 @@ class CanvasPlayer extends SnowmanController {
     this.market?.dispose();
     this.lake?.dispose();
     this.hill?.dispose();
+    this.collectibles?.dispose();
     this.activityInput.dispose();
     this.skateEffects.dispose();
     this.removeActivitySave();
