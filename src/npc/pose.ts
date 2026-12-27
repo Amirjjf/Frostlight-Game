@@ -120,6 +120,17 @@ function reach(out: Vector3, pose: Pose, side: 1 | -1, t: number, full: boolean)
     case 'grip':
       out.set(side * 0.06, 0.2 + side * 0.04, 0.4);
       return true;
+    case 'balance':
+      // Arms wide and going, on skates that have their own ideas.
+      out.set(side * 0.56, 0.3 + 0.13 * Math.sin(t * 6.5 + side * 1.7), 0.1);
+      return true;
+    case 'handR':
+      // Held out low to whoever skates at that side; the other arm swings free.
+      out.set(0.54, 0.07, 0.03);
+      return right;
+    case 'handL':
+      out.set(-0.54, 0.07, 0.03);
+      return !right;
     case 'free':
       return false;
   }

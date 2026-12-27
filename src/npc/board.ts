@@ -11,17 +11,21 @@ export type Item =
   // Merry Market: what is bought there, and what its sellers have their mittens in.
   | 'gingerbread' | 'wreath' | 'oranges' | 'orange' | 'pouring' | 'gift' | 'wicks' | 'knitting' | 'polish' | 'sweetbag'
   // Lantern Lane: the post, the carollers' music and the family's string of lights.
-  | 'letters' | 'songbook' | 'lights';
+  | 'letters' | 'songbook' | 'lights'
+  // Mirror Lake: the boatkeeper's.
+  | 'boathook';
 
 /** How the arms are held. Null leaves them to the character's own gestures. */
 export type Pose = 'carry' | 'cradle' | 'cup' | 'offer' | 'shovel' | 'rest' | 'pole' | 'knock' | 'clap' | 'reach' | 'dance' | 'tow' | 'push' | 'hold' | 'free' | 'aim' | 'embraceR' | 'embraceL'
-  | 'pour' | 'wrap' | 'sort' | 'dip' | 'knit' | 'hail' | 'grip';
+  | 'pour' | 'wrap' | 'sort' | 'dip' | 'knit' | 'hail' | 'grip'
+  | 'balance' | 'handR' | 'handL';
 
 export const POSE_FOR: Record<Item, Pose> = {
   tray: 'carry', loaf: 'cradle', mug: 'cup', cone: 'cup', parcel: 'carry', bauble: 'offer', shovel: 'shovel', pole: 'pole',
   snowball: 'hold', hat: 'offer', pretzel: 'cradle', horse: 'cradle', cane: 'cup', scarf: 'carry', candle: 'rest',
   gingerbread: 'cradle', wreath: 'carry', oranges: 'carry', orange: 'sort', pouring: 'pour', gift: 'wrap', wicks: 'dip',
   knitting: 'knit', polish: 'wrap', sweetbag: 'wrap', letters: 'cradle', songbook: 'offer', lights: 'offer',
+  boathook: 'pole',
 };
 
 /** Who is being served at each of `count` counters, and whether the goods are held out yet. */
@@ -97,6 +101,8 @@ export function createBoard() {
     tended: [] as number[],
     sledge: { x: 0, z: 0, heading: 0 },
     flings,
+    /** Where Pip is, for those who have to give way on the ice. */
+    pip: { x: -1000, z: -1000 },
     /** The game's own clock, which the carousel turns by. */
     clock: 0,
     /** The counters of Merry Market. */

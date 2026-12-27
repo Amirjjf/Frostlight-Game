@@ -165,6 +165,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
   const folk: Townsperson[] = cast(world, world.colliders, obstacles, board).map((member) => {
     const brain = new Folk(member, context.random(`npc:${member.id}`));
     const body = createSnowfolk(materials, member.look, 'npc');
+    // Over forwards in their own frame, whichever way they face.
+    if (member.tip) body.root.rotation.order = 'YXZ';
     body.setMotion(brain.motion);
     const detail = simplify(body.root);
     const arms = findArms(body.root);
@@ -276,6 +278,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
     // What carries a rider says itself how high it is.
     position.set(x, person.member.seat ? brain.lift : world.groundHeight(x, z) + brain.lift, z);
     body.root.rotation.y = brain.heading;
+    if (person.member.tip) body.root.rotation.x = person.member.tip();
     item.position.copy(position);
     // Somebody indoors is out of reach of snowballs and ears.
     whereabouts.x = person.away ? AWAY : x;
@@ -624,7 +627,7 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       }
     }),
   ];
-  for (const person of folk) if (!person.member.seat) offs.push(interactions.add(person.item));
+  for (const person of folk) if (!person.member.seat && !person.member.quiet) offs.push(interactions.add(person.item));
   for (const person of folk) if (atStart(person)) appear(person, false);
 
   return {
@@ -671,6 +674,8 @@ export function createNpcs(context: GameContext, world: WorldBuild, player: Play
       }
       pip.x = player.position.x;
       pip.z = player.position.z;
+      board.pip.x = pip.x;
+      board.pip.z = pip.z;
       pip.speed = player.motion.speed;
       pip.greetings = inScene;
       watchLight();

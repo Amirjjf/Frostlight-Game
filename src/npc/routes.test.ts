@@ -48,12 +48,12 @@ const walked = (member: CastMember) => [
   ...(member.arrives ? [member.arrives] : []),
 ];
 
-test('eighty out from the first evening, two more by the light, each with a name and a look of their own', () => {
-  expect(members.length).toBe(82);
-  expect(members.filter((m) => !m.arrives).length).toBe(80);
-  expect(new Set(members.map((m) => m.id)).size).toBe(82);
-  expect(new Set(members.map((m) => m.name)).size).toBe(82);
-  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(82);
+test('ninety-four out from the first evening, two more by the light, each with a name and a look of their own', () => {
+  expect(members.length).toBe(96);
+  expect(members.filter((m) => !m.arrives).length).toBe(94);
+  expect(new Set(members.map((m) => m.id)).size).toBe(96);
+  expect(new Set(members.map((m) => m.name)).size).toBe(96);
+  expect(new Set(members.map((m) => JSON.stringify(m.look))).size).toBe(96);
 });
 
 test('nobody waits with nothing to do', () => {
@@ -121,9 +121,9 @@ test('the market: a seller who stays in at every stall, and somebody in front of
 
 test('the newcomers each have two or three short lines of their own', () => {
   // The rest are known to the story's lines.
-  const story = ['baker', 'lamplighter', 'mayor', 'pim', 'dot', 'cocoa', 'stroller', 'bram', 'juniper', 'clove'];
-  // Those on the carousel go by too fast to be asked anything.
-  for (const { id, lines } of members.filter((m) => !m.seat)) {
+  const story = ['baker', 'lamplighter', 'mayor', 'pim', 'dot', 'cocoa', 'stroller', 'bram', 'juniper', 'clove', 'nettle'];
+  // Those on the carousel and the ice go by too fast to be asked anything, and the walkers to the lake only wave.
+  for (const { id, lines } of members.filter((m) => !m.seat && !m.quiet)) {
     if (story.includes(id)) {
       expect(lines, id).toBeUndefined();
       continue;

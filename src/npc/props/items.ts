@@ -91,6 +91,15 @@ const DRAW: Record<Item, (shape: Shape) => void> = {
     s.add(new TorusGeometry(0.03, 0.008, 6, 12), BRASS, { at: [0, 0.14, 0], turn: [Math.PI / 2, 0, 0] });
     s.add(new SphereGeometry(0.03, 8, 6), BRASS, { at: [0, -0.43, 0] });
   },
+  boathook(s) {
+    // A long ash pole with a brass point and hook, and a coil of line.
+    s.tube([[0, -0.4, 0], [0, 0.45, 0], [0, 1.3, 0]], 0.024, WOOD, 4);
+    s.add(new CylinderGeometry(0.034, 0.03, 0.12, 10), BRASS, { at: [0, 1.33, 0] });
+    s.add(new ConeGeometry(0.022, 0.13, 8), BRASS, { at: [0, 1.45, 0] });
+    s.tube([[0, 1.37, 0], [0.09, 1.42, 0], [0.13, 1.35, 0], [0.11, 1.29, 0]], 0.016, BRASS, 10);
+    s.add(new TorusGeometry(0.07, 0.014, 6, 18), CREAM, { at: [0, 0.3, 0.02], turn: [0.25, 0, 0] });
+    s.add(new TorusGeometry(0.066, 0.013, 6, 18), CREAM, { at: [0, 0.27, 0.025], turn: [0.1, 0, 0.1] });
+  },
   snowball: (s) => void s.add(new IcosahedronGeometry(0.075, 2), '#eef4ff'),
   hat: (s) => hat(s, 1),
   pretzel(s) {
@@ -300,6 +309,7 @@ export function createItems(materials: MaterialLibrary) {
         }
         quaternion.setFromUnitVectors(forward, direction);
         break;
+      case 'boathook':
       case 'pole':
         position.copy(left.at);
         // Upright on the way; leant to the lamp when there.
